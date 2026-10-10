@@ -1,0 +1,49 @@
+.reaction-grid-surface { --grid-blue: #b7e3ff; position: relative; min-height: 440px; display: flex; align-items: center; justify-content: center; padding: 56px 20px; border: 2px solid var(--color-blue); color: #173b59; text-align: center; background: var(--grid-blue); }
+.reaction-grid-surface { -webkit-tap-highlight-color: transparent; }
+.reaction-grid-surface:focus:not(:focus-visible) { outline: none; }
+.reaction-grid-board { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+.reaction-grid-cell { background: var(--grid-blue); }
+.reaction-grid-cell[data-color='red'] { background: #e63242; }
+.reaction-grid-cell[data-color='light-blue'] { background: #e0f5ff; }
+.reaction-grid-cell[data-color='white'] { background: #fff; }
+.reaction-grid-cell[data-color='yellow'] { background: #ffeb62; }
+.reaction-grid-cell[data-color='lime'] { background: #b7ee59; }
+.reaction-grid-cell[data-color='pink'] { background: #ffa7d2; }
+.reaction-grid-cue, .reaction-grid-running, .reaction-grid-bottom { pointer-events: none; z-index: 1; }
+.reaction-grid-surface[data-revealed='true'] .reaction-grid-cue { visibility: hidden; }
+.reaction-grid-surface[data-phase='waiting'], .reaction-grid-surface[data-phase='red'], .reaction-grid-surface[data-phase='round-result'] { cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.reaction-grid-surface h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.reaction-grid-menu { width: 100%; }
+.reaction-grid-menu h2 { font-size: 2.125rem; }
+.reaction-grid-difficulties { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; }
+.reaction-grid-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: #fff; }
+.reaction-grid-menu p { margin: 0 auto 16px; max-width: 440px; }
+.reaction-grid-description { display: grid; }
+.reaction-grid-description p { grid-area: 1 / 1; }
+.reaction-grid-description-reserve { visibility: hidden; }
+.reaction-grid-instructions { font-size: 0.875rem; }
+.reaction-grid-menu .reaction-grid-instructions p { margin-bottom: 4px; }
+.reaction-grid-play { margin-top: 20px; min-width: 130px; }
+.reaction-grid-cue { position: relative; font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 700; }
+.reaction-grid-running { position: absolute; top: 16px; left: 12px; right: 12px; font-size: 0.875rem; }
+.reaction-grid-bottom { position: absolute; bottom: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; gap: 12px; font-size: 0.8125rem; }
+.reaction-grid-continue { position: absolute; top: 20px; left: 0; right: 0; font-weight: 600; }
+.reaction-grid-round-result > strong { font-size: clamp(3rem, 7vw, 5rem); line-height: 1.1; }
+.reaction-grid-round-result p { margin-bottom: 8px; }
+.reaction-grid-round-result p:first-of-type { font-size: 1.5rem; }
+.reaction-grid-interrupted p { max-width: 420px; }
+.reaction-grid-surface[data-phase='final'] { padding-bottom: 84px; }
+.reaction-grid-final { width: 100%; }
+.reaction-grid-final table { width: min(100% - 48px, 240px); table-layout: fixed; margin: 0 auto 24px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.reaction-grid-final td { width: 50%; padding: 4px 0; text-align: center; }
+.reaction-grid-award { position: relative; display: inline-block; }
+.reaction-grid-penalty { position: absolute; left: 100%; margin-left: 6px; white-space: nowrap; }
+.reaction-grid-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.reaction-grid-save-message { font-size: 0.8125rem; }
+.reaction-grid-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+@media (max-width: 480px) {
+  .reaction-grid-surface { padding-inline: 12px; min-height: 420px; }
+  .reaction-grid-surface h2 { font-size: 1.5rem; }
+  .reaction-grid-menu h2 { font-size: 1.75rem; }
+  .reaction-grid-bottom { left: 10px; right: 10px; font-size: 0.75rem; }
+}
