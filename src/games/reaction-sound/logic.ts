@@ -3,9 +3,9 @@ import { reactionScore } from '../../scoring/reactionScore.ts'
 
 export type Difficulty = 'normal' | 'hard' | 'pieman'
 export const difficulties = {
-  normal: { name: 'Normal', bonus: 0, penalty: 1, description: 'Listen for Pop, then click anywhere in the playfield. It plays once after a random 1–6 second wait.' },
-  hard: { name: 'Hard', bonus: 2, penalty: 1, description: 'Ignore distracting sounds and react to Pop. Sounds play every 0.8–2 seconds, with Pop in positions 1–5.' },
-  pieman: { name: 'Pieman', bonus: 4, penalty: 2, description: 'React to the second Pop, not the first. Sounds play every 0.5–1.5 seconds and can overlap.' },
+  normal: { name: 'Normal', bonus: 0, penalty: 1, description: 'Listen for Pop, then click anywhere in the playfield. It will play after a random duration.' },
+  hard: { name: 'Hard', bonus: 2, penalty: 1, description: 'Ignore distracting sounds and react to only to the Pop.' },
+  pieman: { name: 'Pieman', bonus: 4, penalty: 2, description: 'React to the second Pop, not the first. Sounds may overlap.' },
 } as const
 export const SCORING_VERSION = 1
 export const SCORING_TARGET_MS = 220
