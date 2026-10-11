@@ -5,6 +5,7 @@ import { HomePage } from './pages/HomePage'
 import { LibraryPage, type LibraryView } from './pages/LibraryPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { LeaderboardsPage } from './pages/LeaderboardsPage'
+import { PrivacyPage, TermsPage } from './pages/PolicyPages'
 import { GamePage } from './pages/GamePage'
 import { gameRegistry } from './games/registry'
 
@@ -15,6 +16,8 @@ function currentPage() {
     case '#library': return 'library'
     case '#profile': return 'profile'
     case '#leaderboards': return 'leaderboards'
+    case '#privacy': return 'privacy'
+    case '#terms': return 'terms'
     default: return 'home'
   }
 }
@@ -49,7 +52,7 @@ export default function App() {
 
   useEffect(() => {
     const title = page === 'game' ? gameRegistry.find((g) => g.id === gameId)?.name ?? 'Game unavailable'
-      : { home: 'Home', library: 'Game Library', profile: 'Profile', leaderboards: 'Leaderboards' }[page]
+      : { home: 'Home', library: 'Game Library', profile: 'Profile', leaderboards: 'Leaderboards', privacy: 'Privacy Policy', terms: 'Terms of Service' }[page]
     document.title = `${title} | Pieman Olympics`
     document.getElementById('main-content')?.focus({ preventScroll: true })
   }, [page, gameId])
@@ -67,11 +70,17 @@ export default function App() {
         {page === 'library' && <LibraryPage view={libraryView} onChange={setLibraryView} />}
         {page === 'profile' && <ProfilePage />}
         {page === 'leaderboards' && <LeaderboardsPage />}
+        {page === 'privacy' && <PrivacyPage />}
+        {page === 'terms' && <TermsPage />}
         {page === 'game' && <GamePage key={gameId} gameId={gameId} />}
       </main>
       <footer className="container site-footer">
         <span><strong>Pieman Olympics</strong> · <span className="text-ornament" aria-hidden="true">♬ ~</span> Let’s have a little fun ! <span className="text-ornament" aria-hidden="true">~ ♬</span></span>
-        <a href="#leaderboards">Leaderboards <span aria-hidden="true">↗</span></a>
+        <nav aria-label="Footer navigation">
+          <a href="#leaderboards">Leaderboards <span aria-hidden="true">↗</span></a>
+          <a href="#privacy" aria-current={page === 'privacy' ? 'page' : undefined}>Privacy Policy</a>
+          <a href="#terms" aria-current={page === 'terms' ? 'page' : undefined}>Terms of Service</a>
+        </nav>
       </footer>
     </>
   )

@@ -32,6 +32,7 @@ export function ProfilePage() {
     {account.status === 'loading' ? <p role="status">Checking sign-in…</p> : account.status === 'unavailable' ? <p role="status">Online services are unavailable. You can continue playing and saving records in this browser.</p>
       : !account.player ? <>
         <p>Sign in with Discord to create or retrieve your Pieman Olympics profile.</p>
+        <p>Read the <a href="#privacy">Privacy Policy</a> and <a href="#terms">Terms of Service</a> before signing in.</p>
         <p>Completed eligible runs submit automatically while signed in. Your name, avatar, points, server timestamp and Impure information may appear publicly. You can turn automatic submission off in your profile.</p>
         <button className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void action(() => store.login())}>Sign in with Discord</button>
         {!account.discordConfigured && <p>Discord login has not been configured for this environment.</p>}
