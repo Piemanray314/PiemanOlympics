@@ -53,6 +53,42 @@ async function fixture() {
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 
+test('production bootstrap serves guests without Discord secrets and blocks submissions without blocking account management', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const origin = 'https://olympics.piemanray314.com'
+  const env: Env = { ...f.env, APP_ENV: 'production', PUBLIC_ORIGIN: origin, LOCAL_DEVELOPMENT: 'false', SUBMISSIONS_ENABLED: 'false',
+    ASSETS: { fetch: async () => new Response('site assets') },
+  }
+  const app = createWorker()
+  const request = (path: string, method = 'GET', input?: unknown, signedIn = false) => app.fetch(new Request(`${origin}${path}`, {
+    method,
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...(signedIn ? { Cookie: `__Host-po_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}) },
+    ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+  }), env)
+  assert.equal(await (await request('/')).text(), 'site assets')
+  const guest = await (await request('/api/v1/me')).json() as Record<string, unknown>
+  assert.equal(guest.player, null)
+  assert.equal(guest.discordConfigured, false)
+  assert.equal(guest.submissionsEnabled, false)
+  assert.equal((await request(boardPath)).status, 200)
+  assert.equal((await request('/auth/discord/start', 'POST', { purpose: 'login' })).status, 503)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM oauth_transactions').first<{ n: number }>())!.n, 0)
+  assert.equal((await request('/api/v1/me', 'GET', undefined, true)).status, 200)
+  assert.equal((await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 }, true)).status, 503)
+  assert.equal((await request('/api/v1/submissions', 'POST', { ticketId: crypto.randomUUID(), record: unity() }, true)).status, 503)
+  for (const table of ['run_tickets', 'submissions']) assert.equal((await f.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n, 0)
+  assert.equal((await request('/api/v1/me/settings', 'PATCH', { automaticSubmissionEnabled: false }, true)).status, 200)
+  const wrongHost = await app.fetch(new Request('https://piemanolympics.piemanray.workers.dev/api/v1/me'), {
+    ...env, DB: { prepare: () => { throw new Error('Alternate host accessed D1') }, batch: async () => { throw new Error('Alternate host accessed D1') } },
+  })
+  assert.equal(wrongHost.status, 403)
+  assert.equal((await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, true)).status, 200)
+  assert.equal((await request('/api/v1/me', 'GET', undefined, true)).status, 200)
+  assert.equal((await (await request('/api/v1/me', 'GET', undefined, true)).json() as { player: unknown }).player, null)
+})
+
 test('uncapped Unity/Unique review boundary is inclusive in every difficulty and retains precision', () => {
   for (const mode of ['normal', 'hard', 'pieman']) {
     for (const boards of [0, 1, 55, 75, 108, 1000]) {

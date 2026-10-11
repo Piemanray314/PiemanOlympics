@@ -10,6 +10,8 @@ export interface Config {
   account_id?: string
   main?: string
   workers_dev?: boolean
+  preview_urls?: boolean
+  observability?: { redact_query_string?: boolean; logs?: { invocation_logs?: boolean } }
   routes?: { pattern: string; custom_domain: boolean }[]
   assets: { directory: string; binding?: string; run_worker_first?: string[] }
   vars?: Record<string, string>
@@ -22,6 +24,10 @@ export const stagingAccountId = '558f74ec8b3bb1ad1fa7d97a9daed978'
 export const stagingOrigin = 'https://piemanolympics-staging.piemanray.workers.dev'
 export const stagingDatabaseName = 'piemanolympics-staging'
 export const stagingDatabaseId = '061fc22a-b73e-4021-8c45-9598a40fbeeb'
+export const productionAccountId = '558f74ec8b3bb1ad1fa7d97a9daed978'
+export const productionOrigin = 'https://olympics.piemanray314.com'
+export const productionDatabaseName = 'piemanolympics-production'
+export const productionDatabaseId = 'fa771415-f873-4c58-ab96-da27e50c8656'
 export const targets: Target[] = ['local', 'staging', 'production', 'preview']
 export function loadConfigs(): Configs {
   return Object.fromEntries(targets.map(target => [target, JSON.parse(readFileSync(`wrangler.${target}.jsonc`, 'utf8'))])) as Configs
@@ -29,7 +35,7 @@ export function loadConfigs(): Configs {
 export function validateConfigs(configs: Configs, ready?: 'staging' | 'production') {
   for (const target of targets) {
     const config = configs[target]
-    const allowed = ['$schema', 'name', 'account_id', 'main', 'compatibility_date', 'workers_dev', 'preview_urls', 'routes', 'assets', 'vars', 'secrets', 'd1_databases', 'triggers', 'previews', 'dev']
+    const allowed = ['$schema', 'name', 'account_id', 'main', 'compatibility_date', 'workers_dev', 'preview_urls', 'routes', 'assets', 'vars', 'secrets', 'd1_databases', 'triggers', 'previews', 'dev', 'observability']
     assert(Object.keys(config).every(key => allowed.includes(key)), `${target}: unexpected configuration/binding`)
     assert.equal(config.assets.directory, './dist')
     assert.deepEqual(config.previews, target === 'preview' ? {} : {
@@ -63,7 +69,7 @@ export function validateConfigs(configs: Configs, ready?: 'staging' | 'productio
       assert.equal(config.vars!.PUBLIC_ORIGIN, 'http://localhost:5173')
     } else {
       assert.equal(config.name, target === 'staging' ? 'piemanolympics-staging' : 'piemanolympics')
-      assert.equal(db.database_name, target === 'staging' ? stagingDatabaseName : 'piemanolympics-production')
+      assert.equal(db.database_name, target === 'staging' ? stagingDatabaseName : productionDatabaseName)
       assert.notEqual(db.database_id, configs.local.d1_databases![0].database_id)
       assert.notEqual(db.database_id, configs[target === 'staging' ? 'production' : 'staging'].d1_databases![0].database_id, 'Staging and production must use different databases')
       if (target === 'staging') assert.equal(db.database_id, stagingDatabaseId, 'Use only the owner-approved staging database UUID')
@@ -75,9 +81,12 @@ export function validateConfigs(configs: Configs, ready?: 'staging' | 'productio
         assert.deepEqual(config.routes, [], 'Staging must not claim a production domain')
         assert.equal(config.workers_dev, true)
       } else {
-        assert.equal(origin.origin, 'https://olympics.piemanray314.com')
+        assert.equal(origin.origin, productionOrigin)
         assert.deepEqual(config.routes, [{ pattern: 'olympics.piemanray314.com', custom_domain: true }])
-        assert.equal(config.workers_dev, false)
+        assert.equal(config.workers_dev, true, 'Preserve the existing production workers.dev address')
+        assert.equal(config.preview_urls, false, 'Production version previews must be disabled')
+        assert.equal(config.observability?.redact_query_string, true, 'Do not log OAuth callback query strings')
+        assert.equal(config.observability?.logs?.invocation_logs, false, 'Do not persist OAuth callback invocation logs')
       }
       if (ready === target) {
         assert(!/replace[-_]with/i.test(JSON.stringify(config)), `${target}: fill in approved resource IDs and origin before remote operations`)
@@ -86,6 +95,9 @@ export function validateConfigs(configs: Configs, ready?: 'staging' | 'productio
         if (target === 'staging') {
           assert.equal(config.account_id, stagingAccountId, 'Use only the verified staging account')
           assert.equal(config.vars!.PUBLIC_ORIGIN, stagingOrigin, 'Use only the registered staging origin')
+        } else {
+          assert.equal(config.account_id, productionAccountId, 'Use only the verified production account')
+          assert.equal(db.database_id, productionDatabaseId, 'Use only the verified production database UUID')
         }
       }
     }

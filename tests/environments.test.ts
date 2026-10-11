@@ -6,10 +6,7 @@ import { createWorker } from '../worker/index.ts'
 import type { Env } from '../worker/platform.ts'
 
 function readyConfigs() {
-  const configs = loadConfigs()
-  configs.production.account_id = 'a'.repeat(32)
-  configs.production.d1_databases![0].database_id = '22222222-2222-4222-8222-222222222222'
-  return configs
+  return loadConfigs()
 }
 
 test('checked-in environments isolate previews and retain the production identity/domain', () => {
@@ -20,7 +17,9 @@ test('checked-in environments isolate previews and retain the production identit
   const incomplete = loadConfigs()
   incomplete.staging.account_id = 'REPLACE_WITH_CLOUDFLARE_ACCOUNT_ID'
   assert.throws(() => validateConfigs(incomplete, 'staging'), /fill in approved resource/)
-  assert.throws(() => validateConfigs(loadConfigs(), 'production'), /fill in approved resource/)
+  incomplete.staging.account_id = loadConfigs().staging.account_id
+  incomplete.production.d1_databases![0].database_id = 'REPLACE_WITH_PRODUCTION_D1_ID'
+  assert.throws(() => validateConfigs(incomplete, 'production'), /fill in approved resource/)
   validateConfigs(readyConfigs(), 'staging')
   validateConfigs(readyConfigs(), 'production')
 })
@@ -63,6 +62,8 @@ test('remote commands select the explicit target and reject deployment from anot
   assert.deepEqual(remoteArguments(configs, 'staging', 'deploy', 'dev'), ['deploy', '--config', 'wrangler.staging.jsonc'])
   assert.deepEqual(remoteArguments(configs, 'staging', 'migrate'), ['d1', 'migrations', 'apply', 'piemanolympics-staging', '--remote', '--config', 'wrangler.staging.jsonc'])
   assert.deepEqual(remoteArguments(configs, 'staging', 'list'), ['d1', 'migrations', 'list', 'piemanolympics-staging', '--remote', '--config', 'wrangler.staging.jsonc'])
+  assert.deepEqual(remoteArguments(configs, 'production', 'deploy', 'main'), ['deploy', '--config', 'wrangler.production.jsonc'])
+  assert.deepEqual(remoteArguments(configs, 'production', 'migrate'), ['d1', 'migrations', 'apply', 'piemanolympics-production', '--remote', '--config', 'wrangler.production.jsonc'])
   assert.throws(() => remoteArguments(configs, 'staging', 'deploy', 'main'), /Wrong branch/)
   assert.throws(() => remoteArguments(configs, 'production', 'deploy', 'dev'), /Wrong branch/)
   assert.throws(() => remoteArguments(configs, 'staging', 'deploy'), /Wrong branch/)
@@ -71,6 +72,25 @@ test('remote commands select the explicit target and reject deployment from anot
   configs.staging.account_id = loadConfigs().staging.account_id
   configs.staging.vars!.PUBLIC_ORIGIN = 'https://piemanolympics-staging.other.workers.dev'
   assert.throws(() => remoteArguments(configs, 'staging', 'deploy', 'dev'), /registered staging origin/)
+})
+
+test('production bootstrap preserves the live domain and address, isolates D1 and protects callback logs', () => {
+  const config = loadConfigs().production
+  assert.equal(config.account_id, '558f74ec8b3bb1ad1fa7d97a9daed978')
+  assert.equal(config.d1_databases![0].database_id, 'fa771415-f873-4c58-ab96-da27e50c8656')
+  assert.equal(config.vars!.SUBMISSIONS_ENABLED, 'false')
+  assert(!Object.hasOwn(config, 'secrets'), 'Allow the first API upload before runtime secrets can be entered')
+  for (const mutate of [
+    (configs: ReturnType<typeof loadConfigs>) => { configs.production.account_id = 'a'.repeat(32) },
+    (configs: ReturnType<typeof loadConfigs>) => { configs.production.d1_databases![0].database_id = '22222222-2222-4222-8222-222222222222' },
+    (configs: ReturnType<typeof loadConfigs>) => { configs.production.preview_urls = true },
+    (configs: ReturnType<typeof loadConfigs>) => { configs.production.observability!.redact_query_string = false },
+    (configs: ReturnType<typeof loadConfigs>) => { configs.production.observability!.logs!.invocation_logs = true },
+  ]) {
+    const configs = loadConfigs()
+    mutate(configs)
+    assert.throws(() => validateConfigs(configs, 'production'))
+  }
 })
 
 test('staging targets the owner-created database and permits bootstrap before Discord secrets exist', () => {
