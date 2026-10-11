@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { initialState, score, transition } from './logic.ts'
+
+test('First accepted input starts the timer and locks an exact key or pointer type', () => {
+  let state = transition(initialState, { type: 'start', random: () => 0 })
+  assert.equal(state.phase, 'ready')
+  state = transition(state, { type: 'input', token: 'key:Space', key: ' ', now: 1000 })
+  assert.equal(state.startedAt, 1000)
+  assert.equal(state.inputs, 1)
+  state = transition(state, { type: 'input', token: 'key:KeyA', key: 'a', now: 1001 })
+  state = transition(state, { type: 'input', token: 'pointer:mouse', now: 1002 })
+  state = transition(state, { type: 'input', token: 'key:Space', now: 1003, repeat: true })
+  assert.equal(state.inputs, 1)
+  state = transition(state, { type: 'input', token: 'key:Space', now: 1004 })
+  assert.equal(state.inputs, 2)
+})
+test('Hard accepts keyboard only with the cursor over current red, never mobile keyboard', () => {
+  let state = transition({ ...initialState, difficulty: 'hard' }, { type: 'start', random: () => 0.3 })
+  assert.equal(state.red, 1)
+  state = transition(state, { type: 'input', token: 'key:Space', zone: 0, now: 100 })
+  state = transition(state, { type: 'input', token: 'key:Space', zone: 1, now: 200, mobileKeyboard: true })
+  assert.equal(state.phase, 'ready')
+  state = transition(state, { type: 'input', token: 'key:Space', zone: 1, now: 300 })
+  assert.equal(state.inputs, 1)
+  state = transition(state, { type: 'input', token: 'key:Space', now: 400 })
+  assert.equal(state.inputs, 1)
+})
+test('Pieman accepts only shown letters, case-insensitive; targets change at absolute seconds', () => {
+  let state = transition({ ...initialState, difficulty: 'pieman' }, { type: 'start', random: () => 0 })
+  state = { ...state, letters: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] }
+  state = transition(state, { type: 'input', token: 'pointer:touch', now: 10 })
+  state = transition(state, { type: 'input', token: 'key:KeyB', key: 'b', now: 20 })
+  assert.equal(state.phase, 'ready')
+  state = transition(state, { type: 'input', token: 'key:KeyA', key: 'a', now: 100 })
+  assert.equal(state.inputs, 1)
+  assert.equal(state.lock, null)
+  state = transition(state, { type: 'input', token: 'key:KeyA', key: 'a', now: 1100 })
+  assert.equal(state.letter, 'B')
+  assert.equal(state.inputs, 1)
+  state = transition(state, { type: 'input', token: 'key:KeyB', key: 'B', now: 1101 })
+  assert.equal(state.inputs, 2)
+})
+test('No input at the deadline; restart resets input lock and count', () => {
+  let state = transition(initialState, { type: 'start' })
+  state = transition(state, { type: 'input', token: 'pointer:touch', now: 500 })
+  state = transition(state, { type: 'input', token: 'pointer:touch', now: 10500 })
+  assert.equal(state.phase, 'final')
+  assert.equal(state.inputs, 1)
+  state = transition(state, { type: 'start' })
+  assert.equal(state.lock, null)
+  assert.equal(state.inputs, 0)
+})
+test('Mode divisors, caps and nearest-tenth half-up rounding', () => {
+  assert.equal(score(1, 'normal'), 0.3)
+  assert.equal(score(1, 'hard'), 0.4)
+  assert.equal(score(1, 'pieman'), 0.7)
+  assert.equal(score(10000, 'normal'), 50)
+  assert.equal(score(10000, 'hard'), 60)
+  assert.equal(score(10000, 'pieman'), 100)
+})
+
+test('revised formulas and original version remain explicit', () => {
+  assert.equal(score(1, 'hard', 1), 0.3)
+  assert.equal(score(1, 'pieman', 1), 0.5)
+})

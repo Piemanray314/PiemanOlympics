@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SideDecorations } from './components/SideDecorations'
 import { Header } from './components/Header'
 import { HomePage } from './pages/HomePage'
-import { LibraryPage } from './pages/LibraryPage'
+import { LibraryPage, type LibraryView } from './pages/LibraryPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { LeaderboardsPage } from './pages/LeaderboardsPage'
 import { GamePage } from './pages/GamePage'
@@ -17,31 +18,39 @@ function currentPage() {
   }
 }
 
-function MarginRail() {
-  return (
-    <div className="margin-rail">
-      <span className="rail-end" />
-      {['△', '□', '⬡', '╳', '☆'].map((shape) => <span className="rail-shape" key={shape}>{shape}</span>)}
-      <span className="rail-end" />
-    </div>
-  )
-}
-
 export default function App() {
+  const libraryScroll = useRef<number | null>(null)
+  const route = useRef(currentPage())
+  const [libraryView, setLibraryView] = useState<LibraryView>({ category: 'all', search: '' })
   const [page, setPage] = useState(currentPage)
   const [gameId, setGameId] = useState(() => window.location.hash.slice(6))
 
   useEffect(() => {
-    const handleNavigation = () => { setPage(currentPage()); setGameId(window.location.hash.slice(6)) }
+    const handleNavigation = () => {
+      if (route.current === 'library') libraryScroll.current = window.scrollY
+      route.current = currentPage()
+      setPage(route.current)
+      setGameId(window.location.hash.slice(6))
+    }
     window.addEventListener('hashchange', handleNavigation)
     return () => window.removeEventListener('hashchange', handleNavigation)
   }, [])
+
+  useLayoutEffect(() => {
+    const previous = history.scrollRestoration
+    history.scrollRestoration = 'manual'
+    return () => { history.scrollRestoration = previous }
+  }, [])
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: page === 'library' ? libraryScroll.current ?? 0 : 0, behavior: 'instant' })
+  }, [page, gameId])
 
   useEffect(() => {
     const title = page === 'game' ? gameRegistry.find((g) => g.id === gameId)?.name ?? 'Game unavailable'
       : { home: 'Home', library: 'Game Library', profile: 'Profile', leaderboards: 'Leaderboards' }[page]
     document.title = `${title} | Pieman Olympics`
-    document.getElementById('main-content')?.focus()
+    document.getElementById('main-content')?.focus({ preventScroll: true })
   }, [page, gameId])
 
   return (
@@ -51,17 +60,10 @@ export default function App() {
         document.getElementById('main-content')?.focus()
       }}>Skip to content</a>
       <Header page={page === 'game' ? 'library' : page} />
-      <div className="side-decoration side-decoration-left" aria-hidden="true">
-        <MarginRail />
-        <span>♤</span><span>♧</span><span>♡</span><span>♢</span>
-      </div>
-      <div className="side-decoration side-decoration-right" aria-hidden="true">
-        <MarginRail />
-        <span>♢</span><span>♡</span><span>♧</span><span>♤</span>
-      </div>
+      <SideDecorations />
       <main id="main-content" className={`container${page === 'home' ? ' main-home' : ''}${page === 'game' ? ' main-game' : ''}`} tabIndex={-1}>
         {page === 'home' && <HomePage />}
-        {page === 'library' && <LibraryPage />}
+        {page === 'library' && <LibraryPage view={libraryView} onChange={setLibraryView} />}
         {page === 'profile' && <ProfilePage />}
         {page === 'leaderboards' && <LeaderboardsPage />}
         {page === 'game' && <GamePage key={gameId} gameId={gameId} />}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { gameCategories } from '../src/games/categories.ts'
+import { categoryAppearance, gameCategories } from '../src/games/categories.ts'
 import { gameRegistry } from '../src/games/registry.ts'
 
 test('registry IDs are nonempty, stable URL-safe strings, and unique', () => {
@@ -16,7 +16,7 @@ test('all entries have valid display metadata and no playable placeholders', () 
     assert.ok(game.description.trim())
     assert.ok(game.icon.trim())
     assert.ok(Object.hasOwn(gameCategories, game.category))
-    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound'].includes(game.id) ? 'available' : 'coming-soon')
+    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare'].includes(game.id) ? 'available' : 'coming-soon')
   }
 })
 
@@ -38,9 +38,26 @@ test('reaction games share a category icon and expose scoring metadata', () => {
   assert.equal(grid.scorePrecision, 1)
 })
 
-test('placeholder library covers the intended categories', () => {
-  assert.deepEqual(
-    new Set(gameRegistry.map((game) => game.category)),
-    new Set(Object.keys(gameCategories)),
-  )
+test('all library entries use an approved skill type', () => {
+  assert.ok(gameRegistry.every((game) => Object.hasOwn(gameCategories, game.category)))
+})
+
+test('Speed exposes all eight approved games with a shared icon and game-specific precision', () => {
+  const speed = gameRegistry.filter((game) => game.category === 'speed')
+  assert.deepEqual(speed.map((game) => game.id), ['speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare'])
+  assert.equal(new Set(speed.map((game) => game.icon)).size, 1)
+  assert.deepEqual(speed.map((game) => game.scorePrecision), [0, 1, 1, 1, 1, 1, 1, 1])
+  assert.ok(speed.every((game) => game.status === 'available' && game.scoringVersion === (['speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-spam', 'speed-rotation', 'speed-compare'].includes(game.id) ? 2 : 1)))
+})
+
+
+test('the thirteen skill types have the approved names and category-wide icons', () => {
+ assert.deepEqual(Object.values(gameCategories), ['Reaction', 'Speed', 'Aim', 'Memory', 'Timing', 'Color', 'Audio', 'Multitask', 'Typing', 'Puzzle', 'Calculation', 'Estimate', 'Random'])
+ assert.deepEqual(Object.values(categoryAppearance).map((type) => type.icon), ['↯', '»', '⌖', '🂡', '⛣', '❀', '♬', '☷', 'Aa', '♖', '±', '≈', '⚄'])
+ for (const game of gameRegistry) {
+  assert.equal(game.icon, categoryAppearance[game.category].icon)
+  assert.ok(!/^(Reaction|Speed) - /.test(game.name))
+ }
+ const alternate = gameRegistry.find((game) => game.id === 'speed-alternate')!
+ assert.match(alternate.flashingWarning ?? '', /Flashing screen warning/)
 })

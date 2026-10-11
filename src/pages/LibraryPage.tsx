@@ -1,11 +1,13 @@
-import { useState } from 'react'
 import { CategoryFilter, type CategorySelection } from '../components/CategoryFilter'
 import { GameCard } from '../components/GameCard'
 import { gameRegistry } from '../games/registry'
 
-export function LibraryPage() {
-  const [category, setCategory] = useState<CategorySelection>('all')
-  const [search, setSearch] = useState('')
+export interface LibraryView { category: CategorySelection; search: string }
+
+export function LibraryPage({ view, onChange }: { view: LibraryView; onChange: (view: LibraryView) => void }) {
+  const { category, search } = view
+  const setCategory = (category: CategorySelection) => onChange({ ...view, category })
+  const setSearch = (search: string) => onChange({ ...view, search })
   const query = search.trim().toLowerCase()
   const games = gameRegistry.filter((game) => (
     (category === 'all' || game.category === category)
@@ -40,7 +42,7 @@ export function LibraryPage() {
             <span className="empty-face" aria-hidden="true">∠( ᐛ 」∠)＿</span>
             <h3>No games found. Let’s try again?</h3>
             <p>Try another name or a different category.</p>
-            <button type="button" onClick={() => { setSearch(''); setCategory('all') }}>Show all games</button>
+            <button type="button" onClick={() => { onChange({ search: '', category: 'all' }) }}>Show all games</button>
           </div>
         )}
       </section>

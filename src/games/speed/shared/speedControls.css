@@ -1,0 +1,12 @@
+.symbol-board-region { top: 90px; }
+.symbol-board-region rect:focus-visible { stroke-width: 0.07; }
+.speed-quadrants { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); }
+.speed-halves { grid-template-rows: 1fr; }
+.speed-zone { border: 0; border-radius: 0; padding: 0; background: #b7e3ff; color: #173b59; font: inherit; font-size: clamp(3rem, 9vw, 6rem); touch-action: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+.speed-zone[data-red='true'] { background: #e63242; }
+.speed-zone:focus-visible { outline: 3px solid #173b59; outline-offset: -3px; }
+.speed-surface[data-phase='ready'] { height: clamp(480px, 65vh, 640px); padding: 20px; touch-action: none; }
+.speed-ready { position: relative; z-index: 1; pointer-events: none; }
+@media (max-width: 480px) {
+  .speed-surface[data-phase='ready'] { height: 480px; }
+}

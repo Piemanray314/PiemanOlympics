@@ -1,0 +1,4 @@
+.speed-spam .speed-key-input { position: absolute; bottom: 46px; left: 50%; transform: translateX(-50%); width: min(250px, 80%); border: 1px solid #173b59; background: #fff; color: #173b59; padding: 8px; font: inherit; font-size: 16px; }
+.speed-spam .speed-letter { font-size: 5rem; font-weight: 600; pointer-events: none; }
+.speed-spam .speed-letter + .speed-ready { position: absolute; top: calc(50% + 60px); left: 16px; right: 16px; }
+.speed-spam .speed-spam-field { position: absolute; inset: 0; }

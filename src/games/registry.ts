@@ -1,10 +1,41 @@
 import type { GameMetadata } from '../types/game.ts'
-import { placeholderGames } from './placeholders.ts'
-import { reactionMetadata } from './reaction-simple/metadata.ts'
-import { gridMetadata } from './reaction-grid/metadata.ts'
-import { circlesMetadata } from './reaction-circles/metadata.ts'
-import { soundMetadata } from './reaction-sound/metadata.ts'
+import { metadata as simple } from './reaction/simple/metadata.ts'
+import { metadata as grid } from './reaction/grid/metadata.ts'
+import { metadata as circles } from './reaction/circles/metadata.ts'
+import { metadata as sound } from './reaction/sound/metadata.ts'
+import { metadata as unity } from './speed/unity/metadata.ts'
+import { metadata as unique } from './speed/unique/metadata.ts'
+import { metadata as matchPairs } from './speed/match-pairs/metadata.ts'
+import { metadata as matchRemove } from './speed/match-remove/metadata.ts'
+import { metadata as spam } from './speed/spam/metadata.ts'
+import { metadata as rotation } from './speed/rotation/metadata.ts'
+import { metadata as alternate } from './speed/alternate/metadata.ts'
+import { metadata as compare } from './speed/compare/metadata.ts'
+import { metadata as precision } from './aim/placeholder/metadata.ts'
+import { metadata as memory } from './memory/placeholder/metadata.ts'
+import { metadata as timing } from './timing/placeholder/metadata.ts'
+import { metadata as typing } from './typing/placeholder/metadata.ts'
+import { metadata as puzzle } from './puzzle/placeholder/metadata.ts'
+import { metadata as random } from './random/placeholder/metadata.ts'
 
-// Metadata only. Future game modules belong in a separate loader map using
-// dynamic import(), invoked when gameplay is requested, never on the homepage.
-export const gameRegistry: readonly GameMetadata[] = [reactionMetadata, gridMetadata, circlesMetadata, soundMetadata, ...placeholderGames.filter((game) => game.id !== 'reaction-placeholder')]
+// Metadata only: implementations are imported separately by loaders.ts.
+export const gameRegistry: readonly GameMetadata[] = [
+  simple,
+  grid,
+  circles,
+  sound,
+  unity,
+  unique,
+  matchPairs,
+  matchRemove,
+  spam,
+  rotation,
+  alternate,
+  compare,
+  precision,
+  memory,
+  timing,
+  typing,
+  puzzle,
+  random,
+]

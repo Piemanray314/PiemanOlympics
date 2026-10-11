@@ -4,6 +4,6 @@
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.tests.tsbuildinfo",
     "types": ["node", "vite/client"]
   },
-  "include": ["tests/**/*.test.ts", "src/games/**/*.test.ts"],
+  "include": ["tests/**/*.test.ts", "src/games/**/*.test.ts", "templates/game/**/*.ts", "templates/game/**/*.tsx"],
   "exclude": []
 }

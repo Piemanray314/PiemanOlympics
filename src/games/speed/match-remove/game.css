@@ -1,0 +1,2 @@
+.speed-match-remove .speed-target { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); width: 46px; height: 46px; display: grid; place-items: center; font-size: 1.6rem; border: 1px solid #173b59; }
+.speed-match-remove .symbol-board-region { top: 134px; }

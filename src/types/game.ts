@@ -9,6 +9,7 @@ export interface GameMetadata {
   readonly category: GameCategory
   readonly icon: string
   readonly thumbnail?: string
+  readonly flashingWarning?: string
   readonly status: GameStatus
   readonly scoringVersion?: number
   readonly scorePrecision?: 0 | 1 | 2

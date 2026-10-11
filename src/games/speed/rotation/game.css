@@ -1,0 +1,4 @@
+.speed-rotation .speed-invalid { padding: 20px; }
+.speed-rotation .rotation-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.speed-rotation .rotation-direction { position: absolute; pointer-events: none; opacity: 0.45; font-size: clamp(1.5rem, 5vw, 3rem); }
+.speed-rotation .speed-ready { position: absolute; top: calc(50% + 70px); left: 16px; right: 16px; }

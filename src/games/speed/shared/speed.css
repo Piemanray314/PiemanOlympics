@@ -1,0 +1,33 @@
+.speed-surface { position: relative; min-height: 480px; display: flex; align-items: center; justify-content: center; padding: 72px 20px 64px; border: 2px solid var(--color-blue); color: #173b59; text-align: center; background: #b7e3ff; -webkit-tap-highlight-color: transparent; }
+.speed-surface[data-phase='active'], .speed-surface[data-phase='frozen'] { height: clamp(480px, 65vh, 640px); padding: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.speed-surface:focus:not(:focus-visible) { outline: none; }
+.speed-menu, .speed-final { width: 100%; }
+.speed-menu h2 { font-size: 2.125rem; margin-bottom: 24px; }
+.speed-difficulties { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; }
+.speed-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: #fff; }
+.speed-menu p { margin: 0 auto 16px; max-width: 460px; }
+.speed-description { display: grid; }
+.speed-description p { grid-area: 1 / 1; }
+.speed-description-reserve { visibility: hidden; }
+.speed-instructions { font-size: 0.875rem; }
+.speed-menu .speed-instructions p { margin-bottom: 4px; }
+.speed-play { margin-top: 20px; min-width: 130px; }
+.speed-board-region { position: absolute; inset: 64px 16px 44px; }
+.speed-board { display: block; width: 100%; height: 100%; overflow: visible; }
+.speed-board rect { cursor: pointer; outline: none; }
+.speed-board rect:focus-visible { stroke: #102b40; stroke-width: 0.005; }
+.speed-board rect[aria-disabled='true'] { cursor: default; }
+.speed-feedback-mark { pointer-events: none; font-weight: 700; }
+.speed-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.speed-result-details { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px 24px; margin-bottom: 24px; }
+.speed-result-details dt { text-align: left; }
+.speed-result-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.speed-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.speed-save-message { font-size: 0.8125rem; }
+.speed-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+@media (max-width: 480px) {
+  .speed-surface { min-height: 440px; padding-inline: 12px; }
+  .speed-surface[data-phase='active'], .speed-surface[data-phase='frozen'] { height: 480px; }
+  .speed-menu h2 { font-size: 1.75rem; }
+  .speed-board-region { inset-inline: 8px; }
+}

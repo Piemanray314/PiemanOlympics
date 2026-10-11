@@ -1,0 +1,36 @@
+.game-hud-top, .game-hud-bottom {
+  position: absolute;
+  z-index: 2;
+  color: #173b59;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.game-hud-top {
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 3px 8px;
+  background: #fff;
+  text-align: center;
+}
+.game-hud-bottom {
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 8px;
+}
+.game-hud-bottom > span { padding: 3px 6px; background: #fff; }
+.game-hud-bottom > span:last-child { text-align: right; }
+@media (max-width: 600px) {
+  .game-hud-top, .game-hud-bottom { font-size: 0.75rem; }
+  .game-hud-bottom { left: 10px; right: 10px; }
+}

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { reactionScore } from '../src/scoring/reactionScore.ts'
-import { reactionAwardTenths as simpleAward } from '../src/games/reaction-simple/logic.ts'
-import { reactionAwardTenths as gridAward } from '../src/games/reaction-grid/logic.ts'
+import { reactionScore } from '../src/games/reaction/shared/scoring.ts'
+import { reactionAwardTenths as simpleAward } from '../src/games/reaction/simple/logic.ts'
+import { reactionAwardTenths as gridAward } from '../src/games/reaction/grid/logic.ts'
 
 const anchors = [[100, 11], [130, 10], [140, 9], [150, 8], [165, 7], [180, 6], [200, 5], [230, 4], [270, 3], [330, 2], [420, 1], [600, 0]]
 const targets = [100.00000000000001, 100.01, 101, 150, 200, 250, 300, 1000, 1e300, Number.MAX_VALUE]
