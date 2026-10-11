@@ -3,6 +3,7 @@ import { cappedScore, emptyRun, finishTimed, type RunState } from '../shared/run
 import { metadata } from './metadata.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
+export const maxPoints = { normal: 50, hard: 75, pieman: 100 } as const
 export const DURATION = 15_000
 export interface State extends RunState { numbers: number[]; correct: number; wrong: number }
 export const initialState: State = { ...emptyRun, numbers: [], correct: 0, wrong: 0 }
@@ -14,7 +15,7 @@ export function createNumbers(difficulty: Difficulty, random: () => number = Mat
 }
 export function score(correct: number, wrong: number, difficulty: Difficulty, version: number = SCORING_VERSION) {
   const raw = version === 1 ? correct / ({ normal: 2, hard: 1.4, pieman: 1 }[difficulty]) : correct * ({ normal: 1, hard: 1.5, pieman: 2 }[difficulty])
-  return cappedScore(raw, { normal: 50, hard: 75, pieman: 100 }[difficulty], wrong)
+  return cappedScore(raw, maxPoints[difficulty], wrong)
 }
 export function transition(state: State, action: Action): State {
   if (action.type === 'menu') return { ...initialState, difficulty: state.difficulty }

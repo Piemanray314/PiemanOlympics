@@ -4,7 +4,7 @@ import { SpeedMenu, SpeedResults } from '../shared/SpeedUI'
 import { useRecordRun } from '../shared/useRecordRun'
 import { useSpeedTimer } from '../shared/useSpeedTimer'
 import { metadata } from './metadata.ts'
-import { DURATION, descriptions, initialState, score, transition, SCORING_VERSION } from './logic.ts'
+import { DURATION, descriptions, initialState, maxPoints, score, transition, SCORING_VERSION } from './logic.ts'
 import { recordRules, result } from './records.ts'
 import './game.css'
 
@@ -15,8 +15,8 @@ export default function Game() {
   const play = () => dispatch({ type: 'start', now: performance.now() })
   return <SpeedShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={SCORING_VERSION}>
     <SpeedSurface className="speed-compare speed-colored-field" phase={state.phase}>
-      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
-        timing="15 seconds. The timer keeps running if you leave this tab." instructions={<p>Click or tap the largest number. Wrong choice: −1 point.</p>} />}
+      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]} onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
+        timing="15 seconds." instructions={<p>Click or tap the largest number. Wrong choice: −1 point.</p>} />}
       {state.phase === 'active' && <>
         <div className={`speed-quadrants ${state.difficulty === 'normal' ? 'speed-halves' : ''}`}>
           {state.numbers.map((number, zone) => <button type="button" className="speed-zone" key={zone} aria-label={`Area ${zone + 1}`}

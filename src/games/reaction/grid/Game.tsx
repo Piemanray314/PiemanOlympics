@@ -1,3 +1,4 @@
+import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { saveMessages } from '../../../components/gameMessages'
 import { GameHud } from '../../../components/GameHud'
@@ -11,8 +12,10 @@ import { averageReaction, difficulties, finalScore, initialState, quadrantAtPoin
 import { recordRules } from './records.ts'
 import { blueGrid, executeSchedule, generateSchedule, type GridColors } from './schedule.ts'
 import './game.css'
+import '../shared/presentation.css'
 
 export default function Game() {
+  const integrity = useRunIntegrity()
   const [state, setState] = useState(initialState)
   const stateRef = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(recordRules))
@@ -43,6 +46,7 @@ export default function Game() {
     const previous = stateRef.current
     const next = transition(previous, action)
     if (next === previous) return
+    integrity.advance(previous.phase, next.phase)
     stateRef.current = next
     setState(next)
     if (next.phase === 'round-result' || next.phase === 'interrupted' || next.phase === 'final' || next.phase === 'title') {
@@ -52,7 +56,7 @@ export default function Game() {
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
       const record: GridRecord = {
-        runId: runId.current, gameId: metadata.id, difficultyId: next.difficulty,
+        runId: runId.current, impure: integrity.impure, gameId: metadata.id, difficultyId: next.difficulty,
         completedAt: new Date().toISOString(), scoringVersion: SCORING_VERSION,
         score: finalScore(next.rounds), details: { averageMs: averageReaction(next.rounds), rounds: next.rounds },
       }
@@ -60,7 +64,7 @@ export default function Game() {
       setSaveOutcome(outcome)
       setStored(loadGameRecords(recordRules))
     }
-  }, [paint, stop])
+  }, [paint, stop, integrity])
 
   const beginRound = useCallback((action: 'start' | 'continue' | 'retry') => {
     if (document.hidden) return
@@ -133,7 +137,7 @@ export default function Game() {
     <GameLayout title={metadata.name}
       personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={mode.name} unavailable={!stored.available} />}
       onlineLeaderboard={<OnlineLeaderboard />}>
-      <div ref={surface} className="reaction-grid-surface" data-phase={state.phase} tabIndex={-1}
+      <div ref={surface} className="reaction-game reaction-grid-surface" data-phase={state.phase} tabIndex={-1}
         aria-label="Reaction Grid play area"
         onPointerDown={pointerDown} onPointerUp={pointerUp}
         onPointerCancel={() => { activePointer.current = null; gesturePhase.current = null }}
@@ -163,7 +167,7 @@ export default function Game() {
         </>}
 
         {state.phase === 'round-result' && lastRound && <>
-          <span className="reaction-grid-continue">Click to Continue</span>
+          <span className="reaction-continue">Click to Continue</span>
           <div className="reaction-grid-round-result"><strong>{Math.round(lastRound.reactionMs)}ms</strong>
             <p>{lastRound.awardTenths >= 0 ? '+' : ''}{(lastRound.awardTenths / 10).toFixed(1)} points</p>
             {lastRound.penaltyPoints > 0 && <p>Early/wrong-click penalty: −{lastRound.penaltyPoints}</p>}</div>

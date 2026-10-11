@@ -5,7 +5,7 @@ import { SpeedMenu, SpeedResults } from '../shared/SpeedUI'
 import { useRecordRun } from '../shared/useRecordRun'
 import { useSpeedTimer } from '../shared/useSpeedTimer'
 import { metadata } from './metadata.ts'
-import { DURATION, descriptions, initialState, score, transition, SCORING_VERSION } from './logic.ts'
+import { DURATION, descriptions, initialState, maxPoints, score, transition, SCORING_VERSION } from './logic.ts'
 import { recordRules, result } from './records.ts'
 import { appendedCharacter } from './input.ts'
 import './game.css'
@@ -62,7 +62,7 @@ export default function Game() {
   }
   return <SpeedShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={SCORING_VERSION}>
     <SpeedSurface className="speed-spam speed-colored-field" phase={state.phase}>
-      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions}
+      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
         onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         timing="10 seconds, starting with your first accepted input."
         instructions={<><p>{state.difficulty === 'pieman' ? 'Type the shown letter. Case does not matter.' : 'Your first accepted input locks one key or mouse/touch type.'}</p><p>Held-key repeats do not count.</p>{state.difficulty === 'hard' && <p>Keyboard inputs count only with the cursor over red. Mobile: taps only.</p>}</>} />}

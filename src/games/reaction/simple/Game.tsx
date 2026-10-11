@@ -1,3 +1,4 @@
+import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { saveMessages } from '../../../components/gameMessages'
 import { GameHud } from '../../../components/GameHud'
@@ -11,8 +12,10 @@ import { averageReaction, difficulties, finalScore, initialState, reactionAwardT
 import { recordRules } from './records.ts'
 import { executeSchedule, generateSchedule, type SurfaceColor } from './schedule.ts'
 import './game.css'
+import '../shared/presentation.css'
 
 export default function Game() {
+  const integrity = useRunIntegrity()
   const [state, setState] = useState(initialState)
   const stateRef = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(recordRules))
@@ -40,6 +43,7 @@ export default function Game() {
     const previous = stateRef.current
     const next = transition(previous, action)
     if (next === previous) return
+    integrity.advance(previous.phase, next.phase)
     stateRef.current = next
     setState(next)
     if (next.phase === 'round-result' || next.phase === 'interrupted' || next.phase === 'final' || next.phase === 'title') {
@@ -49,7 +53,7 @@ export default function Game() {
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
       const record: ReactionRecord = {
-        runId: runId.current, gameId: metadata.id, difficultyId: next.difficulty,
+        runId: runId.current, impure: integrity.impure, gameId: metadata.id, difficultyId: next.difficulty,
         completedAt: new Date().toISOString(), scoringVersion: SCORING_VERSION,
         score: finalScore(next.rounds), details: { averageMs: averageReaction(next.rounds), rounds: next.rounds },
       }
@@ -57,7 +61,7 @@ export default function Game() {
       setSaveOutcome(outcome)
       setStored(loadGameRecords(recordRules))
     }
-  }, [paint, stop])
+  }, [paint, stop, integrity])
 
   const beginRound = useCallback((action: 'start' | 'continue' | 'retry') => {
     if (document.hidden) return
@@ -136,7 +140,7 @@ export default function Game() {
     <GameLayout title={metadata.name}
       personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={mode.name} unavailable={!stored.available} />}
       onlineLeaderboard={<OnlineLeaderboard />}>
-      <div ref={surface} className="reaction-surface" data-phase={state.phase} data-color="blue"
+      <div ref={surface} className="reaction-game reaction-surface" data-phase={state.phase} data-color="blue"
         role={active ? 'button' : undefined} tabIndex={active ? 0 : -1}
         aria-label={active ? 'Reaction play area. React only to red. Space also works.' : undefined}
         onPointerDown={pointerDown} onPointerUp={pointerUp}

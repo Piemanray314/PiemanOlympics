@@ -9,7 +9,7 @@ export function HomePage() {
         <div className="intro-copy">
           <span className="intro-triangle intro-triangle-top" aria-hidden="true" />
           <h1 id="arcade-title">Are YOU a<br />certified pieman?</h1>
-          <p className="intro-description"><span className="description-arrow" aria-hidden="true">&gt;&gt;</span> A moshpit of silly minigames to test your gaming prowess <span aria-hidden="true">&gt;:D</span></p>
+          <p className="intro-description"><span className="description-arrow" aria-hidden="true">&gt;&gt;</span> A comprehensive moshpit of every testable skill <span aria-hidden="true">&gt;:D</span></p>
           <span className="intro-triangle intro-triangle-bottom" aria-hidden="true" />
         </div>
         <aside className="welcome-note" aria-label="A note for players">

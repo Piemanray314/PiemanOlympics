@@ -1,0 +1,30 @@
+.aim-surface { position: relative; display: flex; align-items: center; justify-content: center; min-height: 480px; padding: 72px 20px 64px; border: 2px solid var(--color-blue); color: #173b59; background: #b7e3ff; text-align: center; -webkit-tap-highlight-color: transparent; }
+.aim-surface[data-phase='active'], .aim-surface[data-phase='ready'] { height: clamp(480px, 65vh, 640px); padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.aim-menu, .aim-final { width: 100%; }
+.aim-menu h2 { font-size: 2.125rem; margin-bottom: 24px; }
+.aim-difficulties { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.aim-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: #fff; }
+.aim-menu p { margin: 0 auto 16px; max-width: 460px; }
+.aim-description { display: grid; }
+.aim-description p { grid-area: 1 / 1; }
+.aim-description-reserve { visibility: hidden; }
+.aim-instructions { font-size: 0.875rem; }
+.aim-menu .aim-instructions p { margin-bottom: 4px; }
+.aim-play { margin-top: 20px; min-width: 130px; }
+.aim-field-region { position: absolute; inset: 70px 16px 48px; display: flex; align-items: center; justify-content: center; }
+.aim-field { display: block; flex: none; overflow: hidden; touch-action: none; outline: 1px solid var(--color-blue-strong); }
+.aim-field-background { fill: #cfe9ff; }
+.aim-target { fill: #e63242; }
+.aim-cover { fill: #aeb9c2; }
+.aim-click-markers { pointer-events: none; fill: #173b59; }
+.aim-click-markers circle { animation: aim-click-fade 0.5s linear forwards; }
+@keyframes aim-click-fade { from { opacity: 0.8; } to { opacity: 0; } }
+.aim-ready { position: absolute; bottom: 52px; font-size: 0.8125rem; pointer-events: none; background: #fff; padding: 2px 6px; }
+.aim-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.aim-result-details { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px 24px; margin-bottom: 24px; }
+.aim-result-details dt { text-align: left; }
+.aim-result-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.aim-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.aim-save-message { font-size: 0.8125rem; }
+.aim-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+@media (max-width: 600px) { .aim-surface { min-height: 480px; padding-inline: 12px; } .aim-surface[data-phase='active'], .aim-surface[data-phase='ready'] { height: 540px; } .aim-menu h2 { font-size: 1.75rem; } .aim-field-region { inset-inline: 8px; } }

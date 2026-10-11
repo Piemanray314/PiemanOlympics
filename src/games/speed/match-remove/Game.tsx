@@ -19,9 +19,9 @@ export default function Game() {
   const target = state.cells.find((cell) => cell.id === state.target)
   return <SpeedShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
     <SpeedSurface className="speed-match-remove" phase={state.phase}>
-      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions}
+      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={config[state.difficulty].cap}
         onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
-        timing="Clear one board. The elapsed timer keeps running if you leave this tab."
+        timing="Clear one board as fast as possible."
         instructions={<><p>Click or tap the square shown in the target above the board.</p><p>Wrong match: +1 second to scoring time.</p></>} />}
       {state.phase === 'active' && <>
         <RunHud difficulty={state.difficulty} top={<><strong>Elapsed: {(state.elapsedMs / 1000).toFixed(1)}s</strong><span>Penalty: +{state.mistakes}s</span></>} bottom={`Squares remaining: ${state.cells.length}`} />

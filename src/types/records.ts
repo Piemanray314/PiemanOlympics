@@ -5,6 +5,7 @@ export interface RunRecord<Details = unknown> {
   completedAt: string
   scoringVersion: number
   score: number
+  impure?: boolean
   details: Details
 }
 

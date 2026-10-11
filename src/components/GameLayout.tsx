@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { RunIntegrityLabel } from './RunIntegrityLabel'
 
 export function GameLayout({ title, children, personalRecords, onlineLeaderboard }: {
   title: string
@@ -11,7 +12,7 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
       <header className="game-page-header">
         <a className="game-button" href="#library">← Return to Library</a>
         <h1 id="game-page-title">{title}</h1>
-        <p className="game-profile-placeholder">Player statistics · Coming soon</p>
+        <p className="game-profile-placeholder">Player statistics · Coming soon<RunIntegrityLabel /></p>
       </header>
       <div className="game-page-grid">
         <div className="game-play-region">{children}</div>

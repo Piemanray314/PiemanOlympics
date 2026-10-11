@@ -1,3 +1,4 @@
+import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useRef, useState } from 'react'
 import { createRunId, loadGameRecords, saveGameRecord } from '../../../data/gameRecords.ts'
 import type { RecordRules, RunRecord, SaveOutcome } from '../../../types/records.ts'
@@ -6,6 +7,7 @@ import type { RunState } from './run.ts'
 // Games own transitions and validation. This hook only submits a completed run once.
 export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial: S,
   transition: (state: S, action: A) => S, rules: RecordRules<R>, result: (state: S) => Omit<R, 'runId' | 'completedAt'>) {
+  const integrity = useRunIntegrity()
   const [state, setState] = useState(initial)
   const current = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(rules))
@@ -21,15 +23,16 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
       submitted.current = false
       setSaveOutcome(null)
     }
+    integrity.advance(previous.phase, next.phase)
     current.current = next
     setState(next)
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
       const overdue = Math.max(0, performance.now() - next.startedAt - next.elapsedMs)
-      const record = { ...result(next), runId: runId.current, completedAt: new Date(Date.now() - overdue).toISOString() } as R
+      const record = { ...result(next), impure: integrity.impure, runId: runId.current, completedAt: new Date(Date.now() - overdue).toISOString() } as R
       setSaveOutcome(saveGameRecord(record, rules))
       setStored(loadGameRecords(rules))
     }
-  }, [transition, rules, result])
+  }, [transition, rules, result, integrity])
   return { state, current, dispatch, stored, saveOutcome }
 }

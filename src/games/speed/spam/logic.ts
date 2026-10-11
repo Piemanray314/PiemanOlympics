@@ -3,11 +3,12 @@ import { cappedScore, emptyRun, finishTimed, type RunState } from '../shared/run
 import { metadata } from './metadata.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
+export const maxPoints = { normal: 50, hard: 60, pieman: 100 } as const
 export const DURATION = 10_000
 export interface State extends RunState { inputs: number; lock: string | null; zones: number[]; letters: string[]; red: number; letter: string }
 export const initialState: State = { ...emptyRun, inputs: 0, lock: null, zones: [], letters: [], red: 0, letter: 'A' }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; random?: () => number } | { type: 'input'; now: number; token: string; key?: string; zone?: number; mobileKeyboard?: boolean; repeat?: boolean } | { type: 'tick'; now: number } | { type: 'menu' }
-export function score(inputs: number, difficulty: Difficulty, version: number = SCORING_VERSION) { return cappedScore(inputs / ((version === 1 ? { normal: 4, hard: 3, pieman: 2 } : { normal: 4, hard: 2.5, pieman: 1.5 })[difficulty]), { normal: 50, hard: 60, pieman: 100 }[difficulty]) }
+export function score(inputs: number, difficulty: Difficulty, version: number = SCORING_VERSION) { return cappedScore(inputs / ((version === 1 ? { normal: 4, hard: 3, pieman: 2 } : { normal: 4, hard: 2.5, pieman: 1.5 })[difficulty]), maxPoints[difficulty]) }
 export function transition(state: State, action: Action): State {
   if (action.type === 'menu') return { ...initialState, difficulty: state.difficulty }
   if (action.type === 'difficulty') return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state

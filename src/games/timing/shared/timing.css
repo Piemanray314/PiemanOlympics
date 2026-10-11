@@ -1,0 +1,37 @@
+.timing-surface { position: relative; min-height: 480px; display: flex; align-items: center; justify-content: center; padding: 64px 20px 80px; border: 2px solid var(--color-blue); color: #173b59; text-align: center; background: #b7e3ff; -webkit-tap-highlight-color: transparent; }
+.timing-surface[data-phase='active'], .timing-surface[data-phase='warmup'], .timing-surface[data-phase='round-result'] { cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.timing-surface:focus:not(:focus-visible) { outline: none; }
+.timing-menu, .timing-final { width: 100%; }
+.timing-menu h2 { font-size: 2.125rem; margin-bottom: 24px; }
+.timing-difficulties { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; }
+.timing-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: white; }
+.timing-menu p { margin: 0 auto 16px; max-width: 460px; }
+.timing-description { display: grid; }
+.timing-description p { grid-area: 1 / 1; }
+.timing-description-reserve { visibility: hidden; }
+.timing-instructions { font-size: 0.875rem; }
+.timing-menu .timing-instructions p { margin-bottom: 4px; }
+.timing-play { margin-top: 20px; min-width: 130px; }
+.timing-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.timing-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.timing-save-message { font-size: 0.8125rem; }
+.timing-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+.timing-results-table { width: min(100%, 320px); margin: 0 auto 20px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.timing-results-table td { width: 50%; padding: 4px 0; }
+.timing-continue { position: absolute; bottom: 16px; left: 16px; right: 16px; font-weight: 600; pointer-events: none; }
+.timing-surface[data-phase='round-result'] .game-hud-bottom { bottom: 52px; }
+.timing-round-time, .timing-stopwatch { display: block; font-size: clamp(3rem, 8vw, 5rem); line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.timing-center { width: 100%; }
+.timing-center p { margin: 8px 0; }
+.timing-surface[data-pulse='true'] { background: #9fd3ff; }
+.timing-metronome-cue { font-size: clamp(1.6rem, 5vw, 3rem); font-weight: 700; }
+.timing-basic-lane { position: absolute; inset: 80px 20px 80px; }
+.timing-basic-lane svg { width: 100%; height: 100%; display: block; overflow: hidden; }
+.timing-note { fill: #173b59; }
+.timing-lane-line, .timing-hit-marker { stroke: #173b59; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.timing-hit-error { fill: #173b59; font-size: 22px; font-weight: 600; text-anchor: middle; }
+@media (max-width: 480px) {
+  .timing-surface { min-height: 440px; padding-inline: 12px; }
+  .timing-menu h2 { font-size: 1.75rem; }
+  .timing-basic-lane { inset-inline: 12px; }
+}

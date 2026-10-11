@@ -16,7 +16,6 @@
 .reaction-menu .reaction-instructions p { margin-bottom: 4px; }
 .reaction-play { margin-top: 20px; min-width: 130px; }
 .reaction-cue { font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 700; }
-.reaction-continue { position: absolute; top: 20px; left: 0; right: 0; font-weight: 600; }
 .reaction-round-result > strong { font-size: clamp(3rem, 7vw, 5rem); line-height: 1.1; }
 .reaction-round-result p { margin-bottom: 8px; }
 .reaction-round-result p:first-of-type { font-size: 1.5rem; }

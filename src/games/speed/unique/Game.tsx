@@ -1,3 +1,4 @@
+import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useRef, useState } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
@@ -12,6 +13,7 @@ import { descriptions, finalScore, initialState, SCORING_VERSION, transition, un
 import { recordRules, type UniqueRecord } from './records.ts'
 
 export default function Game() {
+  const integrity = useRunIntegrity()
   const [state, setState] = useState(initialState)
   const stateRef = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(recordRules))
@@ -30,12 +32,13 @@ export default function Game() {
       submitted.current = false
       setSaveOutcome(null)
     }
+    integrity.advance(previous.phase, next.phase)
     stateRef.current = next
     setState(next)
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
       const record: UniqueRecord = {
-        runId: runId.current, gameId: metadata.id, difficultyId: next.difficulty,
+        runId: runId.current, impure: integrity.impure, gameId: metadata.id, difficultyId: next.difficulty,
         completedAt: completedAt.current, scoringVersion: SCORING_VERSION,
         score: finalScore(next.completedBoards, next.wrongAnswers, next.difficulty),
         details: { boardsCompleted: next.completedBoards, wrongAnswers: next.wrongAnswers, durationMs: RUN_DURATION_MS },
@@ -43,7 +46,7 @@ export default function Game() {
       setSaveOutcome(saveGameRecord(record, recordRules))
       setStored(loadGameRecords(recordRules))
     }
-  }, [])
+  }, [integrity])
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useSpeedTimer(state.phase === 'active' || state.phase === 'frozen' ? state.deadline : null, tick)
   const play = () => { dispatch({ type: 'start', now: performance.now() }); surface.current?.focus({ preventScroll: true }) }
@@ -52,10 +55,9 @@ export default function Game() {
     personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={difficultyNames[state.difficulty]} unavailable={!stored.available} />}
     onlineLeaderboard={<OnlineLeaderboard />}>
     <div className="speed-surface speed-unique-surface" data-phase={state.phase} ref={surface} tabIndex={-1} aria-label="Speed Unique play area">
-      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions}
+      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={null}
         onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
-        instructions={<><p>Click or tap the only square of its color.</p><p>Wrong square: −1 point and a 1-second freeze.</p>
-          <p>{state.difficulty === 'normal' ? '1' : state.difficulty === 'hard' ? '1.7' : '3.5'} {state.difficulty === 'normal' ? 'point' : 'points'} per correct board.</p></>} />}
+        instructions={<><p>Click or tap the only square of its color.</p><p>Wrong square: −1 point and a 1-second freeze.</p></>} />}
       {(state.phase === 'active' || state.phase === 'frozen') && state.board && <>
         <SpeedBoard size={state.board.size} boardNumber={state.board.number} squares={state.board.squares}
           frozen={state.phase === 'frozen'} wrongCell={state.wrongCell} correctCell={state.board.correctCell}

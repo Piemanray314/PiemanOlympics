@@ -19,7 +19,7 @@ export function PersonalLeaderboard({ records, precision, mode, unavailable }: {
         : records.length === 0 ? <p>No completed records yet.</p>
           : <ol className="personal-rankings">{records.slice(0, 10).map((r) => (
             <li key={r.runId}>
-              <strong>{formatScore(r.score, precision)} Points</strong>
+              <strong>{formatScore(r.score, precision)} Points{r.impure && <span className="run-integrity-label"> · Impure</span>}</strong>
               <time dateTime={r.completedAt}>{recordTimeFormatter.format(new Date(r.completedAt))}</time>
             </li>
           ))}</ol>}

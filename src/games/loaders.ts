@@ -14,4 +14,11 @@ export const gameLoaders = {
   'speed-rotation': lazy(() => import('./speed/rotation/Game.tsx')),
   'speed-alternate': lazy(() => import('./speed/alternate/Game.tsx')),
   'speed-compare': lazy(() => import('./speed/compare/Game.tsx')),
+  'aim-speed-aim': lazy(() => import('./aim/speed-aim/Game.tsx')),
+  'aim-tracking': lazy(() => import('./aim/tracking/Game.tsx')),
+  'aim-precision': lazy(() => import('./aim/precision/Game.tsx')),
+  'aim-range': lazy(() => import('./aim/range/Game.tsx')),
+  'timing-basic': lazy(() => import('./timing/basic/Game.tsx')),
+  'timing-stopwatch': lazy(() => import('./timing/stopwatch/Game.tsx')),
+  'timing-metronome': lazy(() => import('./timing/metronome/Game.tsx')),
 }

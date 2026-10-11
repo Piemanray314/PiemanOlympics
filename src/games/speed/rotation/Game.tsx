@@ -3,7 +3,7 @@ import { SpeedShell, RunHud } from '../shared/SpeedShell'
 import { SpeedMenu, SpeedResults } from '../shared/SpeedUI'
 import { useRecordRun } from '../shared/useRecordRun'
 import { metadata } from './metadata.ts'
-import { clockwise, descriptions, initialState, MAX_FRAME_GAP, rotationsPerSecond, score, transition, SCORING_VERSION, penaltyPoints } from './logic.ts'
+import { clockwise, descriptions, DURATION, initialState, maxPoints, MAX_FRAME_GAP, rotationsPerSecond, score, transition, SCORING_VERSION, penaltyPoints } from './logic.ts'
 import { recordRules, result } from './records.ts'
 import './game.css'
 
@@ -91,10 +91,10 @@ export default function Game() {
   const play = () => { trail.current = []; pointer.current = null; lastFrame.current = 0; dispatch({ type: 'start' }) }
   return <SpeedShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={SCORING_VERSION}>
     <div className="speed-surface speed-rotation speed-colored-field" data-phase={state.phase}>
-      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions}
+      {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
         onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         timing="10 seconds, starting when you press and hold."
-        instructions={<><p>Hold one click or touch and circle the center dot. Releasing early invalidates the run.</p><p>Focus loss or a frame gap over 100ms also invalidates it.</p>{state.difficulty !== 'normal' && <p>Touching red costs {state.difficulty === 'hard' ? 10 : 5} points per second.</p>}</>} />}
+        instructions={<><p>Hold one click or touch and circle the center dot until time runs out.</p>{state.difficulty !== 'normal' && <p>Touching red costs {state.difficulty === 'hard' ? 10 : 5} points per second.</p>}</>} />}
       {playing && <>
         <canvas ref={canvas} className="rotation-canvas" aria-label="Hold and circle the center dot"
           onContextMenu={(event) => event.preventDefault()}
@@ -125,7 +125,7 @@ export default function Game() {
           onLostPointerCapture={() => dispatch({ type: 'invalidate', now: performance.now(), reason: 'The pointer gesture ended.' })} />
         {state.phase === 'ready' && <p className="speed-ready">Press and hold, then circle the dot.</p>}
         {state.difficulty === 'pieman' && <div className="rotation-direction">{clockwise(state.elapsedMs) ? 'Clockwise ↻' : 'Counterclockwise ↺'}</div>}
-        <div className="rotation-hud"><RunHud difficulty={state.difficulty} top={<><strong>{rotationsPerSecond(state).toFixed(1)} rotations/s</strong><span>Elapsed: {(state.elapsedMs / 1000).toFixed(1)}s</span></>} bottom={`${state.rotations.toFixed(1)} rotations`} /></div>
+        <div className="rotation-hud"><RunHud difficulty={state.difficulty} top={<><strong>{rotationsPerSecond(state).toFixed(1)} rotations/s</strong><span>Time left: {(Math.max(0, DURATION - state.elapsedMs) / 1000).toFixed(1)}s</span></>} bottom={`${state.rotations.toFixed(1)} rotations`} /></div>
       </>}
       {state.phase === 'invalid' && <div className="speed-invalid"><h2>Run invalidated</h2><p>{state.reason}</p><p>This run was not saved.</p><button className="game-button" onClick={() => dispatch({ type: 'menu' })}>Return</button> <button className="game-button" onClick={play}>Retry</button></div>}
       {state.phase === 'final' && <SpeedResults score={score(state.rotations, state.penaltyMs, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>

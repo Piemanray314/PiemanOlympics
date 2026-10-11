@@ -11,9 +11,14 @@ import { metadata as spam } from './speed/spam/metadata.ts'
 import { metadata as rotation } from './speed/rotation/metadata.ts'
 import { metadata as alternate } from './speed/alternate/metadata.ts'
 import { metadata as compare } from './speed/compare/metadata.ts'
-import { metadata as precision } from './aim/placeholder/metadata.ts'
+import { metadata as speedAim } from './aim/speed-aim/metadata.ts'
+import { metadata as tracking } from './aim/tracking/metadata.ts'
+import { metadata as precision } from './aim/precision/metadata.ts'
+import { metadata as range } from './aim/range/metadata.ts'
 import { metadata as memory } from './memory/placeholder/metadata.ts'
-import { metadata as timing } from './timing/placeholder/metadata.ts'
+import { metadata as basic } from './timing/basic/metadata.ts'
+import { metadata as stopwatch } from './timing/stopwatch/metadata.ts'
+import { metadata as metronome } from './timing/metronome/metadata.ts'
 import { metadata as typing } from './typing/placeholder/metadata.ts'
 import { metadata as puzzle } from './puzzle/placeholder/metadata.ts'
 import { metadata as random } from './random/placeholder/metadata.ts'
@@ -32,9 +37,14 @@ export const gameRegistry: readonly GameMetadata[] = [
   rotation,
   alternate,
   compare,
+  speedAim,
+  tracking,
   precision,
+  range,
   memory,
-  timing,
+  basic,
+  stopwatch,
+  metronome,
   typing,
   puzzle,
   random,

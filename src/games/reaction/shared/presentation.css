@@ -1,0 +1,19 @@
+.reaction-game { --reaction-hud-scale: 1.3; }
+.reaction-game .game-hud-top, .reaction-game .game-hud-bottom {
+  font-size: calc(0.875rem * var(--reaction-hud-scale));
+}
+.reaction-game .game-hud-top { padding: calc(3px * var(--reaction-hud-scale)) calc(8px * var(--reaction-hud-scale)); }
+.reaction-game .game-hud-bottom > span { padding: calc(3px * var(--reaction-hud-scale)) calc(6px * var(--reaction-hud-scale)); }
+.reaction-continue {
+  position: absolute;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
+  font-weight: 600;
+  background: transparent;
+  pointer-events: none;
+}
+@media (max-width: 600px) {
+  .reaction-game .game-hud-top, .reaction-game .game-hud-bottom { font-size: calc(0.75rem * var(--reaction-hud-scale)); }
+  .reaction-game[data-phase='round-result'] .game-hud-bottom { bottom: 52px; }
+}

@@ -5,11 +5,12 @@ import type { SaveOutcome } from '../../../types/records.ts'
 import { difficultyNames, type Difficulty } from './grid.ts'
 import './speed.css'
 
-export function SpeedMenu({ title, difficulty, descriptions, instructions, onDifficulty, onPlay, timing = '40 seconds. The timer keeps running if you leave this tab.' }: {
+export function SpeedMenu({ title, difficulty, descriptions, instructions, maxPoints, onDifficulty, onPlay, timing = '40 seconds.' }: {
   title: string
   difficulty: Difficulty
   descriptions: Record<Difficulty, string>
   instructions: ReactNode
+  maxPoints: number | null
   onDifficulty: (difficulty: Difficulty) => void
   onPlay: () => void
   timing?: string
@@ -21,7 +22,7 @@ export function SpeedMenu({ title, difficulty, descriptions, instructions, onDif
         onClick={() => onDifficulty(mode)}>{difficultyNames[mode]}</button>
     ))}</div>
     <div className="speed-description">{Object.values(descriptions).map((text) => <p key={text} aria-hidden="true" className="speed-description-reserve">{text}</p>)}<p>{descriptions[difficulty]}</p></div>
-    <div className="speed-instructions">{instructions}<p>{timing}</p></div>
+    <div className="speed-instructions">{instructions}<p>Max total points: {maxPoints ?? 'Uncapped'}.</p><p>{timing}</p></div>
     <button className="game-button speed-play" type="button" onClick={onPlay}>Play</button>
   </div>
 }
@@ -29,7 +30,7 @@ export function SpeedMenu({ title, difficulty, descriptions, instructions, onDif
 export function SpeedHud({ difficulty, score, remainingMs, boardNumber, precision }: {
   difficulty: Difficulty; score: number; remainingMs: number; boardNumber: number; precision: 0 | 1
 }) {
-  return <GameHud top={<><strong>Score: {score.toFixed(precision)}</strong><span>Time: {(Math.max(0, remainingMs) / 1000).toFixed(1)}s</span></>}
+  return <GameHud top={<><strong>Score: {score.toFixed(precision)}</strong><span>Time left: {(Math.max(0, remainingMs) / 1000).toFixed(1)}s</span></>}
     left={`Difficulty: ${difficultyNames[difficulty]}`} right={`Board: ${boardNumber}`} />
 }
 

@@ -18,7 +18,6 @@
 .reaction-sound-menu .reaction-sound-instructions p { margin-bottom: 4px; }
 .reaction-sound-play { margin-top: 20px; min-width: 130px; }
 .reaction-sound-cue { font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 700; }
-.reaction-sound-continue { position: absolute; top: 20px; left: 0; right: 0; font-weight: 600; }
 .reaction-sound-round-result > strong { font-size: clamp(3rem, 7vw, 5rem); line-height: 1.1; }
 .reaction-sound-round-result p { margin-bottom: 8px; }
 .reaction-sound-round-result p:first-of-type { font-size: 1.5rem; }

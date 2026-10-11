@@ -19,7 +19,6 @@
 .reaction-grid-menu .reaction-grid-instructions p { margin-bottom: 4px; }
 .reaction-grid-play { margin-top: 20px; min-width: 130px; }
 .reaction-grid-cue { position: relative; font-size: clamp(1.5rem, 4vw, 2.5rem); font-weight: 700; }
-.reaction-grid-continue { position: absolute; top: 20px; left: 0; right: 0; font-weight: 600; }
 .reaction-grid-round-result > strong { font-size: clamp(3rem, 7vw, 5rem); line-height: 1.1; }
 .reaction-grid-round-result p { margin-bottom: 8px; }
 .reaction-grid-round-result p:first-of-type { font-size: 1.5rem; }

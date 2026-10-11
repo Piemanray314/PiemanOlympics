@@ -3,6 +3,7 @@ import { cappedScore, emptyRun, type RunState } from '../shared/run.ts'
 import { metadata } from './metadata.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
+export const maxPoints = { normal: 50, hard: 75, pieman: 100 } as const
 export const DURATION = 10_000
 export const MAX_FRAME_GAP = 100
 export interface Point { x: number; y: number }
@@ -14,7 +15,7 @@ export function penaltyPoints(penaltyMs: number, difficulty: Difficulty, version
 }
 export function score(rotations: number, penaltyMs: number, difficulty: Difficulty, version: number = SCORING_VERSION) {
   const multiplier = (version === 1 ? { normal: 2 / 3, hard: 1, pieman: 1.3 } : { normal: 3 / 5, hard: 1, pieman: 1.2 })[difficulty]
-  return cappedScore(rotations * multiplier, { normal: 50, hard: 75, pieman: 100 }[difficulty], penaltyPoints(penaltyMs, difficulty, version))
+  return cappedScore(rotations * multiplier, maxPoints[difficulty], penaltyPoints(penaltyMs, difficulty, version))
 }
 export function clockwise(elapsedMs: number) { return Math.floor(elapsedMs / 2000) % 2 === 0 }
 export function unsafe(point: Point, width: number, height: number) {

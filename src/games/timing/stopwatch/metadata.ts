@@ -1,12 +1,13 @@
 import type { GameMetadata } from '../../../types/game.ts'
 import { categoryAppearance } from '../../categories.ts'
 
-// Library slot only, not an approved game design.
 export const metadata = {
-  id: 'rhythm-placeholder',
-  name: 'Timing game',
+  id: 'timing-stopwatch',
+  name: 'Stopwatch',
   category: 'timing',
   icon: categoryAppearance.timing.icon,
-  description: 'A future rhythm and timing minigame.',
-  status: 'coming-soon',
+  description: "Stop the timer when it hits a certain number of seconds exactly. Can't be that hard... right?",
+  status: 'available',
+  scoringVersion: 1,
+  scorePrecision: 1,
 } as const satisfies GameMetadata

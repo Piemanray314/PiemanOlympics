@@ -16,7 +16,7 @@ test('all entries have valid display metadata and no playable placeholders', () 
     assert.ok(game.description.trim())
     assert.ok(game.icon.trim())
     assert.ok(Object.hasOwn(gameCategories, game.category))
-    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare'].includes(game.id) ? 'available' : 'coming-soon')
+    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome'].includes(game.id) ? 'available' : 'coming-soon')
   }
 })
 
@@ -60,4 +60,16 @@ test('the thirteen skill types have the approved names and category-wide icons',
  }
  const alternate = gameRegistry.find((game) => game.id === 'speed-alternate')!
  assert.match(alternate.flashingWarning ?? '', /Flashing screen warning/)
+})
+
+test('Aim exposes four independent games with category icons and tenths precision', () => {
+  const aim = gameRegistry.filter(game => game.category === 'aim')
+  assert.deepEqual(aim.map(game => game.id), ['aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range'])
+  assert.ok(aim.every(game => game.status === 'available' && game.scoringVersion === (['aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome'].includes(game.id) ? 2 : 1) && game.scorePrecision === 1 && game.icon === categoryAppearance.aim.icon))
+})
+
+test('Timing exposes three independently loaded games with shared icons and tenths precision', () => {
+  const timing = gameRegistry.filter(game => game.category === 'timing')
+  assert.deepEqual(timing.map(game => game.id), ['timing-basic', 'timing-stopwatch', 'timing-metronome'])
+  assert.ok(timing.every(game => game.status === 'available' && game.scoringVersion === (game.id === 'timing-stopwatch' ? 1 : 2) && game.scorePrecision === 1 && game.icon === categoryAppearance.timing.icon))
 })
