@@ -1,0 +1,63 @@
+// Disposable, loopback-only browser test server. Never used by the Worker entry.
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { resolve, extname, sep } from 'node:path'
+import { LocalDatabase } from './sqlite.ts'
+import { createWorker } from '../worker/index.ts'
+import { canonical, hash } from '../worker/security.ts'
+import type { Env } from '../worker/platform.ts'
+
+const database = new LocalDatabase()
+database.database.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'))
+const now = Date.now()
+const player = crypto.randomUUID()
+await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(player, 'Local Test Player', now, now).run()
+await database.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), player, 'discord', 'fixture-discord', now).run()
+await database.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(player).run()
+for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pending-review']] as const) {
+  const id = crypto.randomUUID()
+  const record = { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, score: points, completedAt: new Date(now).toISOString(), impure: false, details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 } }
+  const raw = canonical(record)
+  await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status, moderation_flag)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, crypto.randomUUID(), player, record.runId, record.gameId, record.difficultyId, 2, points, now, raw, await hash(raw), 0, status, status === 'pending-review' ? 'uncapped-150' : null).run()
+}
+const root = resolve('dist')
+const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' }
+const env: Env = { DB: database, PUBLIC_ORIGIN: 'http://localhost:8790', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true', ASSETS: {
+  async fetch(request) {
+    const pathname = new URL(request.url).pathname
+    const file = resolve(root, pathname === '/' ? 'index.html' : `.${pathname}`)
+    if (!file.startsWith(`${root}${sep}`)) return new Response('Not found', { status: 404 })
+    try { return new Response(readFileSync(file), { headers: { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' } }) }
+    catch { return new Response('Not found', { status: 404 }) }
+  },
+} }
+const worker = createWorker({ discord: {
+  authorizationUrl: (state, callback) => `${callback}?state=${state}&code=fixture`,
+  identify: async () => ({ subject: 'fixture-discord', displayName: 'Local Test Player', avatarUrl: null }),
+} })
+const server = createServer(async (request, response) => {
+  try {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const input = new Request(`${env.PUBLIC_ORIGIN}${request.url}`, {
+      method: request.method, headers: request.headers as HeadersInit,
+      ...(['GET', 'HEAD'].includes(request.method ?? 'GET') ? {} : { body: Buffer.concat(chunks) }),
+    })
+    const output = await worker.fetch(input, env)
+    response.statusCode = output.status
+    for (const [name, value] of output.headers) if (name !== 'set-cookie') response.setHeader(name, value)
+    const cookies = output.headers.getSetCookie()
+    if (cookies.length) response.setHeader('Set-Cookie', cookies)
+    response.end(Buffer.from(await output.arrayBuffer()))
+  } catch {
+    response.writeHead(500)
+    response.end('Local fixture failed')
+  }
+})
+server.listen(8790, 'localhost', () => process.stdout.write('Disposable browser fixture ready at http://localhost:8790 (mock OAuth, in-memory database)\n'))
+process.on('SIGINT', () => server.close(() => {
+  database.close()
+  process.exit(0)
+}))

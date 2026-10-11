@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useSyncExternalStore } from 'react'
+import { useOnlineRun } from './onlineRunContext.ts'
+import { GlobalLeaderboard } from './GlobalLeaderboard.tsx'
 import { formatScore, type RunRecord } from '../types/records.ts'
 
 const recordTimeFormatter = new Intl.DateTimeFormat(undefined, {
@@ -28,15 +30,11 @@ export function PersonalLeaderboard({ records, precision, mode, unavailable }: {
 }
 
 export function OnlineLeaderboard() {
-  const [scope, setScope] = useState('Global')
-  const [period, setPeriod] = useState('All Time')
-  return (
-    <section className="leaderboard-panel" aria-labelledby="online-leaderboard-title">
-      <h2 id="online-leaderboard-title">Leaderboards</h2>
-      <label>Leaderboard scope<select value={scope} onChange={(e) => setScope(e.target.value)}>{['Global', 'Country', 'Friends'].map((s) => <option key={s}>{s}</option>)}</select></label>
-      <label>Time period<select value={period} onChange={(e) => setPeriod(e.target.value)}>{['Daily', 'Weekly', 'Monthly', 'Yearly', 'All Time'].map((p) => <option key={p}>{p}</option>)}</select></label>
-      <p role="status">{scope} · {period}: Coming soon.</p>
-      <p className="leaderboard-note">Online rankings are separate from your browser’s personal records.</p>
-    </section>
-  )
+  const run = useOnlineRun()
+  const state = useSyncExternalStore(run?.subscribe ?? noSubscribe, run?.snapshot ?? noSnapshot)
+  return run && state ? <GlobalLeaderboard gameId={run.gameId} difficulty={state.difficulty} version={run.version} refreshKey={state.receipt?.submissionId} />
+    : <p>Global leaderboards are available on the Leaderboards page.</p>
 }
+
+const noSubscribe = () => () => {}
+const noSnapshot = () => null

@@ -35,11 +35,11 @@ export function HomePage() {
         </a>
         <a className="destination-card" href="#profile">
           <div className="destination-heading"><span className="game-icon" aria-hidden="true">◇</span><h2>Your Profile</h2><span aria-hidden="true">↗</span></div>
-          <p>Check out your stats! Coming soon.</p>
+          <p>Check out your stats!</p>
         </a>
         <a className="destination-card" href="#leaderboards">
           <div className="destination-heading"><span className="game-icon" aria-hidden="true">☆</span><h2>Leaderboards</h2><span aria-hidden="true">↗</span></div>
-          <p>Exclusively for sweaty nerds. Coming soon.</p>
+          <p>Exclusively for sweaty nerds.</p>
         </a>
       </nav>
     </div>

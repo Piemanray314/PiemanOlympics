@@ -20,3 +20,13 @@ export type SaveOutcome = 'saved' | 'not-qualified' | 'duplicate' | 'failed'
 export function formatScore(score: number, precision: 0 | 1 | 2): string {
   return score.toFixed(precision)
 }
+
+export function isRunRecord(value: unknown): value is RunRecord {
+  if (!value || typeof value !== 'object') return false
+  const r = value as Record<string, unknown>
+  return ['runId', 'gameId', 'difficultyId'].every((key) => typeof r[key] === 'string' && (r[key] as string).length > 0)
+    && typeof r.completedAt === 'string' && Number.isFinite(Date.parse(r.completedAt))
+    && typeof r.scoringVersion === 'number' && Number.isInteger(r.scoringVersion) && r.scoringVersion > 0
+    && typeof r.score === 'number' && Number.isFinite(r.score)
+    && (r.impure === undefined || typeof r.impure === 'boolean')
+}

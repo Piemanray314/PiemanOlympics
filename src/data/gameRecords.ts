@@ -1,3 +1,5 @@
+import { isRunRecord } from '../types/records.ts'
+export { isRunRecord } from '../types/records.ts'
 import { browserStorage, type PlayerStorage } from './localPlayerStorage.ts'
 import type { RecordRules, RunRecord, SaveOutcome } from '../types/records.ts'
 
@@ -17,16 +19,6 @@ export function createRunId(source: RunIdSource | null = globalThis.crypto ?? nu
 
 export function recordsKey(gameId: string): string {
   return `piemanolympics:records:${gameId}:v1`
-}
-
-export function isRunRecord(value: unknown): value is RunRecord {
-  if (!value || typeof value !== 'object') return false
-  const r = value as Record<string, unknown>
-  return ['runId', 'gameId', 'difficultyId'].every((key) => typeof r[key] === 'string' && (r[key] as string).length > 0)
-    && typeof r.completedAt === 'string' && Number.isFinite(Date.parse(r.completedAt))
-    && typeof r.scoringVersion === 'number' && Number.isInteger(r.scoringVersion) && r.scoringVersion > 0
-    && typeof r.score === 'number' && Number.isFinite(r.score)
-    && (r.impure === undefined || typeof r.impure === 'boolean')
 }
 
 // Catalog summary only: full game-specific validation remains in the lazy game.

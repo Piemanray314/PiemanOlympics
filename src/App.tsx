@@ -10,6 +10,7 @@ import { gameRegistry } from './games/registry'
 
 function currentPage() {
   if (window.location.hash.startsWith('#game/')) return 'game'
+  if (window.location.hash.startsWith('#profile/')) return 'profile'
   switch (window.location.hash) {
     case '#library': return 'library'
     case '#profile': return 'profile'
@@ -70,7 +71,7 @@ export default function App() {
       </main>
       <footer className="container site-footer">
         <span><strong>Pieman Olympics</strong> · <span className="text-ornament" aria-hidden="true">♬ ~</span> Let’s have a little fun ! <span className="text-ornament" aria-hidden="true">~ ♬</span></span>
-        <a href="#leaderboards">Leaderboards coming soon <span aria-hidden="true">↗</span></a>
+        <a href="#leaderboards">Leaderboards <span aria-hidden="true">↗</span></a>
       </footer>
     </>
   )

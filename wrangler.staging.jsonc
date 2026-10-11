@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "piemanolympics-staging",
+  "account_id": "558f74ec8b3bb1ad1fa7d97a9daed978",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-11",
+  "workers_dev": true,
+  "preview_urls": false,
+  "routes": [],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "vars": {
+    "APP_ENV": "staging",
+    "PUBLIC_ORIGIN": "https://piemanolympics-staging.piemanray.workers.dev",
+    "LOCAL_DEVELOPMENT": "false",
+    "SUBMISSIONS_ENABLED": "true"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "piemanolympics-staging",
+    "database_id": "061fc22a-b73e-4021-8c45-9598a40fbeeb",
+    "migrations_dir": "migrations"
+  }],
+  "triggers": { "crons": ["0 * * * *"] },
+  "previews": {
+    "vars": { "APP_ENV": "preview", "SUBMISSIONS_ENABLED": "false" },
+    "d1_databases": []
+  }
+}

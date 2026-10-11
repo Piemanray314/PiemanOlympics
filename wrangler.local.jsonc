@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "pieman-olympics-local",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-11",
+  "workers_dev": false,
+  "dev": { "ip": "localhost", "port": 8787 },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "vars": {
+    "APP_ENV": "local",
+    "PUBLIC_ORIGIN": "http://localhost:5173",
+    "LOCAL_DEVELOPMENT": "true",
+    "SUBMISSIONS_ENABLED": "true"
+  },
+  "d1_databases": [{
+    "binding": "DB",
+    "database_name": "pieman-olympics-local",
+    "database_id": "00000000-0000-0000-0000-000000000000",
+    "migrations_dir": "migrations"
+  }],
+  "triggers": { "crons": ["0 * * * *"] },
+  "previews": {
+    "vars": { "APP_ENV": "preview", "SUBMISSIONS_ENABLED": "false" },
+    "d1_databases": []
+  }
+}
