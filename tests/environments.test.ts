@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
-import { loadConfigs, validateBranch, validateConfigs } from '../tooling/environments.ts'
+import { loadConfigs, remoteArguments, validateBranch, validateConfigs } from '../tooling/environments.ts'
 import { createWorker } from '../worker/index.ts'
 import type { Env } from '../worker/platform.ts'
 
 function readyConfigs() {
   const configs = loadConfigs()
-  for (const target of ['staging', 'production'] as const) {
-    configs[target].account_id = 'a'.repeat(32)
-    if (target === 'production') configs[target].d1_databases![0].database_id = '22222222-2222-4222-8222-222222222222'
-  }
-  configs.staging.vars!.PUBLIC_ORIGIN = 'https://piemanolympics-staging.example.workers.dev'
+  configs.production.account_id = 'a'.repeat(32)
+  configs.production.d1_databases![0].database_id = '22222222-2222-4222-8222-222222222222'
   return configs
 }
 
@@ -59,6 +56,21 @@ test('remote branch guard allows dev staging and main production only', () => {
     if (branch !== 'dev') assert.throws(() => validateBranch('staging', branch), /Wrong branch/)
     if (branch !== 'main') assert.throws(() => validateBranch('production', branch), /Wrong branch/)
   }
+})
+
+test('remote commands select the explicit target and reject deployment from another branch or account', () => {
+  const configs = readyConfigs()
+  assert.deepEqual(remoteArguments(configs, 'staging', 'deploy', 'dev'), ['deploy', '--config', 'wrangler.staging.jsonc'])
+  assert.deepEqual(remoteArguments(configs, 'staging', 'migrate'), ['d1', 'migrations', 'apply', 'piemanolympics-staging', '--remote', '--config', 'wrangler.staging.jsonc'])
+  assert.deepEqual(remoteArguments(configs, 'staging', 'list'), ['d1', 'migrations', 'list', 'piemanolympics-staging', '--remote', '--config', 'wrangler.staging.jsonc'])
+  assert.throws(() => remoteArguments(configs, 'staging', 'deploy', 'main'), /Wrong branch/)
+  assert.throws(() => remoteArguments(configs, 'production', 'deploy', 'dev'), /Wrong branch/)
+  assert.throws(() => remoteArguments(configs, 'staging', 'deploy'), /Wrong branch/)
+  configs.staging.account_id = 'b'.repeat(32)
+  assert.throws(() => remoteArguments(configs, 'staging', 'deploy', 'dev'), /verified staging account/)
+  configs.staging.account_id = loadConfigs().staging.account_id
+  configs.staging.vars!.PUBLIC_ORIGIN = 'https://piemanolympics-staging.other.workers.dev'
+  assert.throws(() => remoteArguments(configs, 'staging', 'deploy', 'dev'), /registered staging origin/)
 })
 
 test('staging targets the owner-created database and permits bootstrap before Discord secrets exist', () => {

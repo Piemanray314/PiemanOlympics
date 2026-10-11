@@ -32,3 +32,15 @@ dist-ssr
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
+
+# Environment credentials and generated database files
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm

@@ -17,6 +17,9 @@ export interface Config {
   previews: { vars?: Record<string, string>; d1_databases?: unknown[] }
 }
 export type Configs = Record<Target, Config>
+export type RemoteAction = 'deploy' | 'migrate' | 'list'
+export const stagingAccountId = '558f74ec8b3bb1ad1fa7d97a9daed978'
+export const stagingOrigin = 'https://piemanolympics-staging.piemanray.workers.dev'
 export const stagingDatabaseName = 'piemanolympics-staging'
 export const stagingDatabaseId = '061fc22a-b73e-4021-8c45-9598a40fbeeb'
 export const targets: Target[] = ['local', 'staging', 'production', 'preview']
@@ -80,12 +83,25 @@ export function validateConfigs(configs: Configs, ready?: 'staging' | 'productio
         assert(!/replace[-_]with/i.test(JSON.stringify(config)), `${target}: fill in approved resource IDs and origin before remote operations`)
         assert.match(config.account_id ?? '', /^[a-f0-9]{32}$/i, 'Invalid Cloudflare account ID')
         assert.match(db.database_id, /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i, 'Invalid D1 ID')
+        if (target === 'staging') {
+          assert.equal(config.account_id, stagingAccountId, 'Use only the verified staging account')
+          assert.equal(config.vars!.PUBLIC_ORIGIN, stagingOrigin, 'Use only the registered staging origin')
+        }
       }
     }
   }
 }
 export function validateBranch(target: 'staging' | 'production', branch: string) {
   assert.equal(branch, target === 'staging' ? 'dev' : 'main', `Wrong branch for ${target}`)
+}
+
+export function remoteArguments(configs: Configs, target: 'staging' | 'production', action: RemoteAction, branch?: string) {
+  validateConfigs(configs, target)
+  if (action === 'deploy') validateBranch(target, branch ?? '')
+  const config = `wrangler.${target}.jsonc`
+  return action === 'deploy'
+    ? ['deploy', '--config', config]
+    : ['d1', 'migrations', action === 'migrate' ? 'apply' : 'list', configs[target].d1_databases![0].database_name, '--remote', '--config', config]
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
