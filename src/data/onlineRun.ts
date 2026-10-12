@@ -2,12 +2,14 @@ import type { AccountStore } from './account.ts'
 import { ApiError } from './account.ts'
 import type { RecordRules, RunRecord } from '../types/records.ts'
 import type { SubmissionReceipt } from '../types/online.ts'
+import { recordFlags } from './runFlags.ts'
+import type { RunFlag } from './runFlags.ts'
 
 interface Ticket { ticketId: string; expiresAt: number }
-interface OnlineState { difficulty: string; phase: string; eligibility: string; receipt: SubmissionReceipt | null; submission: string }
+interface OnlineState { difficulty: string; phase: string; eligibility: string; receipt: SubmissionReceipt | null; submission: string; flags: RunFlag[] }
 const preRun = new Set(['title', 'final', 'invalid'])
 export class OnlineRun {
-  private state: OnlineState = { difficulty: 'normal', phase: 'title', eligibility: 'Local only · Checking online availability.', receipt: null, submission: '' }
+  private state: OnlineState = { difficulty: 'normal', phase: 'title', eligibility: 'Local only · Checking online availability.', receipt: null, submission: '', flags: [] }
   private ticket: Ticket | null = null
   private active: { ticket: Ticket; playerId: string; csrf: string } | null = null
   private listeners = new Set<() => void>()
@@ -135,9 +137,10 @@ export class OnlineRun {
       this.ticketController?.abort()
       if (this.expiryTimer) clearTimeout(this.expiryTimer)
       if (this.refreshTimer) clearTimeout(this.refreshTimer)
-      this.publish({ eligibility: this.active ? 'Online eligible · This run will submit automatically.' : 'Local-only run · No online submission.', receipt: null, submission: '' })
+      this.publish({ eligibility: this.active ? 'Online eligible · This run will submit automatically.' : 'Local-only run · No online submission.', receipt: null, submission: '', flags: [] })
     }
     this.publish({ phase: next, difficulty })
+    if (next === 'title') this.publish({ flags: [] })
     if (preRun.has(next) && (next !== previous || changedDifficulty)) {
       if (next === 'title' && previous !== 'title') this.cancel()
       if (next !== 'final') {
@@ -149,6 +152,7 @@ export class OnlineRun {
   }
   complete<R extends RunRecord>(record: R, rules: RecordRules<R>) {
     if (this.submitted) return
+    this.publish({ flags: recordFlags(record) })
     this.submitted = true
     const active = this.active
     this.active = null

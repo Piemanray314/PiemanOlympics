@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { useOnlineRun } from './onlineRunContext.ts'
 import { GlobalLeaderboard } from './GlobalLeaderboard.tsx'
 import { formatScore, type RunRecord } from '../types/records.ts'
+import { displayFlag, recordFlags } from '../data/runFlags.ts'
 
 const recordTimeFormatter = new Intl.DateTimeFormat(undefined, {
   year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -21,7 +22,7 @@ export function PersonalLeaderboard({ records, precision, mode, unavailable }: {
         : records.length === 0 ? <p>No completed records yet.</p>
           : <ol className="personal-rankings">{records.slice(0, 10).map((r) => (
             <li key={r.runId}>
-              <strong>{formatScore(r.score, precision)} Points{r.impure && <span className="run-integrity-label"> · Impure</span>}</strong>
+              <strong>{formatScore(r.score, precision)} Points{displayFlag(recordFlags(r)) && <span className="run-integrity-label"> · {displayFlag(recordFlags(r))}</span>}</strong>
               <time dateTime={r.completedAt}>{recordTimeFormatter.format(new Date(r.completedAt))}</time>
             </li>
           ))}</ol>}

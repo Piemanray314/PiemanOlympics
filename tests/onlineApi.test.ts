@@ -4,7 +4,7 @@ import { applyMigrations } from '../tooling/migrations.ts'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { createWorker } from '../worker/index.ts'
 import { hash, randomToken } from '../worker/security.ts'
-import { reviewStatus, validateSubmission } from '../worker/games.ts'
+import { reviewStatus, submissionFlags, validateSubmission } from '../worker/games.ts'
 import { periodBounds } from '../worker/leaderboards.ts'
 import type { Env } from '../worker/platform.ts'
 import type { RunRecord } from '../src/types/records.ts'
@@ -53,6 +53,96 @@ async function fixture() {
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 
+test('all four Memory games submit complete records in every difficulty and update statistics once', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  let total = 0
+  for (const name of ['numbers', 'position', 'grid', 'absolution']) {
+    const logic = await import(new URL(`../src/games/memory/${name}/logic.ts`, import.meta.url).href)
+    const records = await import(new URL(`../src/games/memory/${name}/records.ts`, import.meta.url).href)
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      let state = logic.transition({ ...logic.initialState, difficulty }, { type: 'start', now: 0, area: { width: 1.5, height: 1 } })
+      if (name === 'numbers') state = logic.transition(state, { type: 'confirm', now: difficulty === 'normal' ? 3000 : 6000 })
+      if (name === 'position') {
+        state = logic.transition(state, { type: 'recall', now: 1 })
+        state.targets.forEach((point: unknown, i: number) => { state = logic.transition(state, { type: 'input', now: 2 + i, point }) })
+        state = logic.transition(state, { type: 'continue', now: 100 })
+      }
+      if (name === 'grid') {
+        state = logic.transition(state, { type: 'tick', now: 3000 })
+        const wrong = Array.from({ length: 16 }, (_, i) => i).filter(i => !state.targets.includes(i)).slice(0, 3)
+        wrong.forEach((cell, i) => { state = logic.transition(state, { type: 'input', now: 3100 + i, cell, board: 0 }) })
+        state = logic.transition(state, { type: 'continue', now: 3200 })
+      }
+      if (name === 'absolution') {
+        state = logic.transition(state, { type: 'recall', now: 10000, random: () => 0 })
+        for (let cell = 0; cell < state.tiles.length; cell++) state = logic.transition(state, { type: 'input', now: 11000 + cell, cell, target: cell, random: () => 0 })
+      }
+      assert.equal(state.phase, 'final', `${name}/${difficulty}`)
+      const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
+      assert.equal(records.validateRecord(record), true, `${name}/${difficulty}`)
+      const saved = await f.submit(record, user)
+      assert.equal(saved.response.status, 201)
+      const replay = await f.request('/api/v1/submissions', 'POST', saved.input, user)
+      assert.deepEqual(replay.data, saved.data)
+      const board = await f.request(`/api/v1/leaderboards?gameId=memory-${name}&difficultyId=${difficulty}&scoringVersion=1`)
+      assert.deepEqual((board.data!.entries as { tags: string[] }[])[0].tags, ['impure'])
+      total += record.score
+    }
+  }
+  const profile = await f.request('/api/v1/me', 'GET', undefined, user)
+  const stats = (profile.data!.player as { statistics: { lifetimeGames: string; lifetimePoints: string } }).statistics
+  assert.equal(stats.lifetimeGames, '12')
+  assert.equal(Number(stats.lifetimePoints), Math.round(total * 10) / 10)
+})
+
+test('impossible score attempts are rejected, privately flagged once, ticket-bound and absent from statistics', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const other = await f.player()
+  const moderator = await f.player(true)
+  const record = unity()
+  const issued = await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+  const input = { ticketId: issued.data!.ticketId, record: { ...record, score: -1, impure: true } }
+  assert.equal((await f.request('/api/v1/submissions', 'POST', input, other)).response.status, 400)
+  assert.equal((await f.db.prepare("SELECT COUNT(*) n FROM moderation_actions WHERE action = 'likely-cheated-attempt'").first<{ n: number }>())!.n, 0)
+  for (let i = 0; i < 2; i++) {
+    const failed = await f.request('/api/v1/submissions', 'POST', input, user)
+    assert.equal(failed.response.status, 400)
+    assert.match(String(failed.data!.error), /Likely Cheated/)
+  }
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 0)
+  assert.equal((await f.request('/api/v1/admin/run-attempts', 'GET', undefined, user)).response.status, 403)
+  const attempts = (await f.request('/api/v1/admin/run-attempts', 'GET', undefined, moderator)).data!.attempts as { reason: string }[]
+  assert.equal(attempts.length, 1)
+  assert.deepEqual(JSON.parse(attempts[0].reason).flags, ['likely-cheated', 'impure'])
+  const valid = await f.request('/api/v1/submissions', 'POST', { ...input, record }, user)
+  assert.equal(valid.response.status, 201)
+  const capped = { ...record, gameId: 'memory-grid', scoringVersion: 1, score: 97 }
+  const capTicket = await f.request('/api/v1/runs', 'POST', { gameId: capped.gameId, difficultyId: 'normal', scoringVersion: 1 }, user)
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ticketId: capTicket.data!.ticketId, record: capped }, user)).response.status, 400)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 1)
+})
+
+test('server flags are authoritative, stored together and discoverable for manual rejection', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  const saved = await f.submit({ ...unity(200), impure: true, flags: [] }, user)
+  const row = await f.db.prepare('SELECT run_flags FROM submissions WHERE id = ?').bind(saved.data!.submissionId).first<{ run_flags: string }>()
+  assert.deepEqual(JSON.parse(row!.run_flags), ['likely-cheated', 'suspicious', 'impure'])
+  const flagged = await f.request('/api/v1/admin/submissions?status=accepted&flagged=true', 'GET', undefined, moderator)
+  assert.equal((flagged.data!.submissions as unknown[]).length, 1)
+  const low = await f.submit({ ...unity(), flags: ['likely-cheated'] }, user)
+  const lowRow = await f.db.prepare('SELECT run_flags FROM submissions WHERE id = ?').bind(low.data!.submissionId).first<{ run_flags: string }>()
+  assert.deepEqual(JSON.parse(lowRow!.run_flags), [])
+  const board = await f.request(boardPath)
+  assert.deepEqual((board.data!.entries as { tags: string[] }[])[0].tags, ['likely-cheated', 'suspicious', 'impure'])
+})
+
 test('production bootstrap serves guests without Discord secrets and blocks submissions without blocking account management', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
@@ -89,20 +179,22 @@ test('production bootstrap serves guests without Discord secrets and blocks subm
   assert.equal((await (await request('/api/v1/me', 'GET', undefined, true)).json() as { player: unknown }).player, null)
 })
 
-test('uncapped Unity/Unique review boundary is inclusive in every difficulty and retains precision', () => {
+test('uncapped Unity/Unique flag thresholds are strict and valid high scores still count in every difficulty', () => {
   for (const mode of ['normal', 'hard', 'pieman']) {
     for (const boards of [0, 1, 55, 75, 108, 1000]) {
       const a = unity(boards, mode)
       assert.equal(validateSubmission(a).score, a.score)
-      assert.equal(reviewStatus(a), a.score >= 150 ? 'pending-review' : 'accepted')
+      assert.equal(reviewStatus(a), 'accepted')
+      assert.deepEqual(submissionFlags(a), a.score > 100 ? ['likely-cheated', 'suspicious'] : a.score > 80 ? ['suspicious'] : [])
       const b = { ...a, gameId: 'speed-unique', score: finalScore(boards, 0, mode as 'normal', 2), details: { boardsCompleted: boards, wrongAnswers: 0, durationMs: 40000 } }
       assert.equal(validateSubmission(b).score, b.score)
-      assert.equal(reviewStatus(b), b.score >= 150 ? 'pending-review' : 'accepted')
+      assert.equal(reviewStatus(b), 'accepted')
+      assert.deepEqual(submissionFlags(b), b.score > 250 ? ['likely-cheated', 'suspicious'] : b.score > 150 ? ['suspicious'] : [])
     }
   }
   const exact = unity(75, 'hard')
   assert.equal(exact.score, 150)
-  assert.equal(reviewStatus(exact), 'pending-review')
+  assert.equal(reviewStatus(exact), 'accepted')
   assert.throws(() => validateSubmission({ ...unity(), score: 14.1 }))
   assert.throws(() => validateSubmission({ ...unity(), score: -1 }))
   assert.throws(() => validateSubmission({ ...unity(), tags: ['suspicious'] }))
@@ -111,7 +203,7 @@ test('uncapped Unity/Unique review boundary is inclusive in every difficulty and
   assert.deepEqual(validateSubmission({ ...minimal, details: { ...minimal.details as object, note: 'Unnecessary client text' } }).details, minimal.details)
 })
 
-test('pending-review and accepted receipts are idempotent, concurrent and conflict safe', async t => {
+test('flagged accepted receipts are idempotent, concurrent and conflict safe', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
   const user = await f.player()
@@ -120,7 +212,7 @@ test('pending-review and accepted receipts are idempotent, concurrent and confli
   const input = { ticketId: ticket.data!.ticketId, record }
   const requests = await Promise.all(Array.from({ length: 10 }, () => f.request('/api/v1/submissions', 'POST', input, user)))
   assert.ok(requests.every(value => [200, 201].includes(value.response.status)))
-  assert.ok(requests.every(value => value.data!.status === 'pending-review'))
+  assert.ok(requests.every(value => value.data!.status === 'accepted'))
   assert.equal(new Set(requests.map(value => value.data!.submissionId)).size, 1)
   assert.equal(new Set(requests.map(value => value.data!.acceptedAt)).size, 1)
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM submissions').first<{ n: number }>())!.n, 1)
@@ -132,7 +224,7 @@ test('pending-review and accepted receipts are idempotent, concurrent and confli
   assert.deepEqual(retry.data, accepted.data)
 })
 
-test('moderation excludes pending/rejected results and falls back before deduplicating players', async t => {
+test('flagged scores count normally until manual rejection; moderation keeps original timestamps and fallback scores', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
   const user = await f.player()
@@ -141,15 +233,15 @@ test('moderation excludes pending/rejected results and falls back before dedupli
   const high = await f.submit(unity(200), user)
   const original = await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(high.data!.submissionId).first()
   const entries = async () => (await f.request(boardPath)).data!.entries as { points: number; acceptedAt: string; tags: string[] }[]
-  assert.deepEqual((await entries()).map(value => value.points), [14])
+  assert.deepEqual((await entries()).map(value => value.points), [280])
   assert.equal((await f.request('/api/v1/admin/submissions', 'POST', { id: high.data!.submissionId, action: 'approve', reason: 'Reviewed' }, user)).response.status, 403)
   assert.equal((await f.request('/api/v1/admin/submissions', 'POST', { id: high.data!.submissionId, action: 'approve', reason: 'Reviewed' }, moderator)).response.status, 200)
   const approved = await entries()
   assert.equal(approved[0].points, 280)
   assert.equal(approved[0].acceptedAt, high.data!.acceptedAt)
-  assert.deepEqual(approved[0].tags, [])
+  assert.deepEqual(approved[0].tags, ['likely-cheated', 'suspicious'])
   const updated = await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(high.data!.submissionId).first()
-  assert.deepEqual({ ...updated, review_status: 'pending-review' }, { ...original })
+  assert.deepEqual(updated, original)
   assert.equal((await f.request('/api/v1/submissions', 'POST', high.input, user)).data!.status, 'accepted')
   await f.request('/api/v1/admin/submissions', 'POST', { id: high.data!.submissionId, action: 'reject', reason: 'Rejected' }, moderator)
   assert.deepEqual((await entries()).map(value => value.points), [14])

@@ -1,3 +1,5 @@
+import type { RunFlag } from '../data/runFlags.ts'
+
 export interface OnlineStatistics {
   skillLevel: string
   extendedSkillLevel: string
@@ -45,7 +47,7 @@ export interface BoardEntry {
   player: { id: string; displayName: string; avatarUrl: string | null; skillRank: number | null }
   points: number
   acceptedAt: string
-  tags: ('impure')[]
+  tags: RunFlag[]
 }
 export interface BoardResponse {
   entries: BoardEntry[]

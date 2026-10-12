@@ -2,8 +2,12 @@ import { lazy } from 'react'
 
 // Creating lazy components does not fetch implementations. Metadata never imports this map.
 export const gameLoaders = {
+  'memory-numbers': lazy(() => import('./memory/numbers/Game.tsx')),
+  'memory-position': lazy(() => import('./memory/position/Game.tsx')),
+  'memory-grid': lazy(() => import('./memory/grid/Game.tsx')),
+  'memory-absolution': lazy(() => import('./memory/absolution/Game.tsx')),
   'reaction-simple': lazy(() => import('./reaction/simple/Game.tsx')),
-  'reaction-grid': lazy(() => import('./reaction/grid/Game.tsx')),
+  'reaction-grid': lazy(() => import('./reaction/quadrant/Game.tsx')),
   'reaction-circles': lazy(() => import('./reaction/circles/Game.tsx')),
   'reaction-sound': lazy(() => import('./reaction/sound/Game.tsx')),
   'speed-unity': lazy(() => import('./speed/unity/Game.tsx')),

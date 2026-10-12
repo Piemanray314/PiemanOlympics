@@ -77,14 +77,14 @@ try {
   const retries = await Promise.all(Array.from({ length: 6 }, () => request('/api/v1/submissions', 'POST', high)))
   assert.equal(new Set(retries.map(row => row.submissionId)).size, 1)
   assert.equal(new Set(retries.map(row => row.acceptedAt)).size, 1)
-  assert.ok(retries.every(row => row.status === 'pending-review'))
-  assert.equal((await me()).statistics.lifetimeGames, '2')
+  assert.ok(retries.every(row => row.status === 'accepted'))
+  assert.equal((await me()).statistics.lifetimeGames, '3')
   const ownEntry = async () => ((await request(board)).entries as { player: { id: string }; points: number; acceptedAt: string; tags: string[] }[]).find(row => row.player.id === users[0].id)!
-  assert.equal((await ownEntry()).points, 14)
+  assert.equal((await ownEntry()).points, 280)
   await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'approve', reason: 'Disposable local test' }, users[1])
   assert.equal((await ownEntry()).points, 280)
   assert.equal((await ownEntry()).acceptedAt, retries[0].acceptedAt)
-  assert.deepEqual((await ownEntry()).tags, [])
+  assert.deepEqual((await ownEntry()).tags, ['likely-cheated', 'suspicious'])
   assert.equal((await me()).statistics.lifetimeGames, '3')
   assert.equal((await me()).statistics.lifetimePoints, '294')
   assert.equal((await me()).statistics.skillLevel, '280')
@@ -95,7 +95,42 @@ try {
   assert.equal((await me()).statistics.lifetimePoints, '14')
   assert.equal((await me()).statistics.level, '1')
   assert.ok((await me()).statistics.skillRank)
-  process.stdout.write('Local workerd/D1 smoke passed: numbered accounts, username search/cooldown, zero-point lifetime runs, atomic retries, pending review, original timestamps, moderation fallback and aggregates.\n')
+  let memoryPoints = 0
+  for (const name of ['numbers', 'position', 'grid', 'absolution']) {
+    const logic = await import(new URL(`../src/games/memory/${name}/logic.ts`, import.meta.url).href)
+    const records = await import(new URL(`../src/games/memory/${name}/records.ts`, import.meta.url).href)
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      let state = logic.transition({ ...logic.initialState, difficulty }, { type: 'start', now: 0, area: { width: 1.5, height: 1 } })
+      if (name === 'numbers') state = logic.transition(state, { type: 'confirm', now: difficulty === 'normal' ? 3000 : 6000 })
+      if (name === 'position') {
+        state = logic.transition(state, { type: 'recall', now: 1 })
+        state.targets.forEach((point: unknown, i: number) => { state = logic.transition(state, { type: 'input', now: i + 2, point }) })
+        state = logic.transition(state, { type: 'continue', now: 100 })
+      }
+      if (name === 'grid') {
+        state = logic.transition(state, { type: 'tick', now: 3000 })
+        const wrong = Array.from({ length: 16 }, (_, i) => i).filter(i => !state.targets.includes(i)).slice(0, 3)
+        wrong.forEach((cell, i) => { state = logic.transition(state, { type: 'input', now: 3100 + i, cell, board: 0 }) })
+        state = logic.transition(state, { type: 'continue', now: 3200 })
+      }
+      if (name === 'absolution') {
+        state = logic.transition(state, { type: 'recall', now: 10000, random: () => 0 })
+        for (let cell = 0; cell < state.tiles.length; cell++) state = logic.transition(state, { type: 'input', now: 11000 + cell, cell, target: cell, random: () => 0 })
+      }
+      const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
+      assert(records.validateRecord(record), `${name}/${difficulty}`)
+      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: 1 })
+      const result = await request('/api/v1/submissions', 'POST', { ticketId: ticket.ticketId, record })
+      assert.equal(result.status, 'accepted')
+      const memoryBoard = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=1`)
+      assert.deepEqual((memoryBoard.entries as { tags: string[] }[])[0].tags, ['impure'])
+      memoryPoints += record.score
+    }
+  }
+  assert.equal((await me()).statistics.lifetimeGames, '14')
+  assert.equal(Number((await me()).statistics.lifetimePoints), Math.round((14 + memoryPoints) * 10) / 10)
+  process.stdout.write('Local workerd/D1 smoke passed: numbered accounts, username search/cooldown, zero-point lifetime runs, atomic retries, accepted flagged scores, original timestamps, moderation fallback and aggregates.\n')
+  process.stdout.write('All twelve Memory game/difficulty submissions, flags, boards and lifetime aggregates passed against native local D1.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
   for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)

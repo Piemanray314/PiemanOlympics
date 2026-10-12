@@ -6,6 +6,7 @@ import { LocalDatabase } from './sqlite.ts'
 import { applyMigrations } from './migrations.ts'
 import { createWorker } from '../worker/index.ts'
 import { canonical, hash } from '../worker/security.ts'
+import { submissionFlags } from '../worker/games.ts'
 import type { Env } from '../worker/platform.ts'
 
 const database = new LocalDatabase()
@@ -15,14 +16,16 @@ const player = crypto.randomUUID()
 await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(player, 'Local Test Player', now, now).run()
 await database.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), player, 'discord', 'fixture-discord', now).run()
 await database.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(player).run()
-for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pending-review']] as const) {
+for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pending-review'], [100, 140, 'accepted']] as const) {
   const id = crypto.randomUUID()
-  const record = { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, score: points, completedAt: new Date(now).toISOString(), impure: false, details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 } }
+  const record = { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, score: points, completedAt: new Date(now).toISOString(), impure: boards === 100, details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 } }
   const raw = canonical(record)
-  await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status, moderation_flag)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .bind(id, crypto.randomUUID(), player, record.runId, record.gameId, record.difficultyId, 2, points, now, raw, await hash(raw), 0, status, status === 'pending-review' ? 'uncapped-150' : null).run()
+  await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status, moderation_flag, run_flags)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(id, crypto.randomUUID(), player, record.runId, record.gameId, record.difficultyId, 2, points, now, raw, await hash(raw), record.impure ? 1 : 0, status, status === 'pending-review' ? 'uncapped-150' : null, JSON.stringify(submissionFlags(record))).run()
 }
+await database.prepare("INSERT INTO moderation_actions(id,target_player_id,action,reason,created_at) VALUES (?,?,'likely-cheated-attempt',?,?)")
+  .bind(crypto.randomUUID(), player, canonical({ gameId: 'memory-grid', difficultyId: 'normal', score: -1, flags: ['likely-cheated'] }), now).run()
 // Optional population for pagination/search/layout checks, entirely synthetic.
 if (process.env.PO_TEST_RANKINGS === 'true') {
   for (let i = 1; i <= 40; i++) {

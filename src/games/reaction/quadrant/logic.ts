@@ -13,7 +13,7 @@ export const SCORING_VERSION: number = metadata.scoringVersion
 export const SCORING_TARGET_MS = 300
 export const ROUND_COUNT = 5
 export interface RoundResult { reactionMs: number; awardTenths: number; penaltyPoints: number; targetQuadrant: Quadrant }
-export type GridRecord = RunRecord<{ averageMs: number; rounds: RoundResult[] }>
+export type QuadrantRecord = RunRecord<{ averageMs: number; rounds: RoundResult[] }>
 
 export { roundHalfAwayFromZero }
 
@@ -48,7 +48,7 @@ export function averageReaction(rounds: readonly RoundResult[]): number {
 }
 
 export type Phase = 'title' | 'waiting' | 'red' | 'round-result' | 'interrupted' | 'final'
-export interface GridState {
+export interface QuadrantState {
   phase: Phase
   difficulty: Difficulty
   rounds: RoundResult[]
@@ -58,10 +58,10 @@ export interface GridState {
 }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start' } | { type: 'continue' } | { type: 'retry' }
   | { type: 'menu' } | { type: 'interrupt' } | { type: 'red'; now: number; quadrant: Quadrant } | { type: 'input'; now: number; quadrant: Quadrant }
-export function initialState(difficulty: Difficulty = 'normal'): GridState {
+export function initialState(difficulty: Difficulty = 'normal'): QuadrantState {
   return { phase: 'title', difficulty, rounds: [], penaltyPoints: 0, redOnset: null, targetQuadrant: null }
 }
-export function transition(state: GridState, action: Action): GridState {
+export function transition(state: QuadrantState, action: Action): QuadrantState {
   switch (action.type) {
     case 'menu': return initialState(state.difficulty)
     case 'difficulty': return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state

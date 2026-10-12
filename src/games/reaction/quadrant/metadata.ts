@@ -3,7 +3,7 @@ import { categoryAppearance } from '../../categories.ts'
 
 export const metadata = {
   id: 'reaction-grid',
-  name: 'Grid',
+  name: 'Quadrant',
   category: 'reaction',
   icon: categoryAppearance.reaction.icon,
   description: 'Find and click the red quadrant across five rounds. Other colors try to swoon you, but your heart is true to red.',

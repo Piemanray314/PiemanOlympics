@@ -62,7 +62,7 @@ export function ProfilePage() {
           <button className="game-button" disabled={busy || account.player.status !== 'active'}>Change username</button>
         </form>
         <label className="online-setting"><input type="checkbox" checked={account.player.automaticSubmissionEnabled} disabled={busy} onChange={event => void action(signal => store.setAutomatic(event.target.checked, signal))} />Automatically submit eligible completed runs</label>
-        <p>Your public leaderboard entries include your profile, points, server timestamp and applicable Impure information. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
+        <p>Your public leaderboard entries include your profile, points, server timestamp and applicable run flags. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
         <p>Linked login providers: {account.identities.map(identity => identity.provider).join(', ')}</p>
         <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(signal => store.logout(signal))}>Sign out</button>
           <button className="game-button" disabled={busy} onClick={() => void action(signal => store.login('reauth', signal))}>Reauthenticate with Discord</button></div>

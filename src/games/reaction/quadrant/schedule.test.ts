@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { blueGrid, distractorColors, executeSchedule, generateSchedule, type FrameClock, type GridColors } from './schedule.ts'
+import { blueQuadrant, distractorColors, executeSchedule, generateSchedule, type FrameClock, type QuadrantColors } from './schedule.ts'
 import type { Difficulty, Quadrant } from './logic.ts'
 
 function seeded(seed: number) {
@@ -54,9 +54,9 @@ test('frame execution keeps 500ms visible gaps, skips late colors, and times act
   let time = 0, frame = 0
   const callbacks = new Map<number, (now: number) => void>()
   const clock: FrameClock = { now: () => time, request: (cb) => { callbacks.set(++frame, cb); return frame }, cancel: (id) => { callbacks.delete(id) } }
-  const fake: GridColors = ['white', 'pink', 'lime', 'yellow']
-  const red: GridColors = ['red', 'white', 'pink', 'lime']
-  const paints: { time: number; colors: GridColors }[] = []
+  const fake: QuadrantColors = ['white', 'pink', 'lime', 'yellow']
+  const red: QuadrantColors = ['red', 'white', 'pink', 'lime']
+  const paints: { time: number; colors: QuadrantColors }[] = []
   const onsets: number[] = []
   function advance(now: number) {
     time = now
@@ -73,14 +73,14 @@ test('frame execution keeps 500ms visible gaps, skips late colors, and times act
   advance(2050)
   assert.deepEqual(paints.map((p) => p.time), [0, 700, 1200, 2050])
   assert.deepEqual(onsets, [2050])
-  assert.deepEqual(paints[0].colors, blueGrid)
+  assert.deepEqual(paints[0].colors, blueQuadrant)
   assert.equal(callbacks.size, 0)
   time = 0
-  const late: GridColors[] = []
+  const late: QuadrantColors[] = []
   executeSchedule({ redMs: 1000, targetQuadrant: 0, redColors: red, distractors: [{ atMs: 500, colors: fake }] }, clock, (colors) => late.push(colors), () => { })
   advance(600)
   advance(1000)
-  assert.deepEqual(late, [blueGrid, red])
+  assert.deepEqual(late, [blueQuadrant, red])
   const cancel = executeSchedule({ redMs: 500, targetQuadrant: 0, redColors: red, distractors: [] }, clock, () => { }, (now) => onsets.push(now))
   const stale = [...callbacks.values()][0]
   cancel()

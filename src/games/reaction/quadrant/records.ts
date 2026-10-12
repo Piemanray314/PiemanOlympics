@@ -1,9 +1,9 @@
 import { isRunRecord } from '../../../types/records.ts'
 import type { RecordRules } from '../../../types/records.ts'
 import { metadata } from './metadata.ts'
-import { averageReaction, difficulties, finalScore, reactionAwardTenths, ROUND_COUNT, type Difficulty, type GridRecord, type RoundResult } from './logic.ts'
+import { averageReaction, difficulties, finalScore, reactionAwardTenths, ROUND_COUNT, type Difficulty, type QuadrantRecord, type RoundResult } from './logic.ts'
 
-export function validateRecord(value: unknown): value is GridRecord {
+export function validateRecord(value: unknown): value is QuadrantRecord {
   if (!isRunRecord(value) || value.gameId !== metadata.id || !Object.hasOwn(difficulties, value.difficultyId)
     || ![1, 2, 3].includes(value.scoringVersion) || value.score < 0 || !value.details || typeof value.details !== 'object') return false
   const details = value.details as { rounds?: unknown; averageMs?: unknown }
@@ -19,7 +19,7 @@ export function validateRecord(value: unknown): value is GridRecord {
   return details.averageMs === averageReaction(rounds) && value.score === finalScore(rounds)
 }
 
-export const recordRules: RecordRules<GridRecord> = {
+export const recordRules: RecordRules<QuadrantRecord> = {
   gameId: metadata.id, validate: validateRecord,
   compare: (a, b) => b.score - a.score || a.details.averageMs - b.details.averageMs
     || Date.parse(a.completedAt) - Date.parse(b.completedAt) || (a.runId < b.runId ? -1 : a.runId > b.runId ? 1 : 0),

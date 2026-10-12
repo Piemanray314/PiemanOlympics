@@ -9,9 +9,9 @@ import { createRunId, loadGameRecords, personalTopTen, saveGameRecord } from '..
 import type { SaveOutcome } from '../../../types/records.ts'
 import { reactionColorHex } from '../shared/colors.ts'
 import { metadata } from './metadata.ts'
-import { averageReaction, difficulties, finalScore, initialState, quadrantAtPoint, reactionAwardTenths, ROUND_COUNT, runningTenths, SCORING_VERSION, transition, type Action, type Difficulty, type Phase, type GridRecord } from './logic.ts'
+import { averageReaction, difficulties, finalScore, initialState, quadrantAtPoint, reactionAwardTenths, ROUND_COUNT, runningTenths, SCORING_VERSION, transition, type Action, type Difficulty, type Phase, type QuadrantRecord } from './logic.ts'
 import { recordRules } from './records.ts'
-import { blueGrid, executeSchedule, generateSchedule, type GridColors } from './schedule.ts'
+import { blueQuadrant, executeSchedule, generateSchedule, type QuadrantColors } from './schedule.ts'
 import './game.css'
 import '../shared/presentation.css'
 
@@ -30,8 +30,8 @@ export default function Game() {
   const runId = useRef('')
   const submitted = useRef(false)
 
-  const paint = useCallback((colors: GridColors) => {
-    board.current?.querySelectorAll<HTMLElement>('.reaction-grid-cell').forEach((cell, i) => {
+  const paint = useCallback((colors: QuadrantColors) => {
+    board.current?.querySelectorAll<HTMLElement>('.reaction-quadrant-cell').forEach((cell, i) => {
       cell.dataset.color = colors[i]
       cell.style.backgroundColor = reactionColorHex(colors[i])
     })
@@ -54,11 +54,11 @@ export default function Game() {
     setState(next)
     if (next.phase === 'round-result' || next.phase === 'interrupted' || next.phase === 'final' || next.phase === 'title') {
       stop()
-      paint(blueGrid)
+      paint(blueQuadrant)
     }
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
-      const record: GridRecord = {
+      const record: QuadrantRecord = {
         runId: runId.current, impure: integrity.impure, gameId: metadata.id, difficultyId: next.difficulty,
         completedAt: new Date().toISOString(), scoringVersion: SCORING_VERSION,
         score: finalScore(next.rounds), details: { averageMs: averageReaction(next.rounds), rounds: next.rounds },
@@ -141,54 +141,54 @@ export default function Game() {
     <GameLayout title={metadata.name} onMenu={() => dispatch({ type: 'menu' })}
       personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={mode.name} unavailable={!stored.available} />}
       onlineLeaderboard={<OnlineLeaderboard />}>
-      <div ref={surface} className="reaction-game reaction-grid-surface" data-phase={state.phase} tabIndex={-1}
-        aria-label="Reaction Grid play area"
+      <div ref={surface} className="reaction-game reaction-quadrant-surface" data-phase={state.phase} tabIndex={-1}
+        aria-label="Reaction Quadrant play area"
         onPointerDown={pointerDown} onPointerUp={pointerUp}
         onPointerCancel={() => { activePointer.current = null; gesturePhase.current = null }}
         onLostPointerCapture={() => { activePointer.current = null }}>
-        {playing && <div ref={board} className="reaction-grid-board" aria-label="Four quadrants">
-          {['Top left', 'Top right', 'Bottom left', 'Bottom right'].map((label) => <div className="reaction-grid-cell" data-color="blue" aria-label={label} key={label} />)}
+        {playing && <div ref={board} className="reaction-quadrant-board" aria-label="Four quadrants">
+          {['Top left', 'Top right', 'Bottom left', 'Bottom right'].map((label) => <div className="reaction-quadrant-cell" data-color="blue" aria-label={label} key={label} />)}
         </div>}
-        {state.phase === 'title' && <div className="reaction-grid-menu">
+        {state.phase === 'title' && <div className="reaction-quadrant-menu">
           <h2>{metadata.name}</h2>
-          <div className="reaction-grid-difficulties" aria-label="Difficulty">{(Object.keys(difficulties) as Difficulty[]).map((difficulty) => (
+          <div className="reaction-quadrant-difficulties" aria-label="Difficulty">{(Object.keys(difficulties) as Difficulty[]).map((difficulty) => (
             <button type="button" className="game-button" key={difficulty} aria-pressed={state.difficulty === difficulty}
               onClick={() => dispatch({ type: 'difficulty', difficulty })}>{difficulties[difficulty].name}</button>
           ))}</div>
-          <div className="reaction-grid-description">
-            {Object.values(difficulties).map((difficulty) => <p className="reaction-grid-description-reserve" aria-hidden="true" key={difficulty.name}>{difficulty.description}</p>)}
+          <div className="reaction-quadrant-description">
+            {Object.values(difficulties).map((difficulty) => <p className="reaction-quadrant-description-reserve" aria-hidden="true" key={difficulty.name}>{difficulty.description}</p>)}
             <p>{mode.description}</p>
           </div>
-          <div className="reaction-grid-instructions">
+          <div className="reaction-quadrant-instructions">
             <p>Early or wrong clicks cost {mode.penalty} {mode.penalty === 1 ? 'point' : 'points'}.</p>
             <p>Click or tap the red quadrant. No keyboard controls.</p>
             <p>Max total points: {reactionAwardTenths(100, state.difficulty) * ROUND_COUNT / 10}.</p>
           </div>
-          <button type="button" className="game-button reaction-grid-play" onClick={() => beginRound('start')}>Play</button>
+          <button type="button" className="game-button reaction-quadrant-play" onClick={() => beginRound('start')}>Play</button>
         </div>}
         {state.phase === 'waiting' && <>
-          <span className="reaction-grid-cue">Click on red</span>
+          <span className="reaction-quadrant-cue">Click on red</span>
         </>}
 
         {state.phase === 'round-result' && lastRound && <>
           <span className="reaction-continue">Click to Continue</span>
-          <div className="reaction-grid-round-result"><strong>{Math.round(lastRound.reactionMs)}ms</strong>
+          <div className="reaction-quadrant-round-result"><strong>{Math.round(lastRound.reactionMs)}ms</strong>
             <p>{lastRound.awardTenths >= 0 ? '+' : ''}{(lastRound.awardTenths / 10).toFixed(1)} points</p>
             {lastRound.penaltyPoints > 0 && <p>Early/wrong-click penalty: −{lastRound.penaltyPoints}</p>}</div>
         </>}
-        {state.phase === 'interrupted' && <div className="reaction-grid-interrupted">
+        {state.phase === 'interrupted' && <div className="reaction-quadrant-interrupted">
           <h2>Round interrupted</h2><p>This round and its penalties were discarded. Your completed rounds are preserved.</p>
           <button className="game-button" type="button" onClick={() => beginRound('retry')}>Retry Round</button>
         </div>}
-        {state.phase === 'final' && <div className="reaction-grid-final">
+        {state.phase === 'final' && <div className="reaction-quadrant-final">
           <h2>Your Results</h2>
           <table aria-label="Five round results"><thead className="visually-hidden"><tr><th>Reaction time</th><th>Reaction award and early/wrong-click penalty</th></tr></thead>
-            <tbody>{state.rounds.map((r, i) => <tr key={i}><td>{Math.round(r.reactionMs)}ms</td><td><span className="reaction-grid-award">{r.awardTenths >= 0 ? '+' : ''}{(r.awardTenths / 10).toFixed(1)}{r.penaltyPoints > 0 && <span className="reaction-grid-penalty" aria-label={`Early/wrong-click penalty: minus ${r.penaltyPoints}`}>−{r.penaltyPoints}</span>}</span></td></tr>)}</tbody>
+            <tbody>{state.rounds.map((r, i) => <tr key={i}><td>{Math.round(r.reactionMs)}ms</td><td><span className="reaction-quadrant-award">{r.awardTenths >= 0 ? '+' : ''}{(r.awardTenths / 10).toFixed(1)}{r.penaltyPoints > 0 && <span className="reaction-quadrant-penalty" aria-label={`Early/wrong-click penalty: minus ${r.penaltyPoints}`}>−{r.penaltyPoints}</span>}</span></td></tr>)}</tbody>
           </table>
           <p>Average: {Math.round(averageReaction(state.rounds))} ms</p>
-          <strong className="reaction-grid-final-score">Final Score: {finalScore(state.rounds).toFixed(1)}</strong>
-          {saveOutcome && <p className="reaction-grid-save-message" role="status">{saveMessages[saveOutcome]}</p>}
-          <div className="reaction-grid-result-buttons"><button className="game-button" type="button" onClick={() => dispatch({ type: 'menu' })}>Return</button><button type="button" className="game-button" onClick={() => beginRound('start')}>Play Again</button></div>
+          <strong className="reaction-quadrant-final-score">Final Score: {finalScore(state.rounds).toFixed(1)}</strong>
+          {saveOutcome && <p className="reaction-quadrant-save-message" role="status">{saveMessages[saveOutcome]}</p>}
+          <div className="reaction-quadrant-result-buttons"><button className="game-button" type="button" onClick={() => dispatch({ type: 'menu' })}>Return</button><button type="button" className="game-button" onClick={() => beginRound('start')}>Play Again</button></div>
         </div>}
         {state.phase !== 'title' && state.phase !== 'final' && <GameHud
           top={<>Score: {(runningTenths(state.rounds, state.penaltyPoints) / 10).toFixed(1)}{state.penaltyPoints > 0 && ` · Penalty: −${state.penaltyPoints}`}</>}

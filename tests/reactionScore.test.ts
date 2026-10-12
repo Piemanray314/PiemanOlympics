@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { reactionScore } from '../src/games/reaction/shared/scoring.ts'
 import { reactionAwardTenths as simpleAward } from '../src/games/reaction/simple/logic.ts'
-import { reactionAwardTenths as gridAward } from '../src/games/reaction/grid/logic.ts'
+import { reactionAwardTenths as quadrantAward } from '../src/games/reaction/quadrant/logic.ts'
 
 const anchors = [[100, 11], [130, 10], [140, 9], [150, 8], [165, 7], [180, 6], [200, 5], [230, 4], [270, 3], [330, 2], [420, 1], [600, 0]]
 const targets = [100.00000000000001, 100.01, 101, 150, 200, 250, 300, 1000, 1e300, Number.MAX_VALUE]
@@ -69,7 +69,7 @@ test('piecewise boundaries are continuous and parameters are validated', () => {
 })
 
 test('games use their approved targets, separate bonuses, and symmetric award rounding', () => {
-  for (const [award, t] of [[simpleAward, 200], [gridAward, 300]] as const) {
+  for (const [award, t] of [[simpleAward, 200], [quadrantAward, 300]] as const) {
     for (const [mode, bonus] of [['normal', 0], ['hard', 2], ['pieman', 4]] as const) {
       assert.equal(award(100, mode), (11 + bonus) * 10)
       assert.equal(award(t, mode), (5 + bonus) * 10)

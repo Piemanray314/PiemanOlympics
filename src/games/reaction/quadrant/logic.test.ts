@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { averageReaction, finalScore, initialState, quadrantAtPoint, reactionAwardTenths, roundHalfAwayFromZero, runningTenths, transition, type Difficulty, type GridState, type Quadrant } from './logic.ts'
+import { averageReaction, finalScore, initialState, quadrantAtPoint, reactionAwardTenths, roundHalfAwayFromZero, runningTenths, transition, type Difficulty, type QuadrantState, type Quadrant } from './logic.ts'
 
-test('legacy Grid version 1 anchors, linear interpolation, and mode bonuses', () => {
+test('legacy Quadrant version 1 anchors, linear interpolation, and mode bonuses', () => {
   const values = [[0, 110], [100, 110], [120, 105], [140, 100], [145, 95], [150, 90], [160, 80], [167.5, 75], [175, 70], [182.5, 65], [190, 60], [200, 55], [210, 50], [225, 45], [240, 40], [270, 35], [300, 30], [325, 25], [350, 20], [375, 15], [400, 10], [425, 5], [450, 0], [500, -10], [1000, -110]]
   for (const [ms, tenths] of values) {
     assert.equal(reactionAwardTenths(ms, 'normal', 1), tenths)
@@ -13,7 +13,7 @@ test('legacy Grid version 1 anchors, linear interpolation, and mode bonuses', ()
   for (const bad of [-1, NaN, Infinity]) assert.throws(() => reactionAwardTenths(bad, 'normal', 1))
 })
 
-test('Grid rounds halfway awards away from zero and preserves negative totals', () => {
+test('Quadrant rounds halfway awards away from zero and preserves negative totals', () => {
   assert.equal(roundHalfAwayFromZero(-0.5), -1)
   assert.equal(roundHalfAwayFromZero(0.5), 1)
   assert.equal(reactionAwardTenths(102, 'normal', 1), 110)
@@ -31,7 +31,7 @@ test('pointer coordinates map to four quadrants, with unambiguous midlines and b
   for (const [x, y, width, height] of [[-1, 0, 100, 100], [100, 0, 100, 100], [0, 100, 100, 100], [0, 0, 0, 100], [NaN, 0, 100, 100]]) assert.equal(quadrantAtPoint(x, y, width, height), null)
 })
 
-function completeRound(state: GridState, quadrant: Quadrant = 2, ms = 229.123456): GridState {
+function completeRound(state: QuadrantState, quadrant: Quadrant = 2, ms = 229.123456): QuadrantState {
   return transition(transition(state, { type: 'red', now: 1000, quadrant }), { type: 'input', now: 1000 + ms, quadrant })
 }
 

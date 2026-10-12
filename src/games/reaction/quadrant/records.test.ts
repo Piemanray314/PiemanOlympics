@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bestGameScore, loadGameRecords, personalTopTen, recordsKey, saveGameRecord } from '../../../data/gameRecords.ts'
-import { averageReaction, finalScore, reactionAwardTenths, SCORING_VERSION, type Difficulty, type GridRecord, type Quadrant } from './logic.ts'
+import { averageReaction, finalScore, reactionAwardTenths, SCORING_VERSION, type Difficulty, type QuadrantRecord, type Quadrant } from './logic.ts'
 import { recordRules, validateRecord } from './records.ts'
 
-function record(id = 'run', ms = 229.123456, difficulty: Difficulty = 'normal', scoringVersion = SCORING_VERSION): GridRecord {
+function record(id = 'run', ms = 229.123456, difficulty: Difficulty = 'normal', scoringVersion = SCORING_VERSION): QuadrantRecord {
   const rounds = Array.from({ length: 5 }, (_, i) => ({ reactionMs: ms, awardTenths: reactionAwardTenths(ms, difficulty, scoringVersion), penaltyPoints: 0, targetQuadrant: i % 4 as Quadrant }))
   return { runId: id, gameId: 'reaction-grid', difficultyId: difficulty, scoringVersion, completedAt: '2026-10-10T12:00:00Z', score: finalScore(rounds), details: { rounds, averageMs: averageReaction(rounds) } }
 }
@@ -13,7 +13,7 @@ function memoryStorage() {
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
 }
 
-test('Grid retains 10 per mode, prevents duplicates, shows best across modes, and isolates other games', () => {
+test('Quadrant retains 10 per mode, prevents duplicates, shows best across modes, and isolates other games', () => {
   const storage = memoryStorage()
   storage.setItem(recordsKey('reaction-simple'), 'untouched-simple-records')
   storage.setItem('piemanolympics:player:v1', 'untouched-legacy-player')
@@ -33,7 +33,7 @@ test('Grid retains 10 per mode, prevents duplicates, shows best across modes, an
   assert.equal(storage.getItem('piemanolympics:player:v1'), 'untouched-legacy-player')
 })
 
-test('raw Grid times and target quadrants survive storage; only valid complete results qualify', () => {
+test('raw Quadrant times and target quadrants survive storage; only valid complete results qualify', () => {
   const r = record()
   const storage = memoryStorage()
   assert.equal(saveGameRecord(r, recordRules, storage), 'saved')
@@ -48,7 +48,7 @@ test('raw Grid times and target quadrants survive storage; only valid complete r
   assert.equal(validateRecord({ ...pieman, details: { ...pieman.details, rounds: pieman.details.rounds.map((round) => ({ ...round, penaltyPoints: 1 })) } }), false)
 })
 
-test('Grid preserves legacy scoring records and ranks new scores separately', () => {
+test('Quadrant preserves legacy scoring records and ranks new scores separately', () => {
   const storage = memoryStorage()
   const legacy = record('legacy', 250, 'normal', 1)
   const previous = record('previous', 250, 'normal', 2)
@@ -65,7 +65,7 @@ test('Grid preserves legacy scoring records and ranks new scores separately', ()
   assert.notEqual(legacy.score, current.score)
 })
 
-test('Grid ties are deterministic and malformed, blocked, or full storage is preserved honestly', () => {
+test('Quadrant ties are deterministic and malformed, blocked, or full storage is preserved honestly', () => {
   assert.ok(recordRules.compare(record('fast', 80), record('slow', 90)) < 0)
   assert.ok(recordRules.compare({ ...record('early'), completedAt: '2026-10-09T12:00:00Z' }, record('late')) < 0)
   assert.ok(recordRules.compare(record('a'), record('b')) < 0)

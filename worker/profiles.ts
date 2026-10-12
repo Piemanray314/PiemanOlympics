@@ -132,7 +132,7 @@ export async function playerRankings(env: Env, url: URL, ownId?: string) {
 export async function pruneDetails(env: Env, now: number) {
   return env.DB.prepare(`UPDATE submissions SET record_json = json_object('runId', client_run_id, 'gameId', game_id, 'difficultyId', difficulty_id,
     'scoringVersion', scoring_version, 'completedAt', completed_at, 'score', points, 'impure', impure), details_pruned_at = ?
-    WHERE id IN (SELECT s.id FROM submissions s WHERE s.accepted_at < ? AND s.review_status = 'accepted' AND s.moderation_flag IS NULL AND s.investigation_hold = 0 AND s.details_pruned_at IS NULL
+    WHERE id IN (SELECT s.id FROM submissions s WHERE s.accepted_at < ? AND s.review_status = 'accepted' AND s.moderation_flag IS NULL AND s.run_flags = '[]' AND s.investigation_hold = 0 AND s.details_pruned_at IS NULL
     AND NOT EXISTS(SELECT 1 FROM player_bests b WHERE b.submission_id = s.id AND b.period_end > ?)
     ORDER BY s.accepted_at ASC, s.id ASC LIMIT 200)`).bind(now, now - 30 * 86400000, now).run()
 }

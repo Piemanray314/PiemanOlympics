@@ -1,7 +1,8 @@
 import type { Env } from './platform.ts'
 import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
-import { gameConfig, reviewStatus, validateSubmission } from './games.ts'
+import { gameConfig, reviewStatus, submissionFlags, validateSubmission } from './games.ts'
+import type { RunRecord } from '../src/types/records.ts'
 import { leaderboard } from './leaderboards.ts'
 import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
 
@@ -66,10 +67,17 @@ export function createWorker(providers?: Record<string, Provider>) {
             const status = url.searchParams.get('status') ?? 'pending-review'
             assert(['pending-review', 'accepted', 'rejected', 'hidden'].includes(status), 400, 'Invalid review status')
             const offset = Number(url.searchParams.get('cursor') ?? 0)
+            const flagged = url.searchParams.get('flagged') === 'true'
             assert(Number.isSafeInteger(offset) && offset >= 0 && offset <= 10000, 400, 'Invalid cursor')
             const rows = await env.DB.prepare(`SELECT s.*, p.display_name FROM submissions s JOIN players p ON p.id = s.player_id
-              WHERE s.review_status = ? ORDER BY s.accepted_at ASC, s.id ASC LIMIT 51 OFFSET ?`).bind(status, offset).all()
+              WHERE s.review_status = ? ${flagged ? "AND s.run_flags != '[]'" : ''} ORDER BY s.accepted_at ASC, s.id ASC LIMIT 51 OFFSET ?`).bind(status, offset).all()
             return json({ submissions: rows.results.slice(0, 50), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
+          }
+          if (url.pathname === '/api/v1/admin/run-attempts') {
+            requireSession(current)
+            assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
+            const rows = await env.DB.prepare("SELECT target_player_id, reason, created_at FROM moderation_actions WHERE action = 'likely-cheated-attempt' ORDER BY created_at DESC, id DESC LIMIT 50").all()
+            return json({ attempts: rows.results })
           }
           throw new HttpError(404, 'Endpoint unavailable')
         }
@@ -181,6 +189,23 @@ export function createWorker(providers?: Record<string, Provider>) {
           await rateLimit(env, `submit:${current.player_id}`, 30, now)
           const input = await body(request)
           assert(typeof input.ticketId === 'string' && input.ticketId.length <= 80, 400, 'Missing run ticket')
+          const attempt = input.record as RunRecord | null
+          if (attempt && typeof attempt.score === 'number' && Number.isFinite(attempt.score)) {
+            const config = gameConfig(attempt.gameId, attempt.difficultyId, attempt.scoringVersion)
+            const maximum = attempt.scoringVersion === config.metadata.scoringVersion ? config.maxPoints?.[['normal', 'hard', 'pieman'].indexOf(attempt.difficultyId)] : undefined
+            if (attempt.score < 0 || (maximum !== undefined && attempt.score > maximum)) {
+              const flags = submissionFlags(attempt)
+              const reason = canonical({ ticketId: input.ticketId, gameId: attempt.gameId, difficultyId: attempt.difficultyId, score: attempt.score, flags })
+              const id = await hash(`${current.player_id}:${reason}`)
+              await env.DB.prepare(`INSERT OR IGNORE INTO moderation_actions(id, target_player_id, action, reason, created_at)
+                SELECT ?, t.player_id, 'likely-cheated-attempt', ?, ? FROM run_tickets t JOIN players p ON p.id = t.player_id JOIN sessions s ON s.token_hash = t.session_hash
+                WHERE t.id = ? AND t.player_id = ? AND t.session_hash = ? AND t.game_id = ? AND t.difficulty_id = ? AND t.scoring_version = ?
+                  AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1
+                  AND NOT EXISTS (SELECT 1 FROM submissions WHERE ticket_id = t.id)`)
+                .bind(id, reason, now, input.ticketId, current.player_id, current.token_hash, attempt.gameId, attempt.difficultyId, attempt.scoringVersion, now, now, now - 86400000).run()
+              throw new HttpError(400, 'Likely Cheated: score outside game bounds. This attempt was rejected.')
+            }
+          }
           const record = validateSubmission(input.record)
           const recordJson = canonical(record)
           const payloadHash = await hash(recordJson)
@@ -196,12 +221,12 @@ export function createWorker(providers?: Record<string, Provider>) {
           const status = reviewStatus(record)
           try {
             await env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,
-              record_json, payload_hash, impure, review_status, moderation_flag)
-              SELECT ?, t.id, t.player_id, ?, t.game_id, t.difficulty_id, t.scoring_version, ?, ?, ?, ?, ?, ?, ?
+              record_json, payload_hash, impure, review_status, moderation_flag, run_flags)
+              SELECT ?, t.id, t.player_id, ?, t.game_id, t.difficulty_id, t.scoring_version, ?, ?, ?, ?, ?, ?, ?, ?
               FROM run_tickets t JOIN players p ON p.id = t.player_id JOIN sessions s ON s.token_hash = t.session_hash
               WHERE t.id = ? AND t.player_id = ? AND t.session_hash = ? AND t.game_id = ? AND t.difficulty_id = ? AND t.scoring_version = ?
                 AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1`)
-              .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, status === 'pending-review' ? 'uncapped-150' : null,
+              .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, null, JSON.stringify(submissionFlags(record)),
                 input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000).run()
           } catch {
             const duplicate = await lookup()

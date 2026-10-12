@@ -3,13 +3,13 @@ import type { Difficulty, Quadrant } from './logic.ts'
 
 export { distractorColors }
 export type CellColor = ReactionColor
-export type GridColors = readonly [CellColor, CellColor, CellColor, CellColor]
-export const blueGrid: GridColors = ['blue', 'blue', 'blue', 'blue']
+export type QuadrantColors = readonly [CellColor, CellColor, CellColor, CellColor]
+export const blueQuadrant: QuadrantColors = ['blue', 'blue', 'blue', 'blue']
 export interface RoundSchedule {
   redMs: number
   targetQuadrant: Quadrant
-  redColors: GridColors
-  distractors: { atMs: number; colors: GridColors }[]
+  redColors: QuadrantColors
+  distractors: { atMs: number; colors: QuadrantColors }[]
 }
 
 function shuffledColors(random: () => number): [CellColor, CellColor, CellColor, CellColor] {
@@ -44,7 +44,7 @@ export function generateSchedule(mode: Difficulty, random: () => number = Math.r
   } while (partitions.some((time, i) => time - (i > 0 ? partitions[i - 1] : 0) < 500 || redMs - time < 500))
   const distractors = partitions.map((atMs) => ({ atMs, colors: shuffledColors(random) }))
   const targetQuadrant = Math.floor(random() * 4) as Quadrant
-  const redColors: [CellColor, CellColor, CellColor, CellColor] = mode === 'normal' ? [...blueGrid] : shuffledColors(random)
+  const redColors: [CellColor, CellColor, CellColor, CellColor] = mode === 'normal' ? [...blueQuadrant] : shuffledColors(random)
   redColors[targetQuadrant] = 'red'
   return { redMs, targetQuadrant, redColors, distractors }
 }
@@ -55,13 +55,13 @@ export interface FrameClock {
   cancel: (id: number) => void
 }
 
-export function executeSchedule(schedule: RoundSchedule, clock: FrameClock, paint: (colors: GridColors) => void, onRed: (now: number, quadrant: Quadrant) => void): () => void {
+export function executeSchedule(schedule: RoundSchedule, clock: FrameClock, paint: (colors: QuadrantColors) => void, onRed: (now: number, quadrant: Quadrant) => void): () => void {
   const startedAt = clock.now()
   let index = 0
   let frame = 0
   let cancelled = false
   let lastPaintAt = startedAt
-  let pending: GridColors | undefined
+  let pending: QuadrantColors | undefined
   function tick() {
     if (cancelled) return
     const now = clock.now()
@@ -79,7 +79,7 @@ export function executeSchedule(schedule: RoundSchedule, clock: FrameClock, pain
     }
     frame = clock.request(tick)
   }
-  paint(blueGrid)
+  paint(blueQuadrant)
   lastPaintAt = clock.now()
   frame = clock.request(tick)
   return () => { cancelled = true; clock.cancel(frame) }

@@ -1,4 +1,5 @@
 import { isRunRecord } from '../types/records.ts'
+import { recordFlags } from './runFlags.ts'
 export { isRunRecord } from '../types/records.ts'
 import { browserStorage, type PlayerStorage } from './localPlayerStorage.ts'
 import type { RecordRules, RunRecord, SaveOutcome } from '../types/records.ts'
@@ -64,6 +65,8 @@ export function saveGameRecord<R extends RunRecord>(
   record: R, rules: RecordRules<R>, storage: PlayerStorage | undefined = browserStorage(),
 ): SaveOutcome {
   if (!isRunRecord(record) || !rules.validate(record) || record.gameId !== rules.gameId || !storage) return 'failed'
+  const flags = recordFlags(record)
+  if (flags.length) record = { ...record, flags }
   const { records, available } = loadGameRecords(rules, storage)
   if (!available) return 'failed'
   if (records.some((r) => r.runId === record.runId)) return 'duplicate'
