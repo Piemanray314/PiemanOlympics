@@ -1,3 +1,4 @@
+import { useOnlineRun } from '../../../components/onlineRunContext.ts'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useRef, useState } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
@@ -14,6 +15,7 @@ import { recordRules, type UniqueRecord } from './records.ts'
 
 export default function Game() {
   const integrity = useRunIntegrity()
+  const online = useOnlineRun()
   const [state, setState] = useState(initialState)
   const stateRef = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(recordRules))
@@ -33,6 +35,7 @@ export default function Game() {
       setSaveOutcome(null)
     }
     integrity.advance(previous.phase, next.phase)
+    online?.advance(previous.phase, next.phase, next.difficulty)
     stateRef.current = next
     setState(next)
     if (next.phase === 'final' && !submitted.current) {
@@ -44,9 +47,10 @@ export default function Game() {
         details: { boardsCompleted: next.completedBoards, wrongAnswers: next.wrongAnswers, durationMs: RUN_DURATION_MS },
       }
       setSaveOutcome(saveGameRecord(record, recordRules))
+      online?.complete(record, recordRules)
       setStored(loadGameRecords(recordRules))
     }
-  }, [integrity])
+  }, [integrity, online])
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useSpeedTimer(state.phase === 'active' || state.phase === 'frozen' ? state.deadline : null, tick)
   const play = () => { dispatch({ type: 'start', now: performance.now() }); surface.current?.focus({ preventScroll: true }) }

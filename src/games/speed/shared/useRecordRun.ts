@@ -1,3 +1,4 @@
+import { useOnlineRun } from '../../../components/onlineRunContext.ts'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useRef, useState } from 'react'
 import { createRunId, loadGameRecords, saveGameRecord } from '../../../data/gameRecords.ts'
@@ -8,6 +9,7 @@ import type { RunState } from './run.ts'
 export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial: S,
   transition: (state: S, action: A) => S, rules: RecordRules<R>, result: (state: S) => Omit<R, 'runId' | 'completedAt'>) {
   const integrity = useRunIntegrity()
+  const online = useOnlineRun()
   const [state, setState] = useState(initial)
   const current = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(rules))
@@ -24,6 +26,7 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
       setSaveOutcome(null)
     }
     integrity.advance(previous.phase, next.phase)
+    online?.advance(previous.phase, next.phase, next.difficulty)
     current.current = next
     setState(next)
     if (next.phase === 'final' && !submitted.current) {
@@ -31,8 +34,9 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
       const overdue = Math.max(0, performance.now() - next.startedAt - next.elapsedMs)
       const record = { ...result(next), impure: integrity.impure, runId: runId.current, completedAt: new Date(Date.now() - overdue).toISOString() } as R
       setSaveOutcome(saveGameRecord(record, rules))
+      online?.complete(record, rules)
       setStored(loadGameRecords(rules))
     }
-  }, [transition, rules, result, integrity])
+  }, [transition, rules, result, integrity, online])
   return { state, current, dispatch, stored, saveOutcome }
 }

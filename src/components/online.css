@@ -1,0 +1,65 @@
+.online-page {
+  max-width: 760px;
+}
+
+.online-page label, .moderation-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0;
+}
+
+.online-page select, .online-page input:not([type='checkbox']) {
+  width: 100%;
+  padding: 8px;
+  font: inherit;
+}
+
+.online-page .online-setting {
+  flex-direction: row;
+  align-items: flex-start;
+}
+
+.profile-identity, .leaderboard-player, .online-actions, .online-pagination {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.profile-identity img, .leaderboard-player img {
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.profile-identity, .leaderboard-player {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.online-actions, .online-pagination {
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+
+.online-run-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+
+.moderation-panel {
+  margin-top: 28px;
+}
+
+.moderation-record {
+  border-bottom: 1px solid currentColor;
+  padding: 12px 0;
+}
+
+.moderation-record pre {
+  overflow: auto;
+  max-height: 260px;
+  font-size: 0.8rem;
+}

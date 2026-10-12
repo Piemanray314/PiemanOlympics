@@ -1,3 +1,4 @@
+import { useOnlineRun } from '../../../components/onlineRunContext.ts'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { saveMessages } from '../../../components/gameMessages'
@@ -16,6 +17,7 @@ import '../shared/presentation.css'
 
 export default function Game() {
   const integrity = useRunIntegrity()
+  const online = useOnlineRun()
   const [state, setState] = useState(initialState)
   const stateRef = useRef(state)
   const [stored, setStored] = useState(() => loadGameRecords(recordRules))
@@ -47,6 +49,7 @@ export default function Game() {
     const next = transition(previous, action)
     if (next === previous) return
     integrity.advance(previous.phase, next.phase)
+    online?.advance(previous.phase, next.phase, next.difficulty)
     stateRef.current = next
     setState(next)
     if (next.phase === 'round-result' || next.phase === 'interrupted' || next.phase === 'final' || next.phase === 'title') {
@@ -61,10 +64,11 @@ export default function Game() {
         score: finalScore(next.rounds), details: { averageMs: averageReaction(next.rounds), rounds: next.rounds },
       }
       const outcome = saveGameRecord(record, recordRules)
+      online?.complete(record, recordRules)
       setSaveOutcome(outcome)
       setStored(loadGameRecords(recordRules))
     }
-  }, [paint, stop, integrity])
+  }, [paint, stop, integrity, online])
 
   const beginRound = useCallback((action: 'start' | 'continue' | 'retry') => {
     if (document.hidden) return

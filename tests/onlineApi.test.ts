@@ -1,0 +1,306 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { LocalDatabase } from '../tooling/sqlite.ts'
+import { createWorker } from '../worker/index.ts'
+import { hash, randomToken } from '../worker/security.ts'
+import { reviewStatus, validateSubmission } from '../worker/games.ts'
+import { periodBounds } from '../worker/leaderboards.ts'
+import type { Env } from '../worker/platform.ts'
+import type { RunRecord } from '../src/types/records.ts'
+import { unityScore } from '../src/games/speed/unity/logic.ts'
+import { finalScore } from '../src/games/speed/unique/logic.ts'
+import { reactionAwardTenths, finalScore as reactionFinalScore } from '../src/games/reaction/simple/logic.ts'
+
+function unity(boards = 10, mode = 'normal'): RunRecord {
+  return { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: mode, scoringVersion: 2, completedAt: new Date().toISOString(), score: unityScore(boards, mode as 'normal', 2), details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 } }
+}
+async function fixture() {
+  const db = new LocalDatabase()
+  db.database.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'))
+  const env: Env = { DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
+  const app = createWorker({ discord: {
+    authorizationUrl: (state, callback) => `${callback}?state=${state}&code=identity-a`,
+    identify: async code => ({ subject: code, displayName: `Player ${code}`, avatarUrl: null }),
+  } })
+  async function player(moderator = false) {
+    const id = crypto.randomUUID()
+    const token = randomToken()
+    const csrf = randomToken()
+    const now = Date.now()
+    await db.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(id, 'Test player', now, now).run()
+    await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', id, now).run()
+    await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
+    if (moderator) await db.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(id).run()
+    return { id, token, csrf }
+  }
+  async function request(path: string, method = 'GET', input?: unknown, user?: Awaited<ReturnType<typeof player>>, extra?: Record<string, string>) {
+    const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
+      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+    }), env)
+    const data = response.headers.get('Content-Type')?.includes('json') ? await response.json() as Record<string, unknown> : null
+    return { response, data }
+  }
+  async function submit(record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
+    const issued = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+    assert.equal(issued.response.status, 201)
+    const input = { ticketId: issued.data!.ticketId, record }
+    return { input, ...await request('/api/v1/submissions', 'POST', input, user) }
+  }
+  return { db, env, app, player, request, submit }
+}
+const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+
+test('production bootstrap serves guests without Discord secrets and blocks submissions without blocking account management', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const origin = 'https://olympics.piemanray314.com'
+  const env: Env = { ...f.env, APP_ENV: 'production', PUBLIC_ORIGIN: origin, LOCAL_DEVELOPMENT: 'false', SUBMISSIONS_ENABLED: 'false',
+    ASSETS: { fetch: async () => new Response('site assets') },
+  }
+  const app = createWorker()
+  const request = (path: string, method = 'GET', input?: unknown, signedIn = false) => app.fetch(new Request(`${origin}${path}`, {
+    method,
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...(signedIn ? { Cookie: `__Host-po_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}) },
+    ...(input === undefined ? {} : { body: JSON.stringify(input) }),
+  }), env)
+  assert.equal(await (await request('/')).text(), 'site assets')
+  const guest = await (await request('/api/v1/me')).json() as Record<string, unknown>
+  assert.equal(guest.player, null)
+  assert.equal(guest.discordConfigured, false)
+  assert.equal(guest.submissionsEnabled, false)
+  assert.equal((await request(boardPath)).status, 200)
+  assert.equal((await request('/auth/discord/start', 'POST', { purpose: 'login' })).status, 503)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM oauth_transactions').first<{ n: number }>())!.n, 0)
+  assert.equal((await request('/api/v1/me', 'GET', undefined, true)).status, 200)
+  assert.equal((await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 }, true)).status, 503)
+  assert.equal((await request('/api/v1/submissions', 'POST', { ticketId: crypto.randomUUID(), record: unity() }, true)).status, 503)
+  for (const table of ['run_tickets', 'submissions']) assert.equal((await f.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n, 0)
+  assert.equal((await request('/api/v1/me/settings', 'PATCH', { automaticSubmissionEnabled: false }, true)).status, 200)
+  const wrongHost = await app.fetch(new Request('https://piemanolympics.piemanray.workers.dev/api/v1/me'), {
+    ...env, DB: { prepare: () => { throw new Error('Alternate host accessed D1') }, batch: async () => { throw new Error('Alternate host accessed D1') } },
+  })
+  assert.equal(wrongHost.status, 403)
+  assert.equal((await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, true)).status, 200)
+  assert.equal((await request('/api/v1/me', 'GET', undefined, true)).status, 200)
+  assert.equal((await (await request('/api/v1/me', 'GET', undefined, true)).json() as { player: unknown }).player, null)
+})
+
+test('uncapped Unity/Unique review boundary is inclusive in every difficulty and retains precision', () => {
+  for (const mode of ['normal', 'hard', 'pieman']) {
+    for (const boards of [0, 1, 55, 75, 108, 1000]) {
+      const a = unity(boards, mode)
+      assert.equal(validateSubmission(a).score, a.score)
+      assert.equal(reviewStatus(a), a.score >= 150 ? 'pending-review' : 'accepted')
+      const b = { ...a, gameId: 'speed-unique', score: finalScore(boards, 0, mode as 'normal', 2), details: { boardsCompleted: boards, wrongAnswers: 0, durationMs: 40000 } }
+      assert.equal(validateSubmission(b).score, b.score)
+      assert.equal(reviewStatus(b), b.score >= 150 ? 'pending-review' : 'accepted')
+    }
+  }
+  const exact = unity(75, 'hard')
+  assert.equal(exact.score, 150)
+  assert.equal(reviewStatus(exact), 'pending-review')
+  assert.throws(() => validateSubmission({ ...unity(), score: 14.1 }))
+  assert.throws(() => validateSubmission({ ...unity(), score: -1 }))
+  assert.throws(() => validateSubmission({ ...unity(), tags: ['suspicious'] }))
+  assert.throws(() => validateSubmission({ ...unity(), scoringVersion: 99 }))
+  const minimal = unity()
+  assert.deepEqual(validateSubmission({ ...minimal, details: { ...minimal.details as object, note: 'Unnecessary client text' } }).details, minimal.details)
+})
+
+test('pending-review and accepted receipts are idempotent, concurrent and conflict safe', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const record = unity(200)
+  const ticket = await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2 }, user)
+  const input = { ticketId: ticket.data!.ticketId, record }
+  const requests = await Promise.all(Array.from({ length: 10 }, () => f.request('/api/v1/submissions', 'POST', input, user)))
+  assert.ok(requests.every(value => [200, 201].includes(value.response.status)))
+  assert.ok(requests.every(value => value.data!.status === 'pending-review'))
+  assert.equal(new Set(requests.map(value => value.data!.submissionId)).size, 1)
+  assert.equal(new Set(requests.map(value => value.data!.acceptedAt)).size, 1)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM submissions').first<{ n: number }>())!.n, 1)
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ...input, record: unity(201) }, user)).response.status, 409)
+  const other = await f.player()
+  assert.equal((await f.request('/api/v1/submissions', 'POST', input, other)).response.status, 409)
+  const accepted = await f.submit(unity(), user)
+  const retry = await f.request('/api/v1/submissions', 'POST', accepted.input, user)
+  assert.deepEqual(retry.data, accepted.data)
+})
+
+test('moderation excludes pending/rejected results and falls back before deduplicating players', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  const low = await f.submit(unity(10), user)
+  const high = await f.submit(unity(200), user)
+  const original = await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(high.data!.submissionId).first()
+  const entries = async () => (await f.request(boardPath)).data!.entries as { points: number; acceptedAt: string; tags: string[] }[]
+  assert.deepEqual((await entries()).map(value => value.points), [14])
+  assert.equal((await f.request('/api/v1/admin/submissions', 'POST', { id: high.data!.submissionId, action: 'approve', reason: 'Reviewed' }, user)).response.status, 403)
+  assert.equal((await f.request('/api/v1/admin/submissions', 'POST', { id: high.data!.submissionId, action: 'approve', reason: 'Reviewed' }, moderator)).response.status, 200)
+  const approved = await entries()
+  assert.equal(approved[0].points, 280)
+  assert.equal(approved[0].acceptedAt, high.data!.acceptedAt)
+  assert.deepEqual(approved[0].tags, [])
+  const updated = await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(high.data!.submissionId).first()
+  assert.deepEqual({ ...updated, review_status: 'pending-review' }, { ...original })
+  assert.equal((await f.request('/api/v1/submissions', 'POST', high.input, user)).data!.status, 'accepted')
+  await f.request('/api/v1/admin/submissions', 'POST', { id: high.data!.submissionId, action: 'reject', reason: 'Rejected' }, moderator)
+  assert.deepEqual((await entries()).map(value => value.points), [14])
+  assert.equal((await f.request('/api/v1/submissions', 'POST', high.input, user)).data!.status, 'rejected')
+  await f.request('/api/v1/admin/submissions', 'POST', { id: low.data!.submissionId, action: 'hide', reason: 'Hidden' }, moderator)
+  assert.equal((await entries()).length, 0)
+})
+
+test('all games use points, acceptance time and submission ID; raw reaction metrics do not break ties', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const a = await f.player()
+  const b = await f.player()
+  const c = await f.player()
+  const rows = [await f.submit(unity(10), a), await f.submit(unity(10), b), await f.submit(unity(9), c)]
+  // Fixtures isolate ordering from wall-clock resolution and UUID randomness.
+  await f.db.prepare('UPDATE submissions SET accepted_at = 1000 WHERE id = ?').bind(rows[0].data!.submissionId).run()
+  await f.db.prepare('UPDATE submissions SET accepted_at = 2000 WHERE id = ?').bind(rows[1].data!.submissionId).run()
+  const entries = (await f.request(boardPath)).data!.entries as { player: { id: string }; points: number }[]
+  assert.deepEqual(entries.map(row => row.player.id), [a.id, b.id, c.id])
+  const publicJson = JSON.stringify((await f.request(boardPath)).data)
+  assert.ok(!publicJson.includes('record_json') && !publicJson.includes('moderation_flag') && !publicJson.includes('payload_hash'))
+  const reaction = (ms: number): RunRecord => {
+    const rounds = Array.from({ length: 5 }, () => ({ reactionMs: ms, awardTenths: reactionAwardTenths(ms, 'normal', 4), penaltyPoints: 0 }))
+    return { ...unity(), gameId: 'reaction-simple', scoringVersion: 4, score: reactionFinalScore(rounds), details: { rounds, averageMs: ms } }
+  }
+  const slow = reaction(100)
+  const fast = reaction(50)
+  assert.equal(slow.score, fast.score)
+  const slowResult = await f.submit(slow, a)
+  const fastResult = await f.submit(fast, b)
+  await f.db.prepare('UPDATE submissions SET accepted_at = 1000 WHERE id = ?').bind(slowResult.data!.submissionId).run()
+  await f.db.prepare('UPDATE submissions SET accepted_at = 2000 WHERE id = ?').bind(fastResult.data!.submissionId).run()
+  const reactionPath = '/api/v1/leaderboards?gameId=reaction-simple&difficultyId=normal&scoringVersion=4&period=all-time'
+  assert.deepEqual(((await f.request(reactionPath)).data!.entries as { player: { id: string } }[]).map(row => row.player.id), [a.id, b.id])
+  await f.db.prepare('UPDATE submissions SET accepted_at = 1000 WHERE id = ?').bind(fastResult.data!.submissionId).run()
+  const expected = [slowResult, fastResult].sort((x, y) => String(x.data!.submissionId).localeCompare(String(y.data!.submissionId)))
+    .map(x => x === slowResult ? a.id : b.id)
+  assert.deepEqual(((await f.request(reactionPath)).data!.entries as { player: { id: string } }[]).map(row => row.player.id), expected)
+})
+
+test('period filtering chooses the best eligible run inside the period and approvals keep the original period', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  const older = await f.submit(unity(200), user)
+  const current = await f.submit(unity(10), user)
+  const yesterday = periodBounds('daily', Date.now()).start - 1
+  await f.db.prepare('UPDATE submissions SET accepted_at = ? WHERE id = ?').bind(yesterday, older.data!.submissionId).run()
+  await f.request('/api/v1/admin/submissions', 'POST', { id: older.data!.submissionId, action: 'approve', reason: 'Reviewed' }, moderator)
+  const daily = (await f.request(boardPath.replace('all-time', 'daily'))).data!.entries as { points: number }[]
+  assert.deepEqual(daily.map(row => row.points), [14])
+  assert.deepEqual(((await f.request(boardPath)).data!.entries as { points: number }[]).map(row => row.points), [280])
+  assert.equal((await f.db.prepare('SELECT accepted_at FROM submissions WHERE id = ?').bind(older.data!.submissionId).first<{ accepted_at: number }>())!.accepted_at, yesterday)
+  assert.equal(current.response.status, 201)
+})
+
+test('provider linking keeps the internal player ID, refuses takeover and cannot unlink the last login', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const provider = { authorizationUrl: (state: string, callback: string) => `${callback}?state=${state}&code=new-subject`, identify: async (code: string) => ({ subject: code, displayName: 'Linked', avatarUrl: null }) }
+  const app = createWorker({ discord: provider, example: provider })
+  const user = await f.player()
+  const other = await f.player()
+  async function link(providerKey: string, subject: string) {
+    const headers = { Origin: f.env.PUBLIC_ORIGIN, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json' }
+    const start = await app.fetch(new Request(`${f.env.PUBLIC_ORIGIN}/auth/${providerKey}/start`, { method: 'POST', headers, body: JSON.stringify({ purpose: 'link' }) }), f.env)
+    assert.equal(start.status, 200)
+    const callback = new URL((await start.json() as { url: string }).url)
+    callback.searchParams.set('code', subject)
+    return app.fetch(new Request(callback, { headers: { ...headers, Cookie: `${headers.Cookie}; ${start.headers.get('Set-Cookie')!.split(';')[0]}` } }), f.env)
+  }
+  assert.equal((await f.request('/api/v1/me/identities', 'DELETE', { provider: 'discord' }, user)).response.status, 409)
+  assert.equal((await link('discord', other.id)).status, 409)
+  assert.equal((await link('example', 'linked-identity')).status, 303)
+  assert.equal((await f.db.prepare('SELECT player_id FROM player_identities WHERE provider_subject = ?').bind('linked-identity').first<{ player_id: string }>())!.player_id, user.id)
+  assert.equal((await f.request('/api/v1/me/identities', 'DELETE', { provider: 'discord' }, user)).response.status, 200)
+  assert.equal((await f.request('/api/v1/me/identities', 'DELETE', { provider: 'example' }, user)).response.status, 409)
+})
+
+test('CSRF, origin, expiry, opt-out, account suspension and rate limits fail safely', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const input = { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 }
+  assert.equal((await f.request('/api/v1/runs', 'POST', input)).response.status, 401)
+  assert.equal((await f.request('/api/v1/runs', 'POST', input, user, { Origin: 'https://evil.example' })).response.status, 403)
+  assert.equal((await f.request('/api/v1/runs', 'POST', input, user, { 'X-CSRF-Token': 'bad' })).response.status, 403)
+  const issued = await f.request('/api/v1/runs', 'POST', input, user)
+  await f.db.prepare('UPDATE run_tickets SET expires_at = 0 WHERE id = ?').bind(issued.data!.ticketId).run()
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ticketId: issued.data!.ticketId, record: unity() }, user)).response.status, 409)
+  await f.request('/api/v1/me/settings', 'PATCH', { automaticSubmissionEnabled: false }, user)
+  assert.equal((await f.request('/api/v1/runs', 'POST', input, user)).response.status, 403)
+  await f.request('/api/v1/me/settings', 'PATCH', { automaticSubmissionEnabled: true }, user)
+  const statuses = []
+  for (let i = 0; i < 31; i++) statuses.push((await f.request('/api/v1/runs', 'POST', input, user)).response.status)
+  assert.equal(statuses.at(-1), 429)
+  await f.db.prepare('UPDATE players SET status = ? WHERE id = ?').bind('suspended', user.id).run()
+  assert.equal((await f.request('/api/v1/runs', 'POST', input, user)).response.status, 403)
+})
+
+test('UTC periods use calendar boundaries, Monday weeks and leap years', () => {
+  const now = Date.parse('2024-02-29T23:59:59.999Z')
+  assert.deepEqual(periodBounds('daily', now), { start: Date.parse('2024-02-29T00:00:00Z'), end: Date.parse('2024-03-01T00:00:00Z') })
+  assert.deepEqual(periodBounds('weekly', now), { start: Date.parse('2024-02-26T00:00:00Z'), end: Date.parse('2024-03-04T00:00:00Z') })
+  assert.deepEqual(periodBounds('monthly', now), { start: Date.parse('2024-02-01T00:00:00Z'), end: Date.parse('2024-03-01T00:00:00Z') })
+  assert.throws(() => periodBounds('rolling', now))
+})
+
+test('OAuth creates/retrieves independent player identity, rotates sessions, binds state and rejects replay', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  async function login(code = 'identity-a') {
+    const start = await f.request('/auth/discord/start', 'POST', { purpose: 'login' })
+    assert.equal(start.response.status, 200)
+    const callback = new URL(String(start.data!.url))
+    callback.searchParams.set('code', code)
+    const cookies = start.response.headers.get('Set-Cookie')!.split(';')[0]
+    const response = await f.request(`${callback.pathname}${callback.search}`, 'GET', undefined, undefined, { Cookie: cookies })
+    assert.equal(response.response.status, 303)
+    return { response, callback, cookies }
+  }
+  const first = await login()
+  const identities = await f.db.prepare('SELECT * FROM player_identities').all<{ player_id: string; provider_subject: string }>()
+  assert.equal(identities.results.length, 1)
+  assert.notEqual(identities.results[0].player_id, identities.results[0].provider_subject)
+  assert.ok(first.response.response.headers.get('Set-Cookie')!.includes('HttpOnly'))
+  assert.equal((await f.request(`${first.callback.pathname}${first.callback.search}`, 'GET', undefined, undefined, { Cookie: first.cookies })).response.status, 400)
+  await login()
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM players').first<{ n: number }>())!.n, 1)
+  const start = await f.request('/auth/discord/start', 'POST', { purpose: 'login' })
+  const callback = new URL(String(start.data!.url))
+  assert.equal((await f.request(`${callback.pathname}${callback.search}`)).response.status, 400)
+})
+
+test('deletion cascades all live personal data and retains only bounded opaque recovery receipt', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const submitted = await f.submit(unity(200), user)
+  const moderator = await f.player(true)
+  await f.request('/api/v1/admin/submissions', 'POST', { id: submitted.data!.submissionId, action: 'reject', reason: 'Reviewed' }, moderator)
+  await f.db.prepare('UPDATE sessions SET authenticated_at = 0 WHERE player_id = ?').bind(user.id).run()
+  assert.equal((await f.request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)).response.status, 403)
+  await f.db.prepare('UPDATE sessions SET authenticated_at = ? WHERE player_id = ?').bind(Date.now(), user.id).run()
+  assert.equal((await f.request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)).response.status, 200)
+  for (const table of ['player_identities', 'sessions', 'run_tickets', 'submissions']) {
+    assert.equal((await f.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE player_id = ?`).bind(user.id).first<{ n: number }>())!.n, 0)
+  }
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions WHERE target_player_id = ?').bind(user.id).first<{ n: number }>())!.n, 0)
+  assert.ok(await f.db.prepare('SELECT player_id FROM deletion_receipts WHERE player_id = ?').bind(user.id).first())
+  assert.equal((await f.request('/api/v1/me', 'GET', undefined, user)).data!.player, null)
+})

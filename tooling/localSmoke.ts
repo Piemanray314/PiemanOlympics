@@ -1,0 +1,78 @@
+// Exercises workerd and local D1 only, using disposable synthetic players.
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { hash, randomToken } from '../worker/security.ts'
+import { unityScore } from '../src/games/speed/unity/logic.ts'
+
+assert.match(readFileSync('wrangler.local.jsonc', 'utf8'), /00000000-0000-0000-0000-000000000000/)
+const origin = 'http://localhost:5173'
+const base = 'http://localhost:8787'
+const site = await fetch(`${base}/`)
+assert.equal(site.status, 200)
+const html = await site.text()
+assert.ok(html.includes('<div id="root"></div>'))
+const asset = /src="([^"]+\.js)"/.exec(html)?.[1]
+assert.ok(asset, 'Site HTML must retain its built frontend entry')
+assert.equal((await fetch(new URL(asset, base))).status, 200)
+const now = Date.now()
+const users = await Promise.all([false, true].map(async moderator => {
+  const id = crypto.randomUUID()
+  const token = randomToken()
+  const csrf = randomToken()
+  return { id, token, csrf, moderator, tokenHash: await hash(token) }
+}))
+const sql = users.map(user => `
+  INSERT INTO players(id, display_name, created_at, updated_at) VALUES ('${user.id}', 'Disposable smoke player', ${now}, ${now});
+  INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at)
+    VALUES ('${user.tokenHash}', '${user.id}', '${user.csrf}', ${now}, ${now}, ${now + 604800000}, ${now});
+  ${user.moderator ? `INSERT INTO moderator_grants(player_id) VALUES ('${user.id}');` : ''}
+`).join('\n')
+const sqlPath = resolve('.wrangler/local-smoke.sql')
+mkdirSync('.wrangler', { recursive: true })
+writeFileSync(sqlPath, sql)
+try {
+  execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'pieman-olympics-local', '--local', '--config', 'wrangler.local.jsonc', '--file', sqlPath], {
+    stdio: 'pipe', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', XDG_CONFIG_HOME: resolve('.wrangler/config'), WRANGLER_LOG_PATH: resolve('.wrangler/logs') },
+  })
+} finally { unlinkSync(sqlPath) }
+
+async function request(path: string, method = 'GET', value?: unknown, user = users[0]) {
+  const response = await fetch(`${base}${path}`, { method, headers: {
+    Origin: origin, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json',
+  }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
+  const data = await response.json() as Record<string, unknown>
+  assert.ok(response.ok, `Local API ${method} ${path}: ${response.status} ${JSON.stringify(data)}`)
+  return data
+}
+const board = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+try {
+  assert.equal(((await request('/api/v1/me')).player as { id: string }).id, users[0].id)
+  async function input(boards: number) {
+    const ticket = await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 })
+    return { ticketId: ticket.ticketId, record: {
+      runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2,
+      completedAt: new Date().toISOString(), score: unityScore(boards, 'normal', 2),
+      details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 },
+    } }
+  }
+  await request('/api/v1/submissions', 'POST', await input(10))
+  const high = await input(200)
+  const retries = await Promise.all(Array.from({ length: 6 }, () => request('/api/v1/submissions', 'POST', high)))
+  assert.equal(new Set(retries.map(row => row.submissionId)).size, 1)
+  assert.equal(new Set(retries.map(row => row.acceptedAt)).size, 1)
+  assert.ok(retries.every(row => row.status === 'pending-review'))
+  const ownEntry = async () => ((await request(board)).entries as { player: { id: string }; points: number; acceptedAt: string; tags: string[] }[]).find(row => row.player.id === users[0].id)!
+  assert.equal((await ownEntry()).points, 14)
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'approve', reason: 'Disposable local test' }, users[1])
+  assert.equal((await ownEntry()).points, 280)
+  assert.equal((await ownEntry()).acceptedAt, retries[0].acceptedAt)
+  assert.deepEqual((await ownEntry()).tags, [])
+  assert.equal((await request('/api/v1/submissions', 'POST', high)).status, 'accepted')
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'reject', reason: 'Disposable local test' }, users[1])
+  assert.equal((await ownEntry()).points, 14)
+  process.stdout.write('Local workerd/D1 smoke passed: atomic concurrent retries, pending review, original acceptance time, moderation fallback.\n')
+} finally {
+  for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
+}

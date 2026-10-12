@@ -1,4 +1,4 @@
-import { isRunRecord } from '../../../data/gameRecords.ts'
+import { isRunRecord } from '../../../types/records.ts'
 import type { RecordRules, RunRecord } from '../../../types/records.ts'
 import { difficultyNames, type Difficulty } from '../shared/grid.ts'
 import { metadata } from './metadata.ts'

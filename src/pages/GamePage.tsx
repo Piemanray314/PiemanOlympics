@@ -1,3 +1,4 @@
+import { OnlineRunProvider } from '../components/OnlineRunProvider.tsx'
 import { Component, Suspense, type ReactNode } from 'react'
 import { RunIntegrityProvider } from '../components/RunIntegrityProvider'
 import { gameLoaders } from '../games/loaders'
@@ -15,5 +16,5 @@ export function GamePage({ gameId }: { gameId: string }) {
   const game = gameRegistry.find((g) => g.id === gameId)
   const Implementation = Object.hasOwn(gameLoaders, gameId) ? gameLoaders[gameId as keyof typeof gameLoaders] : undefined
   if (!Implementation || game?.status !== 'available') return <section className="page-intro"><h1>Game unavailable</h1><a href="#library">Return to Library</a></section>
-  return <GameLoadBoundary key={gameId}><RunIntegrityProvider><Suspense fallback={<p role="status">Loading {game.name}…</p>}><Implementation /></Suspense></RunIntegrityProvider></GameLoadBoundary>
+  return <GameLoadBoundary key={gameId}><OnlineRunProvider gameId={gameId} version={game.scoringVersion!}><RunIntegrityProvider><Suspense fallback={<p role="status">Loading {game.name}…</p>}><Implementation /></Suspense></RunIntegrityProvider></OnlineRunProvider></GameLoadBoundary>
 }
