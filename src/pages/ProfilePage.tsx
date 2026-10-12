@@ -2,18 +2,22 @@ import { useEffect, useState } from 'react'
 import { useAccount } from '../components/accountContext.ts'
 import { ModerationPanel } from '../components/ModerationPanel.tsx'
 import { api } from '../data/account.ts'
+import { PlayerStatistics } from '../components/PlayerStatistics.tsx'
+import { PlayerSearch } from '../components/PlayerSearch.tsx'
+import type { PublicPlayer } from '../types/online.ts'
 
 export function ProfilePage() {
   const { store, account } = useAccount()
   const publicId = window.location.hash.startsWith('#profile/') ? window.location.hash.slice(9) : null
-  const [publicProfile, setPublicProfile] = useState<{ id: string; displayName: string; avatarUrl: string | null } | null>(null)
+  const [publicProfile, setPublicProfile] = useState<PublicPlayer | null>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [username, setUsername] = useState('')
   useEffect(() => {
     if (!publicId) return
     const controller = new AbortController()
-    void api<{ id: string; displayName: string; avatarUrl: string | null }>(`/api/v1/players/${encodeURIComponent(publicId)}`, { signal: controller.signal })
+    void api<PublicPlayer>(`/api/v1/players/${encodeURIComponent(publicId)}`, { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setPublicProfile(value) })
       .catch(() => { if (!controller.signal.aborted) setMessage('Player profile unavailable.') })
     return () => controller.abort()
@@ -24,21 +28,33 @@ export function ProfilePage() {
     try { await work() } catch (error) { setMessage(error instanceof Error ? error.message : 'Account request failed.') }
     finally { setBusy(false) }
   }
-  if (publicId) return <section className="page-intro online-page"><h1>Player Profile</h1>
-    {publicProfile?.id === publicId ? <div className="profile-identity">{publicProfile.avatarUrl && <img src={publicProfile.avatarUrl} alt="" width="64" height="64" referrerPolicy="no-referrer" />}<strong>{publicProfile.displayName}</strong></div> : <p role="status">{message || 'Loading profile…'}</p>}
-    <a href="#leaderboards">View global leaderboards</a></section>
+  if (publicId) return <section className="page-intro online-page"><h1 className="visually-hidden">Player Profile</h1>
+    {publicProfile?.id === publicId ? <PlayerStatistics player={publicProfile} /> : <p role="status">{message || 'Loading profile…'}</p>}
+    <a href="#leaderboards">View global leaderboards</a><PlayerSearch /></section>
   return <section className="page-intro online-page">
-    <h1>Profile</h1>
+    <h1 className="visually-hidden">Profile</h1>
     {account.status === 'loading' ? <p role="status">Checking sign-in…</p> : account.status === 'unavailable' ? <p role="status">Online services are unavailable. You can continue playing and saving records in this browser.</p>
       : !account.player ? <>
-        <p>Sign in with Discord to create or retrieve your Pieman Olympics profile.</p>
-        <p>Read the <a href="#privacy">Privacy Policy</a> and <a href="#terms">Terms of Service</a> before signing in.</p>
-        <p>Completed eligible runs submit automatically while signed in. Your name, avatar, points, server timestamp and Impure information may appear publicly. You can turn automatic submission off in your profile.</p>
+        <p>Sign in with Discord to create or retrieve your Pieman Olympics profile !</p>
+        <p>By signing in, you agree to the <a href="#privacy">Privacy Policy</a> and <a href="#terms">Terms of Service</a>.</p>
+        <p>Completed runs submit automatically while signed in. Your name, avatar, points, and server timestamp may appear publicly. You can turn automatic submission off in your profile.</p>
         <button className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void action(() => store.login())}>Sign in with Discord</button>
         {!account.discordConfigured && <p>Discord login has not been configured for this environment.</p>}
       </> : <>
-        <div className="profile-identity">{account.player.avatarUrl && <img src={account.player.avatarUrl} alt="" width="64" height="64" referrerPolicy="no-referrer" />}<strong>{account.player.displayName}</strong></div>
+        <PlayerStatistics player={account.player} />
         {account.player.status === 'suspended' && <p>Online submissions are suspended for this account.</p>}
+        <section className="profile-settings" aria-label="Account settings"><h2>Account settings</h2>
+        <p>Discord username: {account.player.discordUsername ?? 'Available after your next Discord sign-in'}<br />Discord display name: {account.player.discordDisplayName}</p>
+        <form onSubmit={event => { event.preventDefault(); void action(async () => {
+          await store.write('/api/v1/me/username', 'PATCH', { username })
+          await store.refresh()
+          setUsername('')
+        }) }}>
+          <label>New site username<input value={username} onChange={event => setUsername(event.target.value)} minLength={2} maxLength={32} required autoComplete="off" /></label>
+          <p>Use letters, digits, underscores or periods. Player-number names are reserved. Your first custom name is available immediately; later changes have a 24-hour cooldown.</p>
+          {account.player.usernameNextChangeAt !== null && <p>Next change available: {new Date(account.player.usernameNextChangeAt).toLocaleString()}</p>}
+          <button className="game-button" disabled={busy || account.player.status !== 'active'}>Change username</button>
+        </form>
         <label className="online-setting"><input type="checkbox" checked={account.player.automaticSubmissionEnabled} disabled={busy} onChange={event => void action(() => store.setAutomatic(event.target.checked))} />Automatically submit eligible completed runs</label>
         <p>Your public leaderboard entries include your profile, points, server timestamp and applicable Impure information. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
         <p>Linked login providers: {account.identities.map(identity => identity.provider).join(', ')}</p>
@@ -55,9 +71,11 @@ export function ProfilePage() {
             <button className="game-button" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</button></div>
         </div>}
         {account.player.moderator && account.player.status === 'active' && <ModerationPanel />}
+        </section>
       </>}
     {message && <p role="status">{message}</p>}
     <p className="muted">Guest play and personal browser records remain available without an account.</p>
     <a href="#library">Back to the game library</a>
+    <PlayerSearch />
   </section>
 }

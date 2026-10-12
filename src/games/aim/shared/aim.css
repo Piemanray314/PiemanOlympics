@@ -18,6 +18,7 @@
 .aim-cover { fill: #aeb9c2; }
 .aim-click-markers { pointer-events: none; fill: #173b59; }
 .aim-click-markers circle { animation: aim-click-fade 0.5s linear forwards; }
+.aim-click-markers .aim-click-miss { fill: #e63242; }
 @keyframes aim-click-fade { from { opacity: 0.8; } to { opacity: 0; } }
 .aim-ready { position: absolute; bottom: 52px; font-size: 0.8125rem; pointer-events: none; background: #fff; padding: 2px 6px; }
 .aim-final h2 { margin-bottom: 24px; font-size: 1.75rem; }

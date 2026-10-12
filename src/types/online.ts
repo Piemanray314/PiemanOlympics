@@ -1,7 +1,27 @@
-export interface Player {
+export interface OnlineStatistics {
+  skillLevel: string
+  extendedSkillLevel: string
+  lifetimeGames: string
+  lifetimePoints: string
+  level: string
+  progressPercent: number
+  pointsToNextLevel: string
+  skillRank: number | null
+  extendedSkillRank: number | null
+  lifetimeGamesRank: number | null
+}
+export interface PublicPlayer {
   id: string
   displayName: string
   avatarUrl: string | null
+  username: string
+  accountNumber: string | null
+  statistics: OnlineStatistics
+}
+export interface Player extends PublicPlayer {
+  discordUsername: string | null
+  discordDisplayName: string
+  usernameNextChangeAt: number | null
   status: 'active' | 'suspended'
   automaticSubmissionEnabled: boolean
   moderator: boolean
@@ -21,7 +41,7 @@ export interface SubmissionReceipt {
 }
 export interface BoardEntry {
   rank: number
-  player: { id: string; displayName: string; avatarUrl: string | null }
+  player: { id: string; displayName: string; avatarUrl: string | null; skillRank: number | null }
   points: number
   acceptedAt: string
   tags: ('impure')[]
@@ -29,5 +49,10 @@ export interface BoardEntry {
 export interface BoardResponse {
   entries: BoardEntry[]
   precision: 0 | 1 | 2
+  nextCursor: string | null
+}
+export interface PlayerRankingResponse {
+  metric: string
+  entries: { rank: number; value: string; player: { id: string; username: string; avatarUrl: string | null } }[]
   nextCursor: string | null
 }

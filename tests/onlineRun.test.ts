@@ -7,7 +7,9 @@ import { recordRules } from '../src/games/speed/unity/records.ts'
 import type { UnityRecord } from '../src/games/speed/unity/records.ts'
 
 const signedIn: Omit<AccountState, 'status'> = {
-  player: { id: 'player-a', displayName: 'Player', avatarUrl: null, status: 'active', automaticSubmissionEnabled: true, moderator: false },
+  player: { id: 'player-a', displayName: 'Player', username: 'Player1', accountNumber: '1', avatarUrl: null, status: 'active', automaticSubmissionEnabled: true, moderator: false,
+    discordUsername: 'fixture', discordDisplayName: 'Player', usernameNextChangeAt: null,
+    statistics: { skillLevel: '0', extendedSkillLevel: '0', lifetimeGames: '0', lifetimePoints: '0', level: '1', progressPercent: 0, pointsToNextLevel: '500', skillRank: null, extendedSkillRank: null, lifetimeGamesRank: null } },
   csrfToken: 'csrf', identities: [{ provider: 'discord' }], submissionsEnabled: true, discordConfigured: true,
 }
 function result(): UnityRecord {

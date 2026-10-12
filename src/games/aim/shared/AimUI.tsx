@@ -45,14 +45,14 @@ export function AimInvalid({ reason, onReturn, onPlay }: { reason: string; onRet
   return <div className="aim-invalid"><h2>Run interrupted</h2><p>{reason}</p><p>This run was not saved.</p><button className="game-button" onClick={onReturn}>Return</button> <button className="game-button" onClick={onPlay}>Retry</button></div>
 }
 export function AimField({ area, children, onInput, onMove, onLeave, onResize }: {
-  area: Area; children: ReactNode; onInput: (point: Point, now: number) => void
+  area: Area; children: ReactNode; onInput: (point: Point, now: number) => 'hit' | 'miss' | 'ignored'
   onMove?: (point: Point, now: number) => void; onLeave?: (now: number) => void; onResize: () => void
 }) {
   const region = useRef<HTMLDivElement>(null)
   const touch = useRef<number | null>(null)
   const nextMarker = useRef(0)
   const markerTimers = useRef(new Set<ReturnType<typeof setTimeout>>())
-  const [markers, setMarkers] = useState<(Point & { id: number })[]>([])
+  const [markers, setMarkers] = useState<(Point & { id: number; missed: boolean })[]>([])
   const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const timers = markerTimers.current
@@ -90,18 +90,18 @@ export function AimField({ area, children, onInput, onMove, onLeave, onResize }:
         event.preventDefault()
         const point = locate(event.currentTarget, event.clientX, event.clientY)
         if (!point) return
-        if (contains(point, area)) {
+        if (event.pointerType !== 'mouse') touch.current = event.pointerId
+        event.currentTarget.setPointerCapture(event.pointerId)
+        const outcome = onInput(point, performance.now())
+        if (contains(point, area) && outcome !== 'ignored') {
           const id = nextMarker.current++
-          setMarkers(previous => [...previous, { ...point, id }])
+          setMarkers(previous => [...previous, { ...point, id, missed: outcome === 'miss' }])
           const timer = setTimeout(() => {
             markerTimers.current.delete(timer)
             setMarkers(previous => previous.filter(marker => marker.id !== id))
           }, 500)
           markerTimers.current.add(timer)
         }
-        if (event.pointerType !== 'mouse') touch.current = event.pointerId
-        event.currentTarget.setPointerCapture(event.pointerId)
-        onInput(point, performance.now())
       }}
       onPointerMove={event => {
         if (!event.isPrimary || (event.pointerType !== 'mouse' && touch.current !== event.pointerId)) return
@@ -117,7 +117,7 @@ export function AimField({ area, children, onInput, onMove, onLeave, onResize }:
       <rect className="aim-field-background" width={area.width} height={area.height} />
       {children}
       <g className="aim-click-markers" aria-hidden="true">
-        {markers.map(marker => <circle key={marker.id} cx={marker.x} cy={marker.y} r={Math.min(area.width, area.height) / 125} />)}
+        {markers.map(marker => <circle key={marker.id} className={marker.missed ? 'aim-click-miss' : undefined} cx={marker.x} cy={marker.y} r={Math.min(area.width, area.height) / 125} />)}
       </g>
     </svg>
   </div>

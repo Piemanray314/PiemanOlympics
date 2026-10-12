@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { hash, randomToken } from '../worker/security.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
+import type { Player } from '../src/types/online.ts'
 
 assert.match(readFileSync('wrangler.local.jsonc', 'utf8'), /00000000-0000-0000-0000-000000000000/)
 const origin = 'http://localhost:5173'
@@ -48,7 +49,17 @@ async function request(path: string, method = 'GET', value?: unknown, user = use
 }
 const board = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 try {
-  assert.equal(((await request('/api/v1/me')).player as { id: string }).id, users[0].id)
+  const me = async () => (await request('/api/v1/me')).player as Player
+  const fresh = await me()
+  assert.equal(fresh.id, users[0].id)
+  assert.equal(fresh.username, `Player${fresh.accountNumber}`)
+  assert.equal(fresh.statistics.lifetimeGames, '0')
+  const username = `local_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+  await request('/api/v1/me/username', 'PATCH', { username })
+  assert.equal((await me()).accountNumber, fresh.accountNumber)
+  assert.equal((await me()).username, username)
+  assert.ok((await me()).usernameNextChangeAt! > Date.now())
+  assert.ok(((await request(`/api/v1/players?query=${username.toUpperCase()}`)).players as { id: string }[]).some(player => player.id === users[0].id))
   async function input(boards: number) {
     const ticket = await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 })
     return { ticketId: ticket.ticketId, record: {
@@ -58,21 +69,35 @@ try {
     } }
   }
   await request('/api/v1/submissions', 'POST', await input(10))
+  await request('/api/v1/submissions', 'POST', await input(0))
+  assert.equal((await me()).statistics.lifetimeGames, '2')
+  assert.equal((await me()).statistics.lifetimePoints, '14')
+  assert.equal((await me()).statistics.skillLevel, '14')
   const high = await input(200)
   const retries = await Promise.all(Array.from({ length: 6 }, () => request('/api/v1/submissions', 'POST', high)))
   assert.equal(new Set(retries.map(row => row.submissionId)).size, 1)
   assert.equal(new Set(retries.map(row => row.acceptedAt)).size, 1)
   assert.ok(retries.every(row => row.status === 'pending-review'))
+  assert.equal((await me()).statistics.lifetimeGames, '2')
   const ownEntry = async () => ((await request(board)).entries as { player: { id: string }; points: number; acceptedAt: string; tags: string[] }[]).find(row => row.player.id === users[0].id)!
   assert.equal((await ownEntry()).points, 14)
   await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'approve', reason: 'Disposable local test' }, users[1])
   assert.equal((await ownEntry()).points, 280)
   assert.equal((await ownEntry()).acceptedAt, retries[0].acceptedAt)
   assert.deepEqual((await ownEntry()).tags, [])
+  assert.equal((await me()).statistics.lifetimeGames, '3')
+  assert.equal((await me()).statistics.lifetimePoints, '294')
+  assert.equal((await me()).statistics.skillLevel, '280')
   assert.equal((await request('/api/v1/submissions', 'POST', high)).status, 'accepted')
   await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'reject', reason: 'Disposable local test' }, users[1])
   assert.equal((await ownEntry()).points, 14)
-  process.stdout.write('Local workerd/D1 smoke passed: atomic concurrent retries, pending review, original acceptance time, moderation fallback.\n')
+  assert.equal((await me()).statistics.lifetimeGames, '2')
+  assert.equal((await me()).statistics.lifetimePoints, '14')
+  assert.equal((await me()).statistics.level, '1')
+  assert.ok((await me()).statistics.skillRank)
+  process.stdout.write('Local workerd/D1 smoke passed: numbered accounts, username search/cooldown, zero-point lifetime runs, atomic retries, pending review, original timestamps, moderation fallback and aggregates.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
+  for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)
+  process.stdout.write('Disposable local accounts and their public profiles removed successfully.\n')
 }

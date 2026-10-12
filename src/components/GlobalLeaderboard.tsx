@@ -32,7 +32,7 @@ export function GlobalLeaderboard({ gameId, difficulty, version, refreshKey = ''
           {current.board.entries.map(entry => <li key={entry.player.id}>
             <a className="leaderboard-player" href={`#profile/${entry.player.id}`}>
               {entry.player.avatarUrl && <img src={entry.player.avatarUrl} alt="" width="28" height="28" referrerPolicy="no-referrer" loading="lazy" />}{entry.player.displayName}
-            </a>
+            </a><span className="overall-skill-rank">{entry.player.skillRank === null ? 'Skill rank unavailable' : `Skill rank #${entry.player.skillRank}`}</span>
             <strong>{formatScore(entry.points, current.board!.precision)} Points{entry.tags.includes('impure') && <span className="run-integrity-label"> · Impure</span>}</strong>
             <time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>
           </li>)}

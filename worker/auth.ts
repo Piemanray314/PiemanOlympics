@@ -1,7 +1,7 @@
 import type { Env } from './platform.ts'
 import { assert, cookie, cookieName, hash, HttpError, json, randomToken, setCookie } from './security.ts'
 
-export interface Identity { subject: string; displayName: string; avatarUrl: string | null }
+export interface Identity { subject: string; displayName: string; avatarUrl: string | null; username?: string }
 export interface Provider {
   authorizationUrl(state: string, callback: string): string
   identify(code: string, callback: string): Promise<Identity>
@@ -32,6 +32,7 @@ export function discordProvider(env: Env): Provider {
       assert(user.id && /^\d{1,30}$/.test(user.id) && typeof user.username === 'string', 502, 'Discord returned an invalid identity')
       return {
         subject: user.id,
+        username: user.username,
         displayName: (user.global_name || user.username).slice(0, 80),
         avatarUrl: user.avatar && /^[a-f0-9_]{1,80}$/.test(user.avatar) ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128` : null,
       }
@@ -133,8 +134,8 @@ export async function completeOAuth(request: Request, env: Env, providerKey: str
   if (transaction.purpose === 'link') return response
   const token = randomToken()
   await env.DB.batch([
-    env.DB.prepare('UPDATE players SET display_name = ?, avatar_url = ?, updated_at = ? WHERE id = ?')
-      .bind(identity.displayName, identity.avatarUrl, now, playerId),
+    env.DB.prepare('UPDATE players SET display_name = ?, discord_username = ?, avatar_url = ?, updated_at = ? WHERE id = ?')
+      .bind(identity.displayName, identity.username ?? null, identity.avatarUrl, now, playerId),
     env.DB.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), playerId, randomToken(), now, now, now + 604800000, now),
     env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(current?.token_hash ?? ''),

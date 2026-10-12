@@ -1,0 +1,352 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { LocalDatabase } from '../tooling/sqlite.ts'
+import { applyMigrations } from '../tooling/migrations.ts'
+import { createWorker } from '../worker/index.ts'
+import { changeUsername, customUsername, playerLevel, pruneDetails, statistics, searchPlayers } from '../worker/profiles.ts'
+import { onlineGames } from '../worker/games.ts'
+import { canonical, hash, randomToken } from '../worker/security.ts'
+import { unityScore } from '../src/games/speed/unity/logic.ts'
+import type { Env } from '../worker/platform.ts'
+import type { RunRecord } from '../src/types/records.ts'
+
+async function fixture() {
+  const db = new LocalDatabase()
+  applyMigrations(db.database)
+  const env: Env = { DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
+  const app = createWorker()
+  async function player(moderator = false, id = crypto.randomUUID()) {
+    const now = Date.now()
+    const token = randomToken()
+    const csrf = randomToken()
+    await db.prepare('INSERT INTO players(id, display_name, discord_username, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').bind(id, '<b>Discord display</b>', 'discord_name', now, now).run()
+    await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', `private-${id}`, now).run()
+    await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
+    if (moderator) await db.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(id).run()
+    return { id, token, csrf }
+  }
+  type User = Awaited<ReturnType<typeof player>>
+  async function request(path: string, method = 'GET', value?: unknown, user?: User, extra?: Record<string,string>) {
+    const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
+      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      ...(value === undefined ? {} : { body: JSON.stringify(value) }),
+    }), env)
+    return { status: response.status, data: await response.json() as Record<string, unknown> }
+  }
+  async function submit(user: User, record = unity()) {
+    const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+    assert.equal(ticket.status, 201)
+    const input = { ticketId: ticket.data.ticketId, record }
+    const saved = await request('/api/v1/submissions', 'POST', input, user)
+    assert.equal(saved.status, 201)
+    return { ...saved, input }
+  }
+  async function seed(user: User, points: number, game = 'speed-unity', difficulty = 'normal', version = 2, acceptedAt = Date.now(), status = 'accepted', flag: string | null = null) {
+    const id = crypto.randomUUID()
+    const record = { ...unity(), gameId: game, difficultyId: difficulty, scoringVersion: version, score: points }
+    const raw = canonical(record)
+    await db.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status, moderation_flag)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`).bind(id, crypto.randomUUID(), user.id, record.runId, game, difficulty, version, points, acceptedAt, raw, await hash(raw), status, flag).run()
+    return id
+  }
+  return { db, env, app, player, request, submit, seed }
+}
+function unity(boards = 10, difficulty = 'normal'): RunRecord {
+  return { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: difficulty, scoringVersion: 2, completedAt: new Date().toISOString(), score: unityScore(boards, difficulty as 'normal', 2), details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 } }
+}
+function spam(inputs = 10): RunRecord {
+  return { ...unity(), gameId: 'speed-spam', score: inputs / 4, details: { inputs, durationMs: 10000 } }
+}
+
+test('level thresholds use lifetime points exactly, including fractional boundaries and large integers', () => {
+  for (let level = 1n; level <= 100n; level++) {
+    const threshold = 2500n * (level - 1n) * level
+    assert.equal(playerLevel(threshold).level, String(level))
+    assert.equal(playerLevel(threshold).progressPercent, 0)
+    if (level > 1n) assert.equal(playerLevel(threshold - 1n).level, String(level - 1n))
+    assert.equal(playerLevel(threshold + 1n).level, String(level))
+  }
+  assert.equal(playerLevel(4999n).level, '1')
+  assert.equal(playerLevel(5000n).level, '2')
+  const large = 1000000000000n
+  assert.equal(playerLevel(2500n * (large - 1n) * large).level, String(large))
+  assert.throws(() => playerLevel(-1n))
+})
+
+test('atomic numbered accounts survive concurrent creation, rename and deletion without reusing numbers', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const users = await Promise.all(Array.from({ length: 20 }, () => f.player()))
+  const rows = f.db.database.prepare('SELECT account_number, username FROM player_profiles ORDER BY account_number').all()
+  assert.deepEqual(rows.map(row => row.account_number), Array.from({length:20},(_,i)=>i+1))
+  assert.deepEqual(rows.map(row => row.username), Array.from({length:20},(_,i)=>`Player${i+1}`))
+  const fresh = await f.request('/api/v1/me', 'GET', undefined, users[0])
+  const player = fresh.data.player as { accountNumber: string; statistics: { level: string; lifetimeGames: string; skillRank: unknown } }
+  assert.equal(player.accountNumber, '1')
+  assert.equal(player.statistics.level, '1')
+  assert.equal(player.statistics.lifetimeGames, '0')
+  assert.equal(player.statistics.skillRank, null)
+  await changeUsername(f.env, users[0].id, 'custom_name', Date.now())
+  assert.equal((await f.request('/api/v1/players/'+users[0].id)).data.accountNumber, '1')
+  for (const user of users) assert.equal((await f.request('/api/v1/me', 'DELETE', {confirm:'delete-account'},user)).status,200)
+  const next = await f.player()
+  assert.equal((await f.request('/api/v1/me','GET',undefined,next)).data.player && f.db.database.prepare('SELECT account_number FROM player_profiles').get()!.account_number,21)
+  assert.deepEqual(f.db.database.prepare('PRAGMA foreign_key_check').all(), [])
+})
+
+test('username validation, case-insensitive conflicts, races and exact 24-hour cooldown are enforced on the server', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  for (const value of ['x','a'.repeat(33),'../admin','a..b','admin','SUPPORT','Player1','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
+  assert.equal(customUsername('  Good_Name.1  '),'good_name.1')
+  const [a,b] = await Promise.all([f.player(),f.player()])
+  const raced = await Promise.all([f.request('/api/v1/me/username','PATCH',{username:'Same.Name'},a),f.request('/api/v1/me/username','PATCH',{username:'same.name'},b)])
+  assert.deepEqual(raced.map(value=>value.status).sort(),[200,409])
+  const winner = raced[0].status === 200 ? a : b
+  const changed = f.db.database.prepare('SELECT username_changed_at FROM player_profiles WHERE player_id = ?').get(winner.id)!.username_changed_at as number
+  await assert.rejects(changeUsername(f.env,winner.id,'different',changed+86400000-1),/24 hours/)
+  await changeUsername(f.env,winner.id,'different',changed+86400000)
+  await assert.rejects(changeUsername(f.env,winner.id,'DIFFERENT',changed+2*86400000),/different username/)
+  assert.equal((await f.request('/api/v1/me/username','PATCH',{username:'whatever'})).status,401)
+  assert.equal((await f.request('/api/v1/me/username','PATCH',{username:'whatever'},winner,{'X-CSRF-Token':'bad'})).status,403)
+  const result = await searchPlayers(f.env,'DIFF')
+  assert.equal((result.players[0] as {username:string}).username,'different')
+  const publicData = JSON.stringify((await f.request('/api/v1/players/'+winner.id)).data)
+  assert(!publicData.includes('private-') && !publicData.includes('discord_name') && !publicData.includes('Discord display') && !publicData.includes('csrf'))
+  await f.db.prepare('UPDATE players SET profile_suppressed = 1 WHERE id = ?').bind(winner.id).run()
+  assert.deepEqual((await searchPlayers(f.env,'diff')).players,[])
+})
+
+test('all accepted completed runs count, including zero/fractional/non-best runs; skills use current versions only', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  await f.submit(user,unity())
+  await f.submit(user,spam())
+  await f.submit(user,spam())
+  await f.submit(user,spam(0))
+  let stats = await statistics(f.env,user.id)
+  assert.deepEqual([stats.lifetimeGames,stats.lifetimePoints,stats.skillLevel,stats.extendedSkillLevel],['4','19','16.5','16.5'])
+  await f.submit(user,unity(10,'hard'))
+  stats = await statistics(f.env,user.id)
+  assert.deepEqual([stats.lifetimeGames,stats.lifetimePoints,stats.skillLevel,stats.extendedSkillLevel],['5','39','22.5','36.5'])
+  await f.seed(user,30,'speed-unique','normal',1)
+  stats = await statistics(f.env,user.id)
+  assert.deepEqual([stats.lifetimeGames,stats.lifetimePoints,stats.skillLevel,stats.extendedSkillLevel],['6','69','22.5','36.5'])
+  const catalog = f.db.database.prepare('SELECT game_id, scoring_version FROM profile_scoring ORDER BY game_id').all().map(row => ({ ...row }))
+  assert.deepEqual(catalog, onlineGames.map(game=>({game_id:game.metadata.id,scoring_version:game.metadata.scoringVersion})).sort((a,b)=>a.game_id.localeCompare(b.game_id)))
+})
+
+test('concurrent retries contribute once and failed database writes roll back ledger, bests and counters', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const record = unity()
+  const ticket = await f.request('/api/v1/runs','POST',{gameId:record.gameId,difficultyId:'normal',scoringVersion:2},user)
+  const input = {ticketId:ticket.data.ticketId,record}
+  f.db.database.exec("CREATE TRIGGER fail_statistics BEFORE UPDATE ON player_statistics WHEN NEW.lifetime_games = 1 BEGIN SELECT RAISE(ABORT, 'test counter failure'); END")
+  assert.equal((await f.request('/api/v1/submissions','POST',input,user)).status,503)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n,0)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM player_bests').get()!.n,0)
+  f.db.database.exec('DROP TRIGGER fail_statistics')
+  const retries = await Promise.all(Array.from({length:10},()=>f.request('/api/v1/submissions','POST',input,user)))
+  assert.equal(new Set(retries.map(row=>row.data.submissionId)).size,1)
+  assert(retries.every(row=>[200,201].includes(row.status)))
+  assert.deepEqual([(await statistics(f.env,user.id)).lifetimeGames,(await statistics(f.env,user.id)).lifetimePoints],['1','14'])
+})
+
+test('moderation approval, exclusion and reinstatement update all aggregates once and preserve original run information', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  await f.submit(user)
+  const high = await f.submit(user,unity(200))
+  const original = f.db.database.prepare('SELECT points, accepted_at, record_json, payload_hash FROM submissions WHERE id = ?').get(String(high.data.submissionId))
+  assert.equal((await statistics(f.env,user.id)).lifetimeGames,'1')
+  const act = (action:string) => f.request('/api/v1/admin/submissions','POST',{id:high.data.submissionId,action,reason:'Local review'},moderator)
+  assert.equal((await act('approve')).status,200)
+  await act('approve')
+  assert.deepEqual([(await statistics(f.env,user.id)).lifetimeGames,(await statistics(f.env,user.id)).lifetimePoints,(await statistics(f.env,user.id)).skillLevel],['2','294','280'])
+  assert.deepEqual(f.db.database.prepare('SELECT points, accepted_at, record_json, payload_hash FROM submissions WHERE id = ?').get(String(high.data.submissionId)),original)
+  await act('hide')
+  assert.deepEqual([(await statistics(f.env,user.id)).lifetimeGames,(await statistics(f.env,user.id)).skillLevel],['1','14'])
+  await act('reinstate')
+  await act('reject')
+  await act('reject')
+  assert.equal((await statistics(f.env,user.id)).lifetimePoints,'14')
+  f.db.database.exec("CREATE TRIGGER fail_audit BEFORE INSERT ON moderation_actions BEGIN SELECT RAISE(ABORT,'test audit failure'); END")
+  assert.equal((await act('approve')).status,503)
+  assert.equal((await statistics(f.env,user.id)).lifetimePoints,'14')
+  assert.equal(f.db.database.prepare('SELECT review_status FROM submissions WHERE id = ?').get(String(high.data.submissionId))!.review_status,'rejected')
+})
+
+test('global ranks use exact metric, earliest eligible original acceptance time, then UUID, with zero-score participation', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const a = await f.player(false,'00000000-0000-4000-8000-000000000001')
+  const b = await f.player(false,'00000000-0000-4000-8000-000000000002')
+  const c = await f.player()
+  const empty = await f.player()
+  const ai = await f.seed(a,14,'speed-unity','normal',2,1000)
+  await f.seed(b,14,'speed-unity','normal',2,1000)
+  await f.seed(c,0,'speed-spam','normal',2,500)
+  for (const metric of ['skill','extended']) {
+    const board = await f.request('/api/v1/player-rankings?metric='+metric)
+    assert.deepEqual((board.data.entries as {player:{id:string}}[]).map(row=>row.player.id),[a.id,b.id,c.id])
+  }
+  assert.equal((await statistics(f.env,a.id)).skillRank,1)
+  assert.equal((await statistics(f.env,c.id)).skillRank,3)
+  assert.equal((await statistics(f.env,empty.id)).skillRank,null)
+  const games = await f.request('/api/v1/player-rankings?metric=games')
+  assert.equal((games.data.entries as {player:{id:string}}[])[0].player.id,c.id)
+  await f.db.prepare("UPDATE submissions SET review_status = 'hidden' WHERE id = ?").bind(ai).run()
+  assert.equal((await statistics(f.env,b.id)).skillRank,1)
+  assert.equal((await statistics(f.env,a.id)).skillRank,null)
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(b.id).run()
+  assert.equal((await statistics(f.env,c.id)).skillRank,1)
+  await f.db.prepare("UPDATE players SET status = 'active' WHERE id = ?").bind(b.id).run()
+  assert.equal((await statistics(f.env,b.id)).skillRank,1)
+  const gameBoard = await f.request('/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time')
+  assert.equal((gameBoard.data.entries as {player:{skillRank:number}}[])[0].player.skillRank,1)
+})
+
+test('shorter-period bests are independent of all-time bests and moderation approval keeps the original period', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const midnight = new Date().setUTCHours(0,0,0,0)
+  const older = await f.seed(user,28,'speed-unity','normal',2,midnight-1)
+  await f.seed(user,14,'speed-unity','normal',2,midnight)
+  const board = (period:string) => f.request(`/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=${period}`)
+  assert.equal(((await board('all-time')).data.entries as {points:number}[])[0].points,28)
+  assert.equal(((await board('daily')).data.entries as {points:number}[])[0].points,14)
+  await f.db.prepare("UPDATE submissions SET review_status='pending-review' WHERE id=?").bind(older).run()
+  assert.equal(((await board('all-time')).data.entries as {points:number}[])[0].points,14)
+  await f.db.prepare("UPDATE submissions SET review_status='accepted' WHERE id=?").bind(older).run()
+  assert.equal(((await board('daily')).data.entries as {points:number}[])[0].points,14)
+})
+
+test('30-day pruning preserves receipts, current bests, pending/flagged/investigation details and reversible totals', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  const old = Date.now()-40*86400000
+  const lowRun = await f.submit(user,unity(9))
+  const low = String(lowRun.data.submissionId)
+  await f.db.prepare('UPDATE submissions SET accepted_at = ? WHERE id = ?').bind(old,low).run()
+  const hold = await f.seed(user,10,'speed-unity','normal',2,old)
+  const high = await f.seed(user,14)
+  const pending = await f.seed(user,280,'speed-unity','normal',2,old,'pending-review','uncapped-150')
+  const flagged = await f.seed(user,280,'speed-unity','hard',2,old,'rejected','uncapped-150')
+  assert.equal((await f.request('/api/v1/admin/submissions','POST',{id:hold,action:'hold-details',reason:'Investigating'},moderator)).status,200)
+  const before = await statistics(f.env,user.id)
+  await pruneDetails(f.env,Date.now())
+  assert.equal(await statistics(f.env,user.id).then(row=>row.lifetimePoints),before.lifetimePoints)
+  const row = f.db.database.prepare('SELECT record_json, payload_hash, completed_at, details_pruned_at FROM submissions WHERE id=?').get(low)!
+  assert(row.details_pruned_at)
+  assert(!Object.hasOwn(JSON.parse(row.record_json as string),'details'))
+  assert(row.payload_hash && row.completed_at)
+  const retry = await f.request('/api/v1/submissions','POST',lowRun.input,user)
+  assert.equal(retry.status,200)
+  assert.equal(retry.data.submissionId,low)
+  assert.equal(retry.data.acceptedAt,new Date(old).toISOString())
+  for (const id of [hold,high,pending,flagged]) assert.equal(f.db.database.prepare('SELECT details_pruned_at FROM submissions WHERE id=?').get(id)!.details_pruned_at,null)
+  await f.db.prepare("UPDATE submissions SET review_status='hidden' WHERE id=?").bind(high).run()
+  assert.equal((await statistics(f.env,user.id)).skillLevel,'12')
+  await f.db.prepare("UPDATE submissions SET review_status='hidden' WHERE id=?").bind(low).run()
+  assert.equal((await statistics(f.env,user.id)).lifetimePoints,'10')
+  await f.db.prepare("UPDATE submissions SET review_status='accepted' WHERE id=?").bind(low).run()
+  assert.equal((await statistics(f.env,user.id)).lifetimePoints,'22')
+  assert.equal((await f.request('/api/v1/me','DELETE',{confirm:'delete-account'},user)).status,200)
+  for (const table of ['player_profiles','player_statistics','player_bests','submissions']) assert.equal(f.db.database.prepare(`SELECT COUNT(*) n FROM ${table} WHERE player_id=?`).get(user.id)!.n,0)
+  assert(f.db.database.prepare('SELECT player_id FROM deletion_receipts WHERE player_id=?').get(user.id))
+})
+
+test('wide exact lifetime sums exceed JS and SQLite single-integer ranges without capping individual scores', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const score = Number.MAX_SAFE_INTEGER
+  for (let i=0;i<110;i++) await f.seed(user,score,'speed-unity','normal',2,Date.now(),'accepted','uncapped-150')
+  assert.equal((await statistics(f.env,user.id)).lifetimePoints,String(BigInt(score)*110n))
+  assert.equal((await statistics(f.env,user.id)).skillLevel,String(score))
+  const id = f.db.database.prepare('SELECT id FROM submissions WHERE player_id=? LIMIT 1').get(user.id)!.id as string
+  await f.db.prepare("UPDATE submissions SET review_status='rejected' WHERE id=?").bind(id).run()
+  assert.equal((await statistics(f.env,user.id)).lifetimePoints,String(BigInt(score)*109n))
+})
+
+test('additive migration backfills existing accounts and eligible history without changing UUIDs or original scores', () => {
+  const db = new LocalDatabase()
+  try {
+    db.database.exec(readFileSync(new URL('../migrations/0001_accounts.sql',import.meta.url),'utf8'))
+    db.database.exec("INSERT INTO players VALUES ('b','Manual B',NULL,0,'active',1,2000,2000),('a','Manual A',NULL,0,'active',1,1000,1000)")
+    db.database.exec(`INSERT INTO submissions VALUES ('s','ticket','a','run','speed-spam','normal',2,2.5,1000,'{"completedAt":"1970-01-01T00:00:01.000Z","details":{"inputs":10}}','hash',0,'accepted',NULL)`)
+    db.database.exec(readFileSync(new URL('../migrations/0002_player_profiles.sql',import.meta.url),'utf8'))
+    assert.deepEqual(db.database.prepare('SELECT player_id,account_number,username FROM player_profiles ORDER BY account_number').all().map(row=>({...row})),[{player_id:'a',account_number:1,username:'Player1'},{player_id:'b',account_number:2,username:'Player2'}])
+    assert.deepEqual(db.database.prepare('SELECT id,display_name FROM players ORDER BY id').all().map(row=>({...row})),[{id:'a',display_name:'Manual A'},{id:'b',display_name:'Manual B'}])
+    assert.equal(db.database.prepare('SELECT points FROM submissions').get()!.points,2.5)
+    assert.deepEqual({...db.database.prepare('SELECT lifetime_games,lifetime_low,skill_units FROM player_statistics WHERE player_id=?').get('a')},{lifetime_games:1,lifetime_low:25,skill_units:25})
+  } finally {db.close()}
+})
+
+test('permanent numbers and compact run identities cannot be mutated, while derived reads use indexes', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const id = await f.seed(user, 14)
+  assert.throws(() => f.db.database.prepare('UPDATE player_profiles SET account_number = 314 WHERE player_id = ?').run(user.id), /Permanent account identity/)
+  assert.throws(() => f.db.database.prepare('UPDATE submissions SET points = 15 WHERE id = ?').run(id), /Accepted run identity/)
+  assert.equal((await statistics(f.env, user.id)).lifetimePoints, '14')
+  const plans = [
+    ["SELECT player_id FROM player_profiles WHERE username >= 'player' COLLATE NOCASE AND username < 'playerz' COLLATE NOCASE ORDER BY username COLLATE NOCASE LIMIT 20", /SEARCH player_profiles USING INDEX/],
+    ['SELECT player_id FROM player_statistics WHERE public_ranked = 1 AND skill_units > 0 ORDER BY skill_units DESC, first_eligible_at ASC, player_id ASC LIMIT 50', /USING COVERING INDEX statistics_skill/],
+    ["SELECT submission_id FROM player_bests WHERE game_id = 'speed-unity' AND difficulty_id = 'normal' AND scoring_version = 2 AND period = 'all-time' AND period_start = 0 ORDER BY points_units DESC, accepted_at, submission_id LIMIT 50", /USING COVERING INDEX bests_board/],
+    ["SELECT SUM(b.points_units) FROM player_bests b JOIN profile_scoring c ON c.game_id = b.game_id AND c.scoring_version = b.scoring_version WHERE b.player_id = 'id' AND b.period = 'all-time'", /USING COVERING INDEX bests_all_time/],
+  ] as const
+  for (const [sql, index] of plans) assert.match(f.db.database.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map(row => row.detail).join('\n'), index)
+})
+
+test('eligible compact ledger independently rebuilds exact aggregates after pruning and repeated moderation', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const ids: string[] = []
+  for (let i = 0; i < 40; i++) ids.push(await f.seed(user, i / 10, 'speed-spam', i % 2 ? 'normal' : 'hard', i % 3 ? 2 : 1,
+    Date.now() - 40 * 86400000 + i, i % 4 ? 'accepted' : 'pending-review'))
+  async function compare() {
+    const rows = f.db.database.prepare("SELECT game_id, difficulty_id, scoring_version, CAST(points_units AS TEXT) units FROM submissions WHERE player_id = ? AND review_status = 'accepted'").all(user.id)
+    const games = new Map<string, bigint>()
+    const difficulties = new Map<string, bigint>()
+    let lifetime = 0n
+    for (const row of rows) {
+      const units = BigInt(row.units as string)
+      lifetime += units
+      if (row.scoring_version !== onlineGames.find(game => game.metadata.id === row.game_id)?.metadata.scoringVersion) continue
+      const game = row.game_id as string
+      const pair = `${game}:${row.difficulty_id}`
+      if (!games.has(game) || units > games.get(game)!) games.set(game, units)
+      if (!difficulties.has(pair) || units > difficulties.get(pair)!) difficulties.set(pair, units)
+    }
+    const stats = await statistics(f.env, user.id)
+    const decimal = (units: bigint) => `${units / 10n}${units % 10n ? `.${units % 10n}` : ''}`
+    assert.equal(stats.lifetimeGames, String(rows.length))
+    assert.equal(stats.lifetimePoints, decimal(lifetime))
+    assert.equal(stats.skillLevel, decimal([...games.values()].reduce((sum, value) => sum + value, 0n)))
+    assert.equal(stats.extendedSkillLevel, decimal([...difficulties.values()].reduce((sum, value) => sum + value, 0n)))
+  }
+  await compare()
+  await pruneDetails(f.env, Date.now())
+  assert.ok(f.db.database.prepare('SELECT COUNT(*) n FROM submissions WHERE details_pruned_at IS NOT NULL').get()!.n as number > 0)
+  for (const [i, id] of ids.entries()) {
+    await f.db.prepare('UPDATE submissions SET review_status = ? WHERE id = ?').bind(i % 2 ? 'hidden' : 'accepted', id).run()
+    await compare()
+  }
+  for (const id of ids) {
+    await f.db.prepare("UPDATE submissions SET review_status = 'accepted' WHERE id = ?").bind(id).run()
+    await compare()
+  }
+})

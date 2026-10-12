@@ -3,12 +3,13 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { resolve, extname, sep } from 'node:path'
 import { LocalDatabase } from './sqlite.ts'
+import { applyMigrations } from './migrations.ts'
 import { createWorker } from '../worker/index.ts'
 import { canonical, hash } from '../worker/security.ts'
 import type { Env } from '../worker/platform.ts'
 
 const database = new LocalDatabase()
-database.database.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'))
+applyMigrations(database.database)
 const now = Date.now()
 const player = crypto.randomUUID()
 await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(player, 'Local Test Player', now, now).run()
@@ -24,7 +25,9 @@ for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pendin
 }
 const root = resolve('dist')
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' }
-const env: Env = { DB: database, PUBLIC_ORIGIN: 'http://localhost:8790', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true', ASSETS: {
+const port = Number(process.env.PO_TEST_PORT ?? 8790)
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid browser fixture port')
+const env: Env = { DB: database, PUBLIC_ORIGIN: `http://localhost:${port}`, LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true', ASSETS: {
   async fetch(request) {
     const pathname = new URL(request.url).pathname
     const file = resolve(root, pathname === '/' ? 'index.html' : `.${pathname}`)
@@ -35,7 +38,7 @@ const env: Env = { DB: database, PUBLIC_ORIGIN: 'http://localhost:8790', LOCAL_D
 } }
 const worker = createWorker({ discord: {
   authorizationUrl: (state, callback) => `${callback}?state=${state}&code=fixture`,
-  identify: async () => ({ subject: 'fixture-discord', displayName: 'Local Test Player', avatarUrl: null }),
+  identify: async () => ({ subject: 'fixture-discord', username: 'discord_fixture', displayName: 'Local Test Player', avatarUrl: null }),
 } })
 const server = createServer(async (request, response) => {
   try {
@@ -56,7 +59,7 @@ const server = createServer(async (request, response) => {
     response.end('Local fixture failed')
   }
 })
-server.listen(8790, 'localhost', () => process.stdout.write('Disposable browser fixture ready at http://localhost:8790 (mock OAuth, in-memory database)\n'))
+server.listen(port, 'localhost', () => process.stdout.write(`Disposable browser fixture ready at http://localhost:${port} (mock OAuth, in-memory database)\n`))
 process.on('SIGINT', () => server.close(() => {
   database.close()
   process.exit(0)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { applyMigrations } from '../tooling/migrations.ts'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { createWorker } from '../worker/index.ts'
 import { hash, randomToken } from '../worker/security.ts'
@@ -17,7 +17,7 @@ function unity(boards = 10, mode = 'normal'): RunRecord {
 }
 async function fixture() {
   const db = new LocalDatabase()
-  db.database.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'))
+  applyMigrations(db.database)
   const env: Env = { DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
   const app = createWorker({ discord: {
     authorizationUrl: (state, callback) => `${callback}?state=${state}&code=identity-a`,

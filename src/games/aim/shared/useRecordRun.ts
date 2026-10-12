@@ -20,7 +20,7 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
   const dispatch = useCallback((action: A) => {
     const previous = current.current
     const next = transition(previous, action)
-    if (next === previous) return
+    if (next === previous) return next
     if ((next.phase === 'active' || next.phase === 'ready') && ['title', 'final', 'invalid'].includes(previous.phase)) {
       runId.current = createRunId()
       submitted.current = false
@@ -38,6 +38,7 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
       online?.complete(record, rules)
       setRecordSnapshot({ rules, value: loadGameRecords(rules) })
     }
+    return next
   }, [transition, rules, result, integrity, online])
   return { state, current, dispatch, stored, saveOutcome }
 }
