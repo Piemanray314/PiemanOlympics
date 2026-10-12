@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useAccount } from '../components/accountContext.ts'
 import { ModerationPanel } from '../components/ModerationPanel.tsx'
 import { api } from '../data/account.ts'
@@ -14,6 +14,8 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [username, setUsername] = useState('')
+  const actionController = useRef<AbortController | null>(null)
+  useEffect(() => () => actionController.current?.abort(), [])
   useEffect(() => {
     if (!publicId) return
     const controller = new AbortController()
@@ -22,11 +24,14 @@ export function ProfilePage() {
       .catch(() => { if (!controller.signal.aborted) setMessage('Player profile unavailable.') })
     return () => controller.abort()
   }, [publicId])
-  async function action(work: () => Promise<unknown>) {
+  async function action(work: (signal: AbortSignal) => Promise<unknown>) {
+    const controller = new AbortController()
+    actionController.current?.abort()
+    actionController.current = controller
     setBusy(true)
     setMessage('')
-    try { await work() } catch (error) { setMessage(error instanceof Error ? error.message : 'Account request failed.') }
-    finally { setBusy(false) }
+    try { await work(controller.signal) } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Account request failed.') }
+    finally { if (!controller.signal.aborted) setBusy(false) }
   }
   if (publicId) return <section className="page-intro online-page profile-page"><h1 className="visually-hidden">Player Profile</h1>
     {publicProfile?.id === publicId ? <PlayerStatistics player={publicProfile} /> : <p role="status">{message || 'Loading profile…'}</p>}
@@ -38,7 +43,7 @@ export function ProfilePage() {
         <p>Sign in with Discord to create or retrieve your Pieman Olympics profile !</p>
         <p>By signing in, you agree to the <a href="#privacy">Privacy Policy</a> and <a href="#terms">Terms of Service</a>.</p>
         <p>Completed runs submit automatically while signed in. Your name, avatar, points, and server timestamp may appear publicly. You can turn automatic submission off in your profile.</p>
-        <button className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void action(() => store.login())}>Sign in with Discord</button>
+        <button className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void action(signal => store.login('login', signal))}>Sign in with Discord</button>
         {!account.discordConfigured && <p>Discord login has not been configured for this environment.</p>}
       </> : <>
         <PlayerStatistics player={account.player} />
@@ -46,28 +51,28 @@ export function ProfilePage() {
         <PlayerSearch />
         <section className="profile-settings" aria-label="Account Settings"><h2>Account Settings</h2>
         <p>Discord display name: {account.player.discordDisplayName}</p>
-        <form onSubmit={event => { event.preventDefault(); void action(async () => {
-          await store.write('/api/v1/me/username', 'PATCH', { username })
-          await store.refresh()
-          setUsername('')
+        <form onSubmit={event => { event.preventDefault(); void action(async signal => {
+          await store.write('/api/v1/me/username', 'PATCH', { username }, signal)
+          await store.refresh(signal)
+          if (!signal.aborted) setUsername('')
         }) }}>
           <label>New site username<input value={username} onChange={event => setUsername(event.target.value)} minLength={2} maxLength={32} required autoComplete="off" /></label>
           <p>Use letters, digits, underscores or periods. Player-number names are reserved. Your first custom name is available immediately; later changes have a 24-hour cooldown.</p>
           {account.player.usernameNextChangeAt !== null && <p>Next change available: {new Date(account.player.usernameNextChangeAt).toLocaleString()}</p>}
           <button className="game-button" disabled={busy || account.player.status !== 'active'}>Change username</button>
         </form>
-        <label className="online-setting"><input type="checkbox" checked={account.player.automaticSubmissionEnabled} disabled={busy} onChange={event => void action(() => store.setAutomatic(event.target.checked))} />Automatically submit eligible completed runs</label>
+        <label className="online-setting"><input type="checkbox" checked={account.player.automaticSubmissionEnabled} disabled={busy} onChange={event => void action(signal => store.setAutomatic(event.target.checked, signal))} />Automatically submit eligible completed runs</label>
         <p>Your public leaderboard entries include your profile, points, server timestamp and applicable Impure information. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
         <p>Linked login providers: {account.identities.map(identity => identity.provider).join(', ')}</p>
-        <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(() => store.logout())}>Sign out</button>
-          <button className="game-button" disabled={busy} onClick={() => void action(() => store.login('reauth'))}>Reauthenticate with Discord</button></div>
+        <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(signal => store.logout(signal))}>Sign out</button>
+          <button className="game-button" disabled={busy} onClick={() => void action(signal => store.login('reauth', signal))}>Reauthenticate with Discord</button></div>
         <p>Account deletion and moderation require recent reauthentication.</p>
         {!confirmDelete ? <button className="game-button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete online account…</button> : <div>
           <p>Delete your online profile, linked identities, sessions and submitted scores? Your browser records stay in this browser. Recovery copies expire according to the environment’s backup retention policy.</p>
-          <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(async () => {
-            await store.write('/api/v1/me', 'DELETE', { confirm: 'delete-account' })
-            await store.refresh()
-            setConfirmDelete(false)
+          <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(async signal => {
+            await store.write('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, signal)
+            await store.refresh(signal)
+            if (!signal.aborted) setConfirmDelete(false)
           })}>Confirm account deletion</button>
             <button className="game-button" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</button></div>
         </div>}

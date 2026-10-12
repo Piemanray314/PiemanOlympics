@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GlobalLeaderboard } from '../components/GlobalLeaderboard.tsx'
 import { gameRegistry } from '../games/registry.ts'
 import { PlayerRankings } from '../components/PlayerRankings.tsx'
@@ -12,20 +12,25 @@ export function LeaderboardsPage() {
   const [query, setQuery] = useState('')
   const [focus, setFocus] = useState<{ id: string; username: string; revision: number } | null>(null)
   const [search, setSearch] = useState({ busy: false, message: '' })
+  const controller = useRef<AbortController | null>(null)
+  useEffect(() => () => controller.current?.abort(), [])
   const game = playable.find(value => value.id === gameId)!
   async function findPlayer(event: FormEvent) {
     event.preventDefault()
     if (search.busy) return
     if (!query.trim()) { setFocus(null); setSearch({ busy: false, message: '' }); return }
+    const request = new AbortController()
+    controller.current = request
     setSearch({ busy: true, message: '' })
     try {
-      const data = await api<{ players: { id: string; username: string }[] }>(`/api/v1/players?${new URLSearchParams({ query: query.trim(), exact: 'true' })}`)
+      const data = await api<{ players: { id: string; username: string }[] }>(`/api/v1/players?${new URLSearchParams({ query: query.trim(), exact: 'true' })}`, { signal: request.signal })
+      if (request.signal.aborted) return
       const player = data.players[0]
       if (player) {
         setFocus(previous => ({ ...player, revision: (previous?.revision ?? 0) + 1 }))
         setSearch({ busy: false, message: `Showing rankings for ${player.username}.` })
       } else setSearch({ busy: false, message: 'No player found with that username.' })
-    } catch { setSearch({ busy: false, message: 'Player search is unavailable. Use 2–32 username characters.' }) }
+    } catch { if (!request.signal.aborted) setSearch({ busy: false, message: 'Player search is unavailable. Use 2–32 username characters.' }) }
   }
   return <section className="page-intro online-page leaderboards-page">
     <header className="leaderboards-heading"><h1>Leaderboards</h1><p className="muted">Not all scores can be validated. Be weary of clankers...</p></header>

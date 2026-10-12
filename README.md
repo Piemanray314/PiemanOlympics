@@ -32,7 +32,7 @@ npm run preview
 
 The build outputs to `dist/`. `npm run preview` previews static assets locally. The public site uses the existing Cloudflare Worker and domain.
 
-Environment files are explicitly named `wrangler.local.jsonc`, `wrangler.staging.jsonc`, `wrangler.production.jsonc` and `wrangler.preview.jsonc`. Staging is active; production configuration is prepared with submissions disabled, awaiting approved activation. `npm run check:environments` checks isolation; `node tooling/environments.ts staging` or `production` checks the verified account, origin and database. Named remote deploy/migration scripts require explicit owner approval before use. Deployments require `dev` for staging or `main` for production; approved migrations can run from the reviewed checkout before a release is merged. Every production push/merge requires owner approval; GitHub rulesets are not enforced on the current private-repository plan. Local secrets, environment files and generated databases are Git-ignored; `.dev.vars.example` contains empty placeholders only.
+Environment files are explicitly named `wrangler.local.jsonc`, `wrangler.staging.jsonc`, `wrangler.production.jsonc` and `wrangler.preview.jsonc`. `npm run check:environments` validates isolation. Local secrets and generated databases are Git-ignored; `.dev.vars.example` contains empty placeholders only. Remote migrations and production release operations require separate owner approval.
 
 ## Checks
 

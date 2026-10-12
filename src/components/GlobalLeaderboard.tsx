@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../data/account.ts'
+import { gameBoardIdentity, pageForBoard } from '../data/boardPagination.ts'
 import type { BoardEntry, BoardResponse } from '../types/online.ts'
 import { formatScore } from '../types/records.ts'
 import { useAccount } from './accountContext.ts'
@@ -9,13 +10,15 @@ const scopes = ['Global', 'Friends', 'Team'] as const
 export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global Leaderboard', focusId = '', focusRevision = 0 }: { gameId: string; difficulty: string; version: number; title?: string; focusId?: string; focusRevision?: number }) {
   const { account } = useAccount()
   const [period, setPeriod] = useState('all-time')
-  const [page, setPage] = useState({ focus: '', period: 'all-time', cursor: '0' })
+  const [page, setPage] = useState({ identity: '', cursor: '0', focused: true })
   const [refresh, setRefresh] = useState(0)
   const [scope, setScope] = useState(0)
   const [result, setResult] = useState<{ key: string; board?: BoardResponse; error?: string } | null>(null)
   const focusKey = focusId ? `${focusId}:${focusRevision}` : ''
-  const focused = page.focus !== focusKey || page.period !== period
-  const cursor = focused ? '0' : page.cursor
+  const identity = gameBoardIdentity(gameId, difficulty, version, period, scope, account.player?.id ?? '', focusKey)
+  const currentPage = pageForBoard(page, identity)
+  if (currentPage !== page) setPage(currentPage)
+  const { focused, cursor } = currentPage
   const key = `${gameId}:${difficulty}:${version}:${period}:${cursor}:${focused ? focusKey : ''}:${refresh}:${account.player?.id ?? ''}`
   useEffect(() => {
     if (scope !== 0) return
@@ -47,7 +50,7 @@ export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global
         {current.board.ownEntry && <ol className="board-rows board-own-row" aria-label="Your ranking">{row(current.board.ownEntry)}</ol>}
       </>}
     <LeaderboardControls label={scopes[scope]} previous={scope === 0 ? current?.board?.previousCursor : null} next={scope === 0 ? current?.board?.nextCursor : null}
-      onPrevious={() => setPage({ focus: focusKey, period, cursor: current!.board!.previousCursor! })} onNext={() => setPage({ focus: focusKey, period, cursor: current!.board!.nextCursor! })}
+      onPrevious={() => setPage({ identity, focused: false, cursor: current!.board!.previousCursor! })} onNext={() => setPage({ identity, focused: false, cursor: current!.board!.nextCursor! })}
       onScope={() => setScope(value => (value + 1) % scopes.length)} />
   </section>
 }

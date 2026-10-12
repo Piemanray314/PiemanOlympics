@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../data/account.ts'
+import { pageForBoard } from '../data/boardPagination.ts'
 import type { PlayerRankingEntry, PlayerRankingResponse } from '../types/online.ts'
 import { useAccount } from './accountContext.ts'
 import { LeaderboardControls, LeaderboardRow } from './LeaderboardRows.tsx'
@@ -7,12 +8,14 @@ import { LeaderboardControls, LeaderboardRow } from './LeaderboardRows.tsx'
 const scopes = ['Global', 'Friends', 'Team'] as const
 export function PlayerRankings({ metric, label, focusId = '', focusRevision = 0 }: { metric: string; label: string; focusId?: string; focusRevision?: number }) {
   const { account } = useAccount()
-  const [page, setPage] = useState<{ focus: string; cursor: string }>({ focus: '', cursor: '0' })
+  const [page, setPage] = useState({ identity: '', cursor: '0', focused: true })
   const [scope, setScope] = useState(0)
   const [result, setResult] = useState<{ key: string; data?: PlayerRankingResponse; error?: string } | null>(null)
   const focusKey = focusId ? `${focusId}:${focusRevision}` : ''
-  const focused = page.focus !== focusKey
-  const cursor = focused ? '0' : page.cursor
+  const identity = JSON.stringify([metric, scope, account.player?.id ?? '', focusKey])
+  const currentPage = pageForBoard(page, identity)
+  if (currentPage !== page) setPage(currentPage)
+  const { focused, cursor } = currentPage
   const key = `${metric}:${cursor}:${focused ? focusKey : ''}:${account.player?.id ?? ''}`
   useEffect(() => {
     if (scope !== 0) return
@@ -38,7 +41,7 @@ export function PlayerRankings({ metric, label, focusId = '', focusRevision = 0 
         {current.data.ownEntry && <ol className="board-rows board-own-row" aria-label="Your ranking">{row(current.data.ownEntry)}</ol>}
       </>}
     <LeaderboardControls label={scopes[scope]} previous={scope === 0 ? current?.data?.previousCursor : null} next={scope === 0 ? current?.data?.nextCursor : null}
-      onPrevious={() => setPage({ focus: focusKey, cursor: current!.data!.previousCursor! })} onNext={() => setPage({ focus: focusKey, cursor: current!.data!.nextCursor! })}
+      onPrevious={() => setPage({ identity, focused: false, cursor: current!.data!.previousCursor! })} onNext={() => setPage({ identity, focused: false, cursor: current!.data!.nextCursor! })}
       onScope={() => setScope(value => (value + 1) % scopes.length)} />
   </section>
 }
