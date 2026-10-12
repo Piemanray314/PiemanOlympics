@@ -1,5 +1,6 @@
 import type { Env } from './platform.ts'
 import { assert, rateLimit } from './security.ts'
+import { boardRequest, boardCursors, focusedOffset } from './boardWindow.ts'
 
 const metrics = { skill: 'skill_units', extended: 'extended_units', games: 'lifetime_games' } as const
 const reserved = new Set(['admin', 'administrator', 'moderator', 'support', 'system', 'api', 'auth', 'privacy', 'terms', 'leaderboards'])
@@ -81,13 +82,13 @@ export async function changeUsername(env: Env, id: string, input: unknown, now: 
   }
   return { username, usernameNextChangeAt: now + 86400000 }
 }
-export async function searchPlayers(env: Env, value: string) {
+export async function searchPlayers(env: Env, value: string, exact = false) {
   const query = value.trim().toLowerCase()
   if (!query) return { players: [] }
   assert(/^[a-z0-9._ ]{2,32}$/.test(query), 400, 'Search with 2–32 username characters')
   const { results } = await env.DB.prepare(`SELECT p.id, n.username, CAST(n.account_number AS TEXT) accountNumber, p.avatar_url avatarUrl FROM player_profiles n JOIN players p ON p.id = n.player_id
-    WHERE n.username >= ? COLLATE NOCASE AND n.username < ? COLLATE NOCASE AND p.status = 'active' AND p.profile_suppressed = 0 ORDER BY n.username COLLATE NOCASE LIMIT 20`)
-    .bind(query, `${query}\uffff`).all()
+    WHERE ${exact ? 'n.username = ? COLLATE NOCASE' : 'n.username >= ? COLLATE NOCASE AND n.username < ? COLLATE NOCASE'} AND p.status = 'active' AND p.profile_suppressed = 0 ORDER BY n.username COLLATE NOCASE LIMIT 20`)
+    .bind(...(exact ? [query] : [query, `${query}\uffff`])).all()
   return { players: results }
 }
 export async function skillRanks(env: Env, ids: string[]) {
@@ -96,17 +97,37 @@ export async function skillRanks(env: Env, ids: string[]) {
     .bind(...ids).all<{ player_id: string; rank: number | null }>()
   return new Map(results.map(row => [row.player_id, row.rank]))
 }
-export async function playerRankings(env: Env, url: URL) {
+export async function playerRankings(env: Env, url: URL, ownId?: string) {
   const metric = url.searchParams.get('metric') ?? 'skill'
-  assert(Object.hasOwn(metrics, metric), 400, 'Unsupported player ranking')
-  const column = metrics[metric as keyof typeof metrics]
-  const offset = Number(url.searchParams.get('cursor') ?? 0)
-  assert(Number.isSafeInteger(offset) && offset >= 0 && offset <= 10000, 400, 'Invalid cursor')
-  const { results } = await env.DB.prepare(`SELECT s.player_id, CAST(s.${column} AS TEXT) value, n.username, p.avatar_url, p.profile_suppressed FROM player_statistics s JOIN player_profiles n ON n.player_id = s.player_id JOIN players p ON p.id = s.player_id
-    WHERE s.public_ranked = 1 ORDER BY s.${column} DESC, s.first_eligible_at ASC, s.player_id ASC LIMIT 51 OFFSET ?`).bind(offset)
-    .all<{ player_id: string; value: string; username: string; avatar_url: string | null; profile_suppressed: number }>()
-  return { metric, entries: results.slice(0,50).map((row,index) => ({ rank: offset + index + 1, value: metric === 'games' ? row.value : points(BigInt(row.value)),
-    player: { id: row.player_id, username: row.profile_suppressed ? 'Player' : row.username, avatarUrl: row.profile_suppressed ? null : row.avatar_url } })), nextCursor: results.length > 50 && offset < 10000 ? String(offset + 50) : null }
+  assert(metric === 'level' || Object.hasOwn(metrics, metric), 400, 'Unsupported player ranking')
+  const column = metric === 'level' ? 'lifetime_high' : metrics[metric as keyof typeof metrics]
+  const order = metric === 'level' ? 's.lifetime_high DESC, s.lifetime_low DESC, s.player_id ASC' : `s.${column} DESC, s.first_eligible_at ASC, s.player_id ASC`
+  const rankSql = metric === 'level' ? `1 +
+    (SELECT COUNT(*) FROM player_statistics r WHERE r.public_ranked = 1 AND r.lifetime_high > s.lifetime_high) +
+    (SELECT COUNT(*) FROM player_statistics r WHERE r.public_ranked = 1 AND r.lifetime_high = s.lifetime_high AND r.lifetime_low > s.lifetime_low) +
+    (SELECT COUNT(*) FROM player_statistics r WHERE r.public_ranked = 1 AND r.lifetime_high = s.lifetime_high AND r.lifetime_low = s.lifetime_low AND r.player_id < s.player_id)` : rankExpression(column, 's')
+  const projection = `SELECT s.player_id, CAST(s.${column} AS TEXT) value, CAST(s.lifetime_high AS TEXT) lifetime_high, s.lifetime_low, n.username, p.avatar_url, p.profile_suppressed`
+  const tables = 'FROM player_statistics s JOIN player_profiles n ON n.player_id = s.player_id JOIN players p ON p.id = s.player_id'
+  type Row = { player_id: string; value: string; lifetime_high: string; lifetime_low: number; username: string; avatar_url: string | null; profile_suppressed: number; rank?: number }
+  const request = boardRequest(url)
+  const targets = new Map<string, Row | null>()
+  for (const id of new Set([request.focus, ownId].filter((id): id is string => !!id))) {
+    targets.set(id, await env.DB.prepare(`${projection}, ${rankSql} rank ${tables} WHERE s.public_ranked = 1 AND s.player_id = ?`).bind(id).first<Row>())
+  }
+  const focusRank = request.focus ? targets.get(request.focus)?.rank ?? null : null
+  let offset = request.offset
+  if (request.focus) {
+    const total = await env.DB.prepare('SELECT COUNT(*) total FROM player_statistics WHERE public_ranked = 1').first<{ total: number }>()
+    offset = focusRank ? focusedOffset(focusRank, total!.total, request.size) : 0
+  }
+  const { results } = await env.DB.prepare(`${projection} ${tables} WHERE s.public_ranked = 1 ORDER BY ${order} LIMIT ? OFFSET ?`)
+    .bind(request.size + 1, offset).all<Row>()
+  const entry = (row: Row, rank: number) => ({ rank, value: metric === 'level' ? playerLevel(BigInt(row.lifetime_high) * 1000000000n + BigInt(row.lifetime_low)).level : metric === 'games' ? row.value : points(BigInt(row.value)),
+    player: { id: row.player_id, username: row.profile_suppressed ? 'Player' : row.username, avatarUrl: row.profile_suppressed ? null : row.avatar_url } })
+  const entries = results.slice(0, request.size).map((row, index) => entry(row, offset + index + 1))
+  const own = ownId ? targets.get(ownId) : null
+  return { metric, entries, ...boardCursors(offset, request.size, results.length > request.size), focusRank,
+    ownEntry: own && !entries.some(row => row.player.id === ownId) ? entry(own, own.rank!) : null }
 }
 export async function pruneDetails(env: Env, now: number) {
   return env.DB.prepare(`UPDATE submissions SET record_json = json_object('runId', client_run_id, 'gameId', game_id, 'difficultyId', difficulty_id,

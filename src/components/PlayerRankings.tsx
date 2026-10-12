@@ -1,36 +1,44 @@
 import { useEffect, useState } from 'react'
 import { api } from '../data/account.ts'
-import type { PlayerRankingResponse } from '../types/online.ts'
+import type { PlayerRankingEntry, PlayerRankingResponse } from '../types/online.ts'
+import { useAccount } from './accountContext.ts'
+import { LeaderboardControls, LeaderboardRow } from './LeaderboardRows.tsx'
 
-export function PlayerRankings() {
-  const [metric, setMetric] = useState('skill')
-  const [cursor, setCursor] = useState('0')
+const scopes = ['Global', 'Friends', 'Team'] as const
+export function PlayerRankings({ metric, label, focusId = '', focusRevision = 0 }: { metric: string; label: string; focusId?: string; focusRevision?: number }) {
+  const { account } = useAccount()
+  const [page, setPage] = useState<{ focus: string; cursor: string }>({ focus: '', cursor: '0' })
+  const [scope, setScope] = useState(0)
   const [result, setResult] = useState<{ key: string; data?: PlayerRankingResponse; error?: string } | null>(null)
-  const key = `${metric}:${cursor}`
+  const focusKey = focusId ? `${focusId}:${focusRevision}` : ''
+  const focused = page.focus !== focusKey
+  const cursor = focused ? '0' : page.cursor
+  const key = `${metric}:${cursor}:${focused ? focusKey : ''}:${account.player?.id ?? ''}`
   useEffect(() => {
+    if (scope !== 0) return
     const controller = new AbortController()
-    void api<PlayerRankingResponse>(`/api/v1/player-rankings?metric=${metric}&cursor=${cursor}`, { signal: controller.signal })
+    const query = new URLSearchParams({ metric, cursor, limit: '10' })
+    if (focused && focusId) query.set('focus', focusId)
+    void api<PlayerRankingResponse>(`/api/v1/player-rankings?${query}`, { signal: controller.signal })
       .then(data => { if (!controller.signal.aborted) setResult({ key, data }) })
       .catch(() => { if (!controller.signal.aborted) setResult({ key, error: 'Player rankings are unavailable.' }) })
     return () => controller.abort()
-  }, [metric, cursor, key])
+  }, [metric, cursor, focused, focusId, key, scope])
   const current = result?.key === key ? result : null
-  return <section className="leaderboard-panel" aria-label="Global player rankings">
-    <h2>Global Player Rankings</h2>
-    <label>Statistic<select value={metric} onChange={event => { setMetric(event.target.value); setCursor('0') }}>
-      <option value="skill">Skill Level</option><option value="extended">Extended Skill Level</option><option value="games">Lifetime Games</option>
-    </select></label>
-    {!current ? <p role="status">Loading player rankings…</p> : current.error ? <p role="status">{current.error}</p> : current.data && <>
-      {current.data.entries.length === 0 ? <p>No eligible players yet.</p> : <ol className="personal-rankings" start={current.data.entries[0].rank}>
-        {current.data.entries.map(entry => <li key={entry.player.id}>
-          <a className="leaderboard-player" href={`#profile/${entry.player.id}`}>
-            {entry.player.avatarUrl && <img src={entry.player.avatarUrl} alt="" width="28" height="28" referrerPolicy="no-referrer" />}{entry.player.username}
-          </a><strong>{entry.value}</strong>
-        </li>)}
-      </ol>}
-      <div className="online-pagination">{cursor !== '0' && <button className="game-button" onClick={() => setCursor('0')}>First page</button>}
-        {current.data.nextCursor && <button className="game-button" onClick={() => setCursor(current.data!.nextCursor!)}>Next page</button>}
-      </div>
-    </>}
+  const row = (entry: PlayerRankingEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} id={entry.player.id} name={entry.player.username} avatar={entry.player.avatarUrl}
+    highlighted={entry.player.id === account.player?.id || entry.player.id === focusId}>
+    <strong className="board-value">{metric === 'level' ? `Level ${entry.value}` : `${entry.value} ${metric === 'games' ? entry.value === '1' ? 'Game' : 'Games' : 'Points'}`}</strong>
+  </LeaderboardRow>
+  return <section className="leaderboard-panel common-board" aria-label={`${label} leaderboard`}>
+    <h2>{label}</h2>
+    {scope !== 0 ? <p className="board-unavailable" role="status">{scopes[scope]} leaderboards are not available yet.</p>
+      : !current ? <p role="status">Loading player rankings…</p> : current.error ? <p role="status">{current.error}</p> : current.data && <>
+        {focused && focusId && current.data.focusRank === null && <p className="muted">This player has no eligible online runs.</p>}
+        {current.data.entries.length === 0 ? <p>No eligible players yet.</p> : <ol className="board-rows">{current.data.entries.map(row)}</ol>}
+        {current.data.ownEntry && <ol className="board-rows board-own-row" aria-label="Your ranking">{row(current.data.ownEntry)}</ol>}
+      </>}
+    <LeaderboardControls label={scopes[scope]} previous={scope === 0 ? current?.data?.previousCursor : null} next={scope === 0 ? current?.data?.nextCursor : null}
+      onPrevious={() => setPage({ focus: focusKey, cursor: current!.data!.previousCursor! })} onNext={() => setPage({ focus: focusKey, cursor: current!.data!.nextCursor! })}
+      onScope={() => setScope(value => (value + 1) % scopes.length)} />
   </section>
 }

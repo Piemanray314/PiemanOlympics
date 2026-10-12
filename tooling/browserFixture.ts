@@ -23,6 +23,19 @@ for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pendin
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(id, crypto.randomUUID(), player, record.runId, record.gameId, record.difficultyId, 2, points, now, raw, await hash(raw), 0, status, status === 'pending-review' ? 'uncapped-150' : null).run()
 }
+// Optional population for pagination/search/layout checks, entirely synthetic.
+if (process.env.PO_TEST_RANKINGS === 'true') {
+  for (let i = 1; i <= 40; i++) {
+    const id = crypto.randomUUID()
+    await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(id, 'Synthetic Player', now+i, now+i).run()
+    const boards = 41-i
+    const record = { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, score: Number((boards*1.4).toFixed(1)), completedAt: new Date(now+i).toISOString(), details: { boardsCompleted: boards, squaresToggled: boards*100, durationMs: 40000 } }
+    const raw = canonical(record)
+    await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'accepted')`)
+      .bind(crypto.randomUUID(), crypto.randomUUID(), id, record.runId, record.gameId, record.difficultyId, 2, record.score, now+i, raw, await hash(raw)).run()
+  }
+}
 const root = resolve('dist')
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' }
 const port = Number(process.env.PO_TEST_PORT ?? 8790)

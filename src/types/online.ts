@@ -51,9 +51,20 @@ export interface BoardResponse {
   entries: BoardEntry[]
   precision: 0 | 1 | 2
   nextCursor: string | null
+  previousCursor?: string | null
+  focusRank?: number | null
+  ownEntry?: BoardEntry | null
+}
+export interface PlayerRankingEntry {
+  rank: number
+  value: string
+  player: { id: string; username: string; avatarUrl: string | null }
 }
 export interface PlayerRankingResponse {
   metric: string
-  entries: { rank: number; value: string; player: { id: string; username: string; avatarUrl: string | null } }[]
+  entries: PlayerRankingEntry[]
   nextCursor: string | null
+  previousCursor?: string | null
+  focusRank?: number | null
+  ownEntry?: PlayerRankingEntry | null
 }

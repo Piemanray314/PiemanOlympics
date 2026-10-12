@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { createWorker } from '../worker/index.ts'
-import { changeUsername, customUsername, playerLevel, pruneDetails, statistics, searchPlayers } from '../worker/profiles.ts'
+import { changeUsername, customUsername, playerLevel, playerRankings, pruneDetails, statistics, searchPlayers } from '../worker/profiles.ts'
+import { boardRequest, focusedOffset } from '../worker/boardWindow.ts'
+import type { BoardResponse, PlayerRankingResponse } from '../src/types/online.ts'
 import { onlineGames } from '../worker/games.ts'
 import { canonical, hash, randomToken } from '../worker/security.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
@@ -59,6 +61,115 @@ function unity(boards = 10, difficulty = 'normal'): RunRecord {
 function spam(inputs = 10): RunRecord {
   return { ...unity(), gameId: 'speed-spam', score: inputs / 4, details: { inputs, durationMs: 10000 } }
 }
+
+test('focused windows select first/last ten or place a middle target fifth, with safe page parameters', () => {
+  for (const [rank, total, offset] of [[1,40,0],[10,40,0],[11,40,6],[20,40,15],[30,40,25],[31,40,30],[40,40,30],[5,5,0],[11,15,5]]) {
+    assert.equal(focusedOffset(rank,total,10),offset)
+  }
+  for (const query of ['limit=0','limit=11','limit=Infinity','cursor=-1','cursor=1.5','cursor=9007199254740992','focus=bad']) {
+    assert.throws(() => boardRequest(new URL('https://example.com/?'+query)))
+  }
+})
+
+test('common and game boards center exact username searches, paginate ten, and return an off-page own row', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const users: Awaited<ReturnType<typeof f.player>>[] = []
+  const now = Date.now()
+  for (let i = 1; i <= 40; i++) {
+    const user = await f.player(false,`00000000-0000-4000-8000-${String(i).padStart(12,'0')}`)
+    await f.seed(user,41-i,'speed-unity','normal',2,now+i)
+    users.push(user)
+  }
+  const owner = users[34]
+  const game = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+  for (const path of ['/api/v1/player-rankings?metric=skill','/api/v1/player-rankings?metric=extended','/api/v1/player-rankings?metric=games','/api/v1/player-rankings?metric=level',game]) {
+    const first = (await f.request(path+'&limit=10','GET',undefined,owner)).data as unknown as BoardResponse | PlayerRankingResponse
+    assert.deepEqual(first.entries.map(row=>row.rank),[1,2,3,4,5,6,7,8,9,10])
+    assert.equal(first.previousCursor,null)
+    assert.equal(first.nextCursor,'10')
+    assert.equal(first.ownEntry!.rank,35)
+    assert.equal(first.ownEntry!.player.id,owner.id)
+    for (const [index,start] of [[0,1],[9,1],[19,16],[39,31]]) {
+      const board = (await f.request(path+'&limit=10&focus='+users[index].id,'GET',undefined,owner)).data as unknown as BoardResponse
+      assert.deepEqual(board.entries.map(row=>row.rank),Array.from({length:10},(_,i)=>start+i))
+      assert.equal(board.focusRank,index+1)
+      assert(board.entries.some(row=>row.player.id===users[index].id))
+      assert.equal(board.ownEntry?.player.id ?? null,start===31?null:owner.id)
+      if (index===19) {
+        assert.equal(board.previousCursor,'5')
+        assert.equal(board.nextCursor,'25')
+        const next = (await f.request(path+'&limit=10&cursor='+board.nextCursor)).data as unknown as BoardResponse
+        assert.equal(next.entries[0].rank,26)
+        const previous = (await f.request(path+'&limit=10&cursor='+next.previousCursor)).data as unknown as BoardResponse
+        assert.equal(previous.entries[0].rank,16)
+      }
+      if (index===39) assert.equal(board.nextCursor,null)
+    }
+    assert.equal(((await f.request(path+'&limit=10')).data as unknown as BoardResponse).ownEntry,null)
+  }
+  const search = await f.request('/api/v1/players?query=pLaYeR%2020&exact=true')
+  assert.equal((search.data.players as {id:string}[])[0].id,users[19].id)
+  assert.equal((search.data.players as unknown[]).length,1)
+  assert.equal((await searchPlayers(f.env,'player 2')).players.length,11)
+  assert.equal((await searchPlayers(f.env,'player 2',true)).players.length,1)
+  assert.deepEqual((await f.request('/api/v1/players?query=Player%20200&exact=true')).data.players,[])
+  await f.db.prepare("UPDATE players SET status='suspended' WHERE id=?").bind(owner.id).run()
+  assert.equal((await searchPlayers(f.env,'Player 35',true)).players.length,0)
+  const suspended = (await f.request(game+'&limit=10&focus='+owner.id)).data as unknown as BoardResponse
+  assert.equal(suspended.focusRank,null)
+  assert.equal(suspended.entries[0].rank,1)
+})
+
+test('Level ties use exact Lifetime Points, then UUID, ignoring original acceptance time', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const a = await f.player(false,'00000000-0000-4000-8000-000000000001')
+  const b = await f.player(false,'00000000-0000-4000-8000-000000000002')
+  const c = await f.player(false,'00000000-0000-4000-8000-000000000003')
+  const d = await f.player(false,'00000000-0000-4000-8000-000000000004')
+  await f.seed(a,500,'speed-unity','normal',2,2000)
+  await f.seed(b,500,'speed-unity','normal',2,1000)
+  await f.seed(c,500.1,'speed-unity','normal',2,3000)
+  const pending = await f.seed(d,600,'speed-unity','normal',2,500,'pending-review','uncapped-150')
+  const get = () => playerRankings(f.env,new URL('https://example.com/?metric=level&limit=10&focus='+a.id),d.id)
+  let result = await get()
+  assert.deepEqual(result.entries.map(row=>row.player.id),[c.id,a.id,b.id])
+  assert(result.entries.every(row=>row.value==='2'))
+  assert.equal(result.focusRank,2)
+  assert.equal(result.ownEntry,null)
+  await f.db.prepare("UPDATE submissions SET review_status='accepted' WHERE id=?").bind(pending).run()
+  result = await get()
+  assert.deepEqual(result.entries.map(row=>row.player.id),[d.id,c.id,a.id,b.id])
+  await f.db.prepare("UPDATE submissions SET review_status='hidden' WHERE id=?").bind(pending).run()
+  assert.equal((await get()).entries.length,3)
+  await f.db.prepare('DELETE FROM players WHERE id=?').bind(c.id).run()
+  assert.deepEqual((await get()).entries.map(row=>row.player.id),[a.id,b.id])
+  // Wide parts remain exact beyond the JavaScript safe-integer range.
+  await f.db.prepare('UPDATE player_statistics SET lifetime_high=900719925, lifetime_low=? WHERE player_id=?').bind(4740993,a.id).run()
+  await f.db.prepare('UPDATE player_statistics SET lifetime_high=900719925, lifetime_low=? WHERE player_id=?').bind(4740994,b.id).run()
+  assert.deepEqual((await get()).entries.map(row=>row.player.id),[b.id,a.id])
+  const plan = f.db.database.prepare('EXPLAIN QUERY PLAN SELECT player_id FROM player_statistics WHERE public_ranked=1 ORDER BY lifetime_high DESC,lifetime_low DESC,player_id ASC LIMIT 10').all()
+  assert.match(JSON.stringify(plan),/USING COVERING INDEX statistics_levels/)
+  assert(!JSON.stringify(plan).includes('TEMP B-TREE'))
+})
+
+test('Level ranking migration adds only its index and preserves existing personal data and allocator state', async t => {
+  const db = new LocalDatabase()
+  t.after(() => db.close())
+  for (const name of ['0001_accounts.sql','0002_player_profiles.sql','0003_spaced_player_names.sql']) db.database.exec(readFileSync(new URL(`../migrations/${name}`,import.meta.url),'utf8'))
+  db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES ('existing','Original Discord name',1,1)")
+  db.database.exec("UPDATE player_profiles SET username='Custom.Name',username_changed_at=2 WHERE player_id='existing'")
+  const tables = db.database.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(row=>String(row.name))
+  const snapshot = () => tables.map(name=>db.database.prepare(`SELECT * FROM "${name}"`).all())
+  const before = snapshot()
+  const sql = readFileSync(new URL('../migrations/0004_level_rankings.sql',import.meta.url),'utf8')
+  const statement = sql.split('\n').filter(line=>!line.trim().startsWith('--')).join('\n').trim()
+  assert.match(statement,/^CREATE INDEX statistics_levels ON player_statistics\(lifetime_high DESC, lifetime_low DESC, player_id ASC\) WHERE public_ranked = 1;$/)
+  db.database.exec(sql)
+  assert.deepEqual(snapshot(),before)
+  assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(),[])
+})
 
 test('level thresholds use lifetime points exactly, including fractional boundaries and large integers', () => {
   for (let level = 1n; level <= 100n; level++) {
