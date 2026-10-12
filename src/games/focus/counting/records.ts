@@ -1,0 +1,42 @@
+import type { RecordRules, RunRecord } from '../../../types/records.ts'
+import { metadata } from './metadata.ts'
+import { countFor, finalSize, maximumRounds, recallColors, score, sizeFor } from './logic.ts'
+import type { Color, State } from './logic.ts'
+import type { Difficulty } from '../shared/run.ts'
+import { compare, finiteNonnegative, nonnegativeInteger, validEnvelope } from '../shared/records.ts'
+
+export type GameRecord = RunRecord<{ cleared: number; colors: Color[]; asked: Color; attempted: string; reason: 'wrong' | 'timeout' | 'saturated'; elapsedMs: number }>
+export function validateRecord(value: unknown): value is GameRecord {
+  if (!validEnvelope(value, metadata.id)) return false
+  const r = value as GameRecord
+  const d = r.details
+  const mode = r.difficultyId as Difficulty
+  if (!nonnegativeInteger(d.cleared) || !finiteNonnegative(d.elapsedMs) || !Array.isArray(d.colors) || typeof d.attempted !== 'string' || !/^[0-9]*$/.test(d.attempted)) return false
+  const saturated = d.reason === 'saturated'
+  if (!['wrong', 'timeout', 'saturated'].includes(d.reason) || (saturated && d.cleared === 0)) return false
+  const round = d.cleared + (saturated ? 0 : 1)
+  if (round > maximumRounds[mode]) return false
+  const size = sizeFor(round, mode)
+  if (d.colors.length !== size ** 2 || !d.colors.every(c => ['white', ...recallColors].includes(c)) || !recallColors.includes(d.asked)) return false
+  const colored = d.colors.filter(c => c !== 'white').length
+  const blue = d.colors.filter(c => c === 'sky-blue').length
+  const green = d.colors.filter(c => c === 'lime').length
+  const nominal = countFor(round, mode)
+  if (mode === 'pieman') {
+    if (colored !== Math.min(nominal, size ** 2)) return false
+  } else {
+    if (d.asked !== 'sky-blue' || d.colors.includes('light-red') || (mode === 'normal' || round < 10) && green !== 0) return false
+    const lower = Math.max(0, Math.min(size ** 2, Math.round(nominal - 3)))
+    const upper = Math.min(size ** 2, Math.round(nominal + 3))
+    // Green can replace blue or white, so the original blue count lies in this interval.
+    if (blue > upper || blue + green < lower || colored > upper + green) return false
+  }
+  const correct = String(d.colors.filter(c => c === d.asked).length)
+  if (saturated ? size !== finalSize(mode) || colored !== size ** 2 || d.attempted !== correct : d.reason === 'wrong' && d.attempted === correct) return false
+  return d.elapsedMs >= round * 3000 + (d.reason === 'timeout' ? 5000 : 0) && d.elapsedMs <= round * 8000 && r.score === score(d.cleared, mode)
+}
+export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
+  return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(state.cleared, state.difficulty),
+    details: { cleared: state.cleared, colors: state.colors, asked: state.asked, attempted: state.answer, reason: state.reason!, elapsedMs: state.elapsedMs } }
+}
+export const recordRules: RecordRules<GameRecord> = { gameId: metadata.id, validate: validateRecord, compare }

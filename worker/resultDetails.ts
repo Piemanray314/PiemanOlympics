@@ -1,5 +1,8 @@
 // Retain only approved raw scoring fields; extra client text/metadata is discarded.
 const fields: Record<string, string[]> = {
+  'focus-jumble': ['cleared', 'tiles', 'selected', 'wrong', 'elapsedMs'],
+  'focus-cups': ['wins', 'swaps', 'gray', 'red', 'asked', 'selected', 'elapsedMs'],
+  'focus-counting': ['cleared', 'colors', 'asked', 'attempted', 'reason', 'elapsedMs'],
   'memory-numbers': ['completedRounds', 'attempted', 'correct', 'reason', 'elapsedMs'],
   'memory-position': ['area', 'targets', 'guesses', 'elapsedMs'],
   'memory-grid': ['cleared', 'board', 'inputs', 'reason', 'elapsedMs'],
@@ -31,6 +34,8 @@ export function resultDetails(gameId: string, value: unknown) {
     return { averageMs: source.averageMs, rounds: (source.rounds as unknown[]).map(round => pick(round, ['reactionMs', 'awardTenths', 'penaltyPoints', ...extras])) }
   }
   const result = pick(value, fields[gameId])
+  if (gameId === 'focus-jumble') result.tiles = (source.tiles as unknown[]).map(tile => pick(tile, ['id', 'from', 'to', 'blue']))
+  if (gameId === 'focus-cups') result.swaps = (source.swaps as unknown[]).map(swap => pick(swap, ['a', 'b', 'up']))
   if (gameId === 'memory-position') {
     result.area = pick(source.area, ['width', 'height'])
     for (const key of ['targets', 'guesses']) result[key] = (source[key] as unknown[]).map(point => pick(point, ['x', 'y']))

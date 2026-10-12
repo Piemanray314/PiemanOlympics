@@ -19,11 +19,13 @@ import { metadata as numbers } from './memory/numbers/metadata.ts'
 import { metadata as position } from './memory/position/metadata.ts'
 import { metadata as grid } from './memory/grid/metadata.ts'
 import { metadata as absolution } from './memory/absolution/metadata.ts'
+import { metadata as jumble } from './focus/jumble/metadata.ts'
+import { metadata as cups } from './focus/cups/metadata.ts'
+import { metadata as counting } from './focus/counting/metadata.ts'
 import { metadata as basic } from './timing/basic/metadata.ts'
 import { metadata as stopwatch } from './timing/stopwatch/metadata.ts'
 import { metadata as metronome } from './timing/metronome/metadata.ts'
 import { metadata as typing } from './typing/placeholder/metadata.ts'
-import { metadata as puzzle } from './puzzle/placeholder/metadata.ts'
 import { metadata as random } from './random/placeholder/metadata.ts'
 
 // Metadata only: implementations are imported separately by loaders.ts.
@@ -48,10 +50,12 @@ export const gameRegistry: readonly GameMetadata[] = [
   position,
   grid,
   absolution,
+  jumble,
+  cups,
+  counting,
   basic,
   stopwatch,
   metronome,
   typing,
-  puzzle,
   random,
 ]

@@ -119,18 +119,45 @@ try {
       }
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
-      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: 1 })
+      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion })
       const result = await request('/api/v1/submissions', 'POST', { ticketId: ticket.ticketId, record })
       assert.equal(result.status, 'accepted')
-      const memoryBoard = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=1`)
+      const memoryBoard = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
       assert.deepEqual((memoryBoard.entries as { tags: string[] }[])[0].tags, ['impure'])
       memoryPoints += record.score
     }
   }
+  for (const name of ['jumble', 'cups', 'counting']) {
+    const logic = await import(new URL(`../src/games/focus/${name}/logic.ts`, import.meta.url).href)
+    const records = await import(new URL(`../src/games/focus/${name}/records.ts`, import.meta.url).href)
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      let state = logic.transition({ ...logic.initialState, difficulty }, { type: 'start', now: 0 })
+      if (name === 'jumble') {
+        state = logic.transition(state, { type: 'input', now: 4000, id: difficulty === 'normal' ? 1 : 2, round: 0 })
+        state = logic.transition(state, { type: 'tick', now: 5000 })
+      } else if (name === 'cups') {
+        state = logic.transition(state, { type: 'tick', now: 100000 })
+        const target = state.asked === 'gray' ? state.gray : state.red
+        state = logic.transition(state, { type: 'input', now: 100001, id: target === 0 ? 1 : 0, round: 0 })
+        state = logic.transition(state, { type: 'tick', now: 100251 })
+      } else state = logic.transition(state, { type: 'tick', now: 8000 })
+      const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
+      assert(records.validateRecord(record), `${name}/${difficulty}`)
+      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[1])
+      const input = { ticketId: ticket.ticketId, record }
+      const saved = await request('/api/v1/submissions', 'POST', input, users[1])
+      assert.equal(saved.status, 'accepted')
+      assert.deepEqual(await request('/api/v1/submissions', 'POST', input, users[1]), saved)
+      const board = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=1`)
+      assert.deepEqual((board.entries as { tags: string[] }[])[0].tags, ['impure'])
+    }
+  }
   assert.equal((await me()).statistics.lifetimeGames, '14')
+  assert.equal(((await request('/api/v1/me', 'GET', undefined, users[1])).player as Player).statistics.lifetimeGames, '9')
   assert.equal(Number((await me()).statistics.lifetimePoints), Math.round((14 + memoryPoints) * 10) / 10)
   process.stdout.write('Local workerd/D1 smoke passed: numbered accounts, username search/cooldown, zero-point lifetime runs, atomic retries, accepted flagged scores, original timestamps, moderation fallback and aggregates.\n')
   process.stdout.write('All twelve Memory game/difficulty submissions, flags, boards and lifetime aggregates passed against native local D1.\n')
+  process.stdout.write('All nine Focus game/difficulty submissions, idempotent retries and public boards passed against native local D1.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
   for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)

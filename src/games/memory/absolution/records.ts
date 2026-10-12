@@ -9,7 +9,7 @@ import { compare, finiteNonnegative, nonnegativeInteger, validEnvelope } from '.
 
 export type GameRecord = RunRecord<{ elapsedMs: number; mistakes: number; tiles: Tile[]; attempts: Attempt[] }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id)) return false
+  if (!validEnvelope(value, metadata.id, [1, 2])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty
@@ -17,6 +17,7 @@ export function validateRecord(value: unknown): value is GameRecord {
   const count = c.rows * c.columns
   if (!finiteNonnegative(d.elapsedMs) || !nonnegativeInteger(d.mistakes) || !Array.isArray(d.tiles) || d.tiles.length !== count || !Array.isArray(d.attempts)) return false
   if (!d.tiles.every(t => t && standardColors.includes(t.color) && typeof t.symbol === 'string') || new Set(d.tiles.map(t => `${t.color}:${t.symbol}`)).size !== count) return false
+  if (r.scoringVersion === 2 && mode !== 'pieman' && d.tiles.some(t => t.color === 'white')) return false
   if (mode === 'normal' && !d.tiles.every(t => t.symbol === '')) return false
   if (mode !== 'normal' && !d.tiles.every(t => gameSymbols.includes(t.symbol))) return false
   if (mode === 'pieman' && !d.tiles.every(t => t.color === 'white')) return false
@@ -30,7 +31,7 @@ export function validateRecord(value: unknown): value is GameRecord {
     if (attempt.cell === attempt.target) { removed.add(attempt.cell); target = null }
     else { mistakes++; target = attempt.target }
   }
-  return removed.size === count && mistakes === d.mistakes && r.score === score(d.elapsedMs, d.mistakes, mode)
+  return removed.size === count && mistakes === d.mistakes && r.score === score(d.elapsedMs, d.mistakes, mode, r.scoringVersion)
 }
 export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
   return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(state.elapsedMs, state.mistakes, state.difficulty),

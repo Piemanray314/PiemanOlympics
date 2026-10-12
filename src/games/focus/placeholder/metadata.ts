@@ -5,8 +5,8 @@ import { categoryAppearance } from '../../categories.ts'
 export const metadata = {
   id: 'logic-placeholder',
   name: 'Logic game',
-  category: 'puzzle',
-  icon: categoryAppearance.puzzle.icon,
+  category: 'focus',
+  icon: categoryAppearance.focus.icon,
   description: 'A future logic and problem-solving minigame.',
   status: 'coming-soon',
 } as const satisfies GameMetadata

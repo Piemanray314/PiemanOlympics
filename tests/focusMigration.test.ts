@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { readFileSync } from 'node:fs'
+import { LocalDatabase } from '../tooling/sqlite.ts'
+
+test('Focus scoring migration preserves historical ledger/bests, profiles, recovery receipts and lifetime totals', t => {
+  const db = new LocalDatabase()
+  t.after(() => db.close())
+  for (const name of ['0001_accounts', '0002_player_profiles', '0003_spaced_player_names', '0004_level_rankings', '0005_memory_flags']) {
+    db.database.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'))
+  }
+  db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES ('owner','Owner',1,1)")
+  db.database.exec("INSERT INTO deletion_receipts VALUES ('deleted',1,2678400001)")
+  db.database.exec(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status)
+    VALUES ('memory-run','memory-ticket','owner','original-run','memory-absolution','normal',1,50,1000,'{}','original-hash',0,'accepted'),
+    ('speed-run','speed-ticket','owner','original-speed','speed-unity','normal',2,10,2000,'{}','original-speed-hash',0,'accepted')`)
+  const tables = ['submissions', 'player_bests', 'players', 'player_profiles', 'deletion_receipts', 'sqlite_sequence']
+  const before = tables.map(name => db.database.prepare(`SELECT * FROM ${name}`).all())
+  const stats = db.database.prepare('SELECT * FROM player_statistics').get()!
+  db.database.exec(readFileSync(new URL('../migrations/0006_focus_memory_versions.sql', import.meta.url), 'utf8'))
+  assert.deepEqual(tables.map(name => db.database.prepare(`SELECT * FROM ${name}`).all()), before)
+  const after = db.database.prepare('SELECT * FROM player_statistics').get()!
+  assert.equal(after.skill_units, 100)
+  assert.equal(after.extended_units, 100)
+  for (const key of Object.keys(stats).filter(key => key !== 'skill_units' && key !== 'extended_units')) assert.equal(after[key], stats[key])
+  assert.equal(db.database.prepare('SELECT COUNT(*) n FROM profile_scoring').get()!.n, 26)
+  assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(), [])
+})

@@ -17,6 +17,11 @@ test('Absolution makes unique approved boards and applies capped exponential sco
   assert.equal(new Set(hard.map(t => t.color)).size, 5)
   hard.forEach(t => assert.equal(hard.filter(other => other.color === t.color).length, 3))
   assert.ok(makeBoard('pieman').every(t => t.color === 'white'))
+  assert.ok(makeBoard('normal').every(t => t.color !== 'white'))
+  assert.ok(makeBoard('hard').every(t => t.color !== 'white'))
+  assert.equal(score(3000, 0, 'normal', 1), 50)
+  assert.equal(score(8000, 0, 'hard', 1), 100)
+  assert.equal(score(15000, 0, 'pieman', 1), 160)
 })
 test('stopwatch includes memorization; mistakes reveal cells permanently, and every tile still must be removed', () => {
   let state = transition(initialState, { type: 'start', now: 0 })

@@ -11,14 +11,15 @@ export const descriptions = {
   hard: 'Nobody said it will be easy.',
   pieman: "POV: You're larping Ayanokouji.",
 }
-export const config = { normal: { rows: 3, columns: 3, cap: 50, base: 1.25, offset: 3 }, hard: { rows: 3, columns: 5, cap: 100, base: 1.15, offset: 8 }, pieman: { rows: 5, columns: 5, cap: 160, base: 1.1, offset: 15 } }
+export const legacyConfig = { normal: { rows: 3, columns: 3, cap: 50, base: 1.25, offset: 3 }, hard: { rows: 3, columns: 5, cap: 100, base: 1.15, offset: 8 }, pieman: { rows: 5, columns: 5, cap: 160, base: 1.1, offset: 15 } }
+export const config = { normal: { rows: 3, columns: 3, cap: 75, base: 1.1, offset: 5 }, hard: { rows: 3, columns: 5, cap: 125, base: 1.04, offset: 15 }, pieman: { rows: 5, columns: 5, cap: 200, base: 1.01, offset: 30 } }
 export interface Tile { color: PrimaryColor; symbol: string }
-export function score(elapsedMs: number, mistakes: number, difficulty: Difficulty) {
-  const c = config[difficulty]
+export function score(elapsedMs: number, mistakes: number, difficulty: Difficulty, version = SCORING_VERSION) {
+  const c = (version === 1 ? legacyConfig : config)[difficulty]
   return roundPoints(Math.min(c.cap, c.cap * c.base ** (c.offset - elapsedMs / 1000 - mistakes * 3)))
 }
 export function makeBoard(difficulty: Difficulty, random = Math.random): Tile[] {
-  const colors = shuffled(standardColors, random)
+  const colors = shuffled(standardColors.filter(color => color !== 'white'), random)
   const symbols = shuffled(gameSymbols, random)
   if (difficulty === 'normal') return colors.slice(0, 9).map(color => ({ color, symbol: '' }))
   if (difficulty === 'pieman') return symbols.slice(0, 25).map(symbol => ({ color: 'white', symbol }))

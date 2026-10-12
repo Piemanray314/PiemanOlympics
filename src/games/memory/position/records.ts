@@ -7,7 +7,7 @@ import { compare, finiteNonnegative, validEnvelope } from '../shared/records.ts'
 
 export type GameRecord = RunRecord<{ area: Area; targets: Point[]; guesses: Point[]; elapsedMs: number }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id)) return false
+  if (!validEnvelope(value, metadata.id, [1, 2])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty
@@ -18,7 +18,7 @@ export function validateRecord(value: unknown): value is GameRecord {
   if (!(rad > 0) || !Number.isFinite(rad)) return false
   if (![...d.targets, ...d.guesses].every(inside) || !d.targets.every((p, i) => p.x >= rad && p.y >= rad && p.x <= d.area.width - rad && p.y <= d.area.height - rad
     && d.targets.slice(i + 1).every(other => distance(p, other) + 1e-12 >= 20 * rad))) return false
-  return r.score === score(match(d.guesses, d.targets, d.area).reduce((sum, pair) => sum + pair.d, 0), mode)
+  return r.score === score(match(d.guesses, d.targets, d.area).reduce((sum, pair) => sum + pair.d, 0), mode, r.scoringVersion)
 }
 export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
   return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(match(state.guesses, state.targets, state.area).reduce((sum, pair) => sum + pair.d, 0), state.difficulty),

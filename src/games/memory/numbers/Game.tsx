@@ -21,7 +21,7 @@ export default function Game() {
     flushSync(() => dispatch({ type: 'confirm', now: performance.now() }))
     if (current.current.phase === 'active') keyboard.current?.focus({ preventScroll: true })
   }
-  return <MemoryShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
+  return <MemoryShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
     <MemorySurface phase={state.phase}>
       {state.phase === 'title' && <MemoryMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={null} onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         instructions={<><p>Memorize the number{state.difficulty === 'pieman' ? 's' : ''}, then type your answer and press Confirm.</p><p>10 seconds to answer. Any error ends the run.</p>{state.difficulty !== 'normal' && <p>Retain the numbers without typing before recall.</p>}</>} />}
@@ -45,7 +45,7 @@ export default function Game() {
         {state.stage === 'recall' && <button type="button" className="game-button memory-action" onClick={confirm}>Confirm</button>}
       </>}
       {state.phase === 'final' && <MemoryResults score={score(state.completedRounds, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>
-        <p>{state.reason === 'timeout' ? 'Time is up.' : 'Incorrect number.'}</p><dl className="memory-result-details"><dt>Attempted</dt><dd>{state.answer || '—'}</dd><dt>Correct</dt><dd>{state.numbers[state.selected]}</dd></dl>
+        <p>{state.reason === 'timeout' ? 'Time is up.' : 'Incorrect number.'}</p><dl className="memory-result-details"><dt>Attempt</dt><dd>{state.answer || '—'}</dd><dt>Correct</dt><dd>{state.numbers[state.selected]}</dd></dl>
       </MemoryResults>}
     </MemorySurface>
   </MemoryShell>

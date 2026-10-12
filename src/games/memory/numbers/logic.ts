@@ -7,12 +7,13 @@ export const descriptions = {
   hard: 'Well, can you retain it?',
   pieman: 'Prepare for Trouble! Make it Double!',
 }
-export const config = { normal: { start: 1, increment: 1, points: 3 }, hard: { start: 5, increment: 0.5, points: 4 }, pieman: { start: 5, increment: 0.5, points: 6 } }
+export const legacyConfig = { normal: { start: 1, increment: 1, points: 3 }, hard: { start: 5, increment: 0.5, points: 4 }, pieman: { start: 5, increment: 0.5, points: 6 } }
+export const config = { ...legacyConfig, normal: { start: 1, increment: 0.5, points: 3 }, pieman: { start: 4, increment: 1, points: 6 } }
 export const exposureMs = (round: number, difficulty: Difficulty) => Math.min(10, 3 + round * config[difficulty].increment) * 1000
 export const score = (completedRounds: number, difficulty: Difficulty) => config[difficulty].points * completedRounds
-export function minimumElapsedMs(completedRounds: number, difficulty: Difficulty) {
+export function minimumElapsedMs(completedRounds: number, difficulty: Difficulty, version = SCORING_VERSION) {
   const rounds = completedRounds + 1
-  const increment = config[difficulty].increment
+  const increment = (version === 1 ? legacyConfig : config)[difficulty].increment
   const increasing = Math.min(rounds, Math.ceil(7 / increment))
   const exposure = (increasing * 3 + increment * increasing * (increasing - 1) / 2 + (rounds - increasing) * 10) * 1000
   return exposure * (difficulty === 'normal' ? 1 : 2)

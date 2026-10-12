@@ -2,6 +2,12 @@ import type { RunRecord } from '../src/types/records.ts'
 import { assert } from './security.ts'
 import { resultDetails } from './resultDetails.ts'
 import { scoreFlags } from '../src/data/runFlags.ts'
+import { metadata as jumble } from '../src/games/focus/jumble/metadata.ts'
+import { validateRecord as jumbleValidate } from '../src/games/focus/jumble/records.ts'
+import { metadata as cups } from '../src/games/focus/cups/metadata.ts'
+import { validateRecord as cupsValidate } from '../src/games/focus/cups/records.ts'
+import { metadata as counting } from '../src/games/focus/counting/metadata.ts'
+import { validateRecord as countingValidate } from '../src/games/focus/counting/records.ts'
 import { metadata as numbers } from '../src/games/memory/numbers/metadata.ts'
 import { validateRecord as numbersValidate } from '../src/games/memory/numbers/records.ts'
 import { metadata as position } from '../src/games/memory/position/metadata.ts'
@@ -50,10 +56,13 @@ import { metadata as metronome } from '../src/games/timing/metronome/metadata.ts
 import { validateRecord as metronomeValidate } from '../src/games/timing/metronome/records.ts'
 
 export const onlineGames = [
+  { metadata: jumble, validate: jumbleValidate, maxPoints: [75,100,175] },
+  { metadata: cups, validate: cupsValidate, maxPoints: null },
+  { metadata: counting, validate: countingValidate, maxPoints: [79.2,98.8,145.2] },
   { metadata: numbers, validate: numbersValidate, maxPoints: null },
   { metadata: position, validate: positionValidate, maxPoints: [50,100,150] },
   { metadata: memoryGrid, validate: memoryGridValidate, maxPoints: [96,128,192] },
-  { metadata: absolution, validate: absolutionValidate, maxPoints: [50,100,160] },
+  { metadata: absolution, validate: absolutionValidate, maxPoints: [75,125,200] },
   { metadata: simple, validate: simpleValidate, maxPoints: [55,65,75] },
   { metadata: quadrant, validate: quadrantValidate, maxPoints: [55,65,75] },
   { metadata: circles, validate: circlesValidate, maxPoints: [55,65,75] },

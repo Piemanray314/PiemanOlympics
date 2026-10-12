@@ -20,11 +20,14 @@ test('one-to-one matching minimizes total distance globally instead of taking th
   assert.equal(lineOpacity(50), 0)
   assert.equal(lineOpacity(100), 0)
   for (const difficulty of difficulties) {
-    assert.equal(score(75, difficulty), 0)
+    assert.equal(score(75, difficulty, 1), 0)
     assert.equal(score(100, difficulty), 0)
   }
   assert.equal(score(0, 'normal'), 50)
-  assert.equal(score(37.5, 'hard'), 25)
+  assert.equal(score(40, 'hard'), 25)
+  assert.equal(score(50, 'pieman'), 37.5)
+  assert.equal(score(80, 'hard'), 0)
+  assert.equal(score(100, 'pieman'), 0)
   const extreme = match([{ x: 1e308, y: 0 }], [{ x: 0, y: 0 }], { width: 1e308, height: 1 })
   assert.equal(extreme.length, 1)
   assert.equal(score(extreme[0].d, 'normal'), 0)
@@ -32,7 +35,9 @@ test('one-to-one matching minimizes total distance globally instead of taking th
 test('Pieman hides dots at exactly five seconds, accepts only first seven guesses and requires explicit results continuation', () => {
   let state = transition({ ...initialState, difficulty: 'pieman' }, { type: 'start', now: 0, area: { width: 1, height: 1 } })
   state = transition(state, { type: 'tick', now: 5000 })
-  assert.equal(state.stage, 'recall')
+  assert.equal(state.stage, 'memorize')
+  assert.equal(transition(state, { type: 'input', now: 5000, point: { x: 0.5, y: 0.5 } }).guesses.length, 0)
+  state = transition(state, { type: 'recall', now: 5000 })
   state = transition(state, { type: 'input', now: 5001, point: { x: -1, y: 0 } })
   assert.equal(state.guesses.length, 0)
   for (const [i, point] of state.targets.entries()) state = transition(state, { type: 'input', now: 5010 + i, point })

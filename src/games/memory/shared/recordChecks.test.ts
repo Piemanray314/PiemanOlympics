@@ -14,7 +14,7 @@ export function checkStorage<R extends RunRecord>(valid: R, rules: RecordRules<R
   storage.setItem(recordsKey(rules.gameId), 'malformed')
   assert.equal(saveGameRecord(valid, rules, storage), 'failed')
   assert.equal(storage.getItem(recordsKey(rules.gameId)), 'malformed')
-  assert.equal(rules.validate({ ...valid, scoringVersion: 2 }), false)
+  assert.equal(rules.validate({ ...valid, scoringVersion: 999 }), false)
   assert.equal(rules.validate({ ...valid, score: valid.score + 0.1 }), false)
   assert.equal(rules.validate({ ...valid, flags: ['unknown'] }), false)
   assert.equal(rules.compare(valid, { ...valid, runId: 'later', completedAt: '2026-10-13T00:00:00.000Z' }) < 0, true)

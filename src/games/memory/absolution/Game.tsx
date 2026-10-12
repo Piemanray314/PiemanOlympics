@@ -15,21 +15,17 @@ export default function Game() {
   const play = () => dispatch({ type: 'start', now: performance.now() })
   const c = config[state.difficulty]
   const target = state.tiles[state.target]
-  return <MemoryShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
+  return <MemoryShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
     <MemorySurface phase={state.phase}>
       {state.phase === 'title' && <MemoryMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={c.cap} onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         instructions={<><p>Memorize every square, then press Recall. Click the square matching the preview.</p><p>The stopwatch starts at Play. Each incorrect square adds 3 seconds and stays revealed.</p></>} />}
       {state.phase === 'active' && <>
         {state.stage === 'recall' && target && <div className="memory-preview" aria-label="Recall this square" style={{ background: colorHex(target.color), color: colorInk(target.color) }}>{textSymbol(target.symbol)}</div>}
-        <MemoryBoard columns={c.columns}>{state.tiles.map((tile, i) => {
+        <MemoryBoard columns={c.columns} rows={c.rows} onInput={cell => dispatch({ type: 'input', now: performance.now(), cell, target: state.target })} tiles={state.tiles.flatMap((tile, i) => {
           const removed = state.removed.includes(i)
           const show = state.stage === 'memorize' || state.revealed.includes(i)
-          const input = () => dispatch({ type: 'input', now: performance.now(), cell: i, target: state.target })
-          return <button type="button" key={i} className="memory-cell" data-memory-input aria-label={`Square ${i + 1}${removed ? ', removed' : ''}`} disabled={removed || state.stage === 'memorize'}
-            style={{ visibility: removed ? 'hidden' : 'visible', background: colorHex(show ? tile.color : 'white'), color: colorInk(show ? tile.color : 'white') }}
-            onKeyDown={event => { if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault() }}
-            onPointerDown={event => { if (!event.isPrimary || event.button !== 0) return; event.preventDefault(); input() }} onClick={event => { if (event.detail === 0) input() }}>{show ? textSymbol(tile.symbol) : ''}</button>
-        })}</MemoryBoard>
+          return removed ? [] : [{ id: i, color: show ? tile.color : 'white', symbol: show ? tile.symbol : '', label: `Square ${i + 1}`, disabled: state.stage === 'memorize' }]
+        })} />
         <MemoryHud difficulty={state.difficulty} top={<><strong>Elapsed time: {(state.elapsedMs / 1000 + state.mistakes * 3).toFixed(1)}s</strong><span>{state.stage === 'memorize' ? 'Memorize' : `Penalties: +${state.mistakes * 3}s`}</span></>} counter={`Removed: ${state.removed.length}/${state.tiles.length}`} />
         {state.stage === 'memorize' && <button type="button" className="game-button memory-action" onClick={() => dispatch({ type: 'recall', now: performance.now() })}>Recall</button>}
       </>}

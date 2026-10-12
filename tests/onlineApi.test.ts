@@ -53,6 +53,39 @@ async function fixture() {
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 
+test('all Focus modes accept complete runs once and expose only their public result fields', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  for (const name of ['jumble', 'cups', 'counting']) {
+    const logic = await import(new URL(`../src/games/focus/${name}/logic.ts`, import.meta.url).href)
+    const records = await import(new URL(`../src/games/focus/${name}/records.ts`, import.meta.url).href)
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      let state = logic.transition({ ...logic.initialState, difficulty }, { type: 'start', now: 0 })
+      if (name === 'jumble') {
+        state = logic.transition(state, { type: 'input', now: 4000, id: difficulty === 'normal' ? 1 : 2, round: 0 })
+        state = logic.transition(state, { type: 'tick', now: 5000 })
+      } else if (name === 'cups') {
+        state = logic.transition(state, { type: 'tick', now: 100000 })
+        const target = state.asked === 'gray' ? state.gray : state.red
+        state = logic.transition(state, { type: 'input', now: 100001, id: target === 0 ? 1 : 0, round: 0 })
+        state = logic.transition(state, { type: 'tick', now: 100251 })
+      } else state = logic.transition(state, { type: 'tick', now: 8000 })
+      assert.equal(state.phase, 'final')
+      const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
+      const saved = await f.submit(record, user)
+      assert.equal(saved.response.status, 201, `${name}/${difficulty}`)
+      assert.deepEqual((await f.request('/api/v1/submissions', 'POST', saved.input, user)).data, saved.data)
+      const board = await f.request(`/api/v1/leaderboards?gameId=focus-${name}&difficultyId=${difficulty}&scoringVersion=1`)
+      const entry = (board.data!.entries as { tags: string[]; details?: unknown }[])[0]
+      assert.deepEqual(entry.tags, ['impure'])
+      assert.equal(entry.details, undefined)
+    }
+  }
+  const profile = await f.request('/api/v1/me', 'GET', undefined, user)
+  assert.equal((profile.data!.player as { statistics: { lifetimeGames: string } }).statistics.lifetimeGames, '9')
+})
+
 test('all four Memory games submit complete records in every difficulty and update statistics once', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
@@ -86,7 +119,7 @@ test('all four Memory games submit complete records in every difficulty and upda
       assert.equal(saved.response.status, 201)
       const replay = await f.request('/api/v1/submissions', 'POST', saved.input, user)
       assert.deepEqual(replay.data, saved.data)
-      const board = await f.request(`/api/v1/leaderboards?gameId=memory-${name}&difficultyId=${difficulty}&scoringVersion=1`)
+      const board = await f.request(`/api/v1/leaderboards?gameId=memory-${name}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
       assert.deepEqual((board.data!.entries as { tags: string[] }[])[0].tags, ['impure'])
       total += record.score
     }

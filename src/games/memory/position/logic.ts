@@ -15,7 +15,10 @@ export interface Area { width: number; height: number }
 export const radius = (area: Area) => Math.min(area.width, area.height) / 100
 export const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 export const lineOpacity = (d: number) => Math.max(0, Math.min(1, (50 - d) / 45))
-export const score = (d: number, difficulty: Difficulty) => d >= 75 ? 0 : roundPoints(maxPoints[difficulty] * (1 - d / 75) ** 2)
+export function score(d: number, difficulty: Difficulty, version = SCORING_VERSION) {
+  const limit = version === 1 || difficulty === 'normal' ? 75 : difficulty === 'hard' ? 80 : 100
+  return d >= limit ? 0 : roundPoints(maxPoints[difficulty] * (1 - d / limit) ** 2)
+}
 export function spawn(count: number, area: Area, random = Math.random): Point[] {
   const r = radius(area)
   const points: Point[] = []
@@ -61,7 +64,7 @@ export function transition(state: State, action: Action): State {
   if (action.type === 'difficulty') return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state
   if (action.type === 'start') return state.phase !== 'active' ? { ...initialState, phase: 'active', difficulty: state.difficulty, startedAt: action.now, area: action.area, targets: spawn(counts[state.difficulty], action.area, action.random) } : state
   if (state.phase !== 'active' || action.now < state.startedAt + state.elapsedMs) return state
-  const next: State = { ...state, elapsedMs: action.now - state.startedAt, stage: state.stage === 'memorize' && state.difficulty === 'pieman' && action.now >= state.startedAt + 5000 ? 'recall' : state.stage }
+  const next: State = { ...state, elapsedMs: action.now - state.startedAt }
   if (action.type === 'recall' && next.stage === 'memorize') return { ...next, stage: 'recall' }
   if (action.type === 'continue' && next.stage === 'reveal') return { ...next, phase: 'final' }
   if (action.type !== 'input' || next.stage !== 'recall') return next
