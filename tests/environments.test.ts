@@ -74,11 +74,11 @@ test('remote commands select the explicit target and reject deployment from anot
   assert.throws(() => remoteArguments(configs, 'staging', 'deploy', 'dev'), /registered staging origin/)
 })
 
-test('production bootstrap preserves the live domain and address, isolates D1 and protects callback logs', () => {
+test('production submissions preserve the live domain and address, isolate D1 and protect callback logs', () => {
   const config = loadConfigs().production
   assert.equal(config.account_id, '558f74ec8b3bb1ad1fa7d97a9daed978')
   assert.equal(config.d1_databases![0].database_id, 'fa771415-f873-4c58-ab96-da27e50c8656')
-  assert.equal(config.vars!.SUBMISSIONS_ENABLED, 'false')
+  assert.equal(config.vars!.SUBMISSIONS_ENABLED, 'true')
   assert(!Object.hasOwn(config, 'secrets'), 'Allow the first API upload before runtime secrets can be entered')
   for (const mutate of [
     (configs: ReturnType<typeof loadConfigs>) => { configs.production.account_id = 'a'.repeat(32) },
