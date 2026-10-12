@@ -42,12 +42,23 @@ export interface State extends RunState {
   answer: string
   deadline: number
   reason: 'wrong' | 'timeout' | 'saturated' | null
+  automaticRounds: number
+  delayMs: number
 }
-export const initialState: State = { phase: 'title', difficulty: 'normal', startedAt: 0, elapsedMs: 0, stage: 'blank', cleared: 0, size: 4, colors: [], asked: 'sky-blue', correct: '', answer: '', deadline: 0, reason: null }
+export const initialState: State = { phase: 'title', difficulty: 'normal', startedAt: 0, elapsedMs: 0, stage: 'blank', cleared: 0, size: 4, colors: [], asked: 'sky-blue', correct: '', answer: '', deadline: 0, reason: null, automaticRounds: 0, delayMs: 0 }
 export type Action = { type: 'menu' } | { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number; random?: () => number }
-  | { type: 'tick'; now: number } | { type: 'answer'; value: string; now: number } | { type: 'confirm'; now: number; random?: () => number }
+  | { type: 'tick'; now: number; random?: () => number } | { type: 'answer'; value: string; now: number } | { type: 'confirm'; now: number; random?: () => number }
 function board(state: State, now: number, random = Math.random): State {
   return { ...state, ...makeBoard(state.cleared + 1, state.difficulty, random), stage: 'blank', answer: '', deadline: now + 1000 }
+}
+function completeRound(state: State, completedAt: number, presentedAt: number, automatic: boolean, random = Math.random): State {
+  const completed = { ...state, cleared: state.cleared + 1, automaticRounds: state.automaticRounds + (automatic ? 1 : 0) }
+  if (state.size === finalSize(state.difficulty) && state.colors.every(color => color !== 'white')) {
+    return { ...completed, phase: 'final', reason: 'saturated', elapsedMs: completedAt - state.startedAt }
+  }
+  // Credit a delayed callback at its original deadline, but present the next
+  // board now so its flash cannot be skipped while the tab was in the background.
+  return board({ ...completed, delayMs: state.delayMs + Math.max(0, presentedAt - completedAt) }, presentedAt, random)
 }
 export function transition(state: State, action: Action): State {
   if (action.type === 'menu') return { ...initialState, difficulty: state.difficulty }
@@ -56,7 +67,10 @@ export function transition(state: State, action: Action): State {
   if (state.phase !== 'active' || action.now < state.startedAt + state.elapsedMs) return state
   let next: State = { ...state, elapsedMs: action.now - state.startedAt }
   while (next.phase === 'active' && action.now >= next.deadline) {
-    if (next.stage === 'answer') next = { ...next, phase: 'final', reason: 'timeout', elapsedMs: next.deadline - next.startedAt }
+    if (next.stage === 'answer') {
+      if (next.answer === next.correct) return completeRound(next, next.deadline, action.now, true, 'random' in action ? action.random : undefined)
+      return { ...next, phase: 'final', reason: 'timeout', elapsedMs: next.deadline - next.startedAt }
+    }
     else if (next.stage === 'blank') next = { ...next, stage: 'flash', deadline: next.deadline + 1000 }
     else if (next.stage === 'flash') next = { ...next, stage: 'wait', deadline: next.deadline + 1000 }
     else next = { ...next, stage: 'answer', deadline: next.deadline + 5000 }
@@ -65,6 +79,5 @@ export function transition(state: State, action: Action): State {
   if (action.type === 'answer') return { ...next, answer: action.value.replace(/[^0-9]/g, '') }
   if (action.type !== 'confirm') return next
   if (next.answer !== next.correct) return { ...next, phase: 'final', reason: 'wrong' }
-  const completed = { ...next, cleared: next.cleared + 1 }
-  return next.size === finalSize(next.difficulty) && next.colors.every(color => color !== 'white') ? { ...completed, phase: 'final', reason: 'saturated' } : board(completed, action.now, action.random)
+  return completeRound(next, action.now, action.now, false, action.random)
 }

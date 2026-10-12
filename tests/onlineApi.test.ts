@@ -69,14 +69,20 @@ test('all Focus modes accept complete runs once and expose only their public res
         state = logic.transition(state, { type: 'tick', now: 100000 })
         const target = state.asked === 'gray' ? state.gray : state.red
         state = logic.transition(state, { type: 'input', now: 100001, id: target === 0 ? 1 : 0, round: 0 })
-        state = logic.transition(state, { type: 'tick', now: 100251 })
-      } else state = logic.transition(state, { type: 'tick', now: 8000 })
+        state = logic.transition(state, { type: 'tick', now: 101251 })
+      } else {
+        state = logic.transition(state, { type: 'answer', value: state.correct, now: 3000 })
+        state = logic.transition(state, { type: 'tick', now: 8000 })
+        assert.equal(state.cleared, 1)
+        assert.equal(state.automaticRounds, 1)
+        state = logic.transition(state, { type: 'tick', now: 16000 })
+      }
       assert.equal(state.phase, 'final')
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       const saved = await f.submit(record, user)
       assert.equal(saved.response.status, 201, `${name}/${difficulty}`)
       assert.deepEqual((await f.request('/api/v1/submissions', 'POST', saved.input, user)).data, saved.data)
-      const board = await f.request(`/api/v1/leaderboards?gameId=focus-${name}&difficultyId=${difficulty}&scoringVersion=1`)
+      const board = await f.request(`/api/v1/leaderboards?gameId=focus-${name}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
       const entry = (board.data!.entries as { tags: string[]; details?: unknown }[])[0]
       assert.deepEqual(entry.tags, ['impure'])
       assert.equal(entry.details, undefined)

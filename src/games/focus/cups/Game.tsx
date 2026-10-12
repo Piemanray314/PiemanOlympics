@@ -15,12 +15,12 @@ export default function Game() {
   const play = () => dispatch({ type: 'start', now: performance.now() })
   const c = settings(state.wins + 1, state.difficulty)
   const now = state.startedAt + state.elapsedMs
-  const opacity = state.stage === 'fade-in' ? Math.max(0, Math.min(1, 1 - (state.deadline - now) / 1000)) : state.stage === 'fade-out' ? Math.max(0, Math.min(1, (state.deadline - now) / 250)) : 1
+  const opacity = state.stage === 'reveal' ? 0 : state.stage === 'fade-in' ? Math.max(0, Math.min(1, 1 - (state.deadline - now) / 1000)) : state.stage === 'fade-out' ? Math.max(0, Math.min(1, (state.deadline - now) / 250)) : 1
   const ball = (id: number, color: 'light-gray' | 'light-red') => {
     const p = cupPosition(id, state)
     return <circle cx={p.x + 0.5} cy={p.y + 1.3} r={CUP_DIAMETER / 4} fill={colorHex(color)} />
   }
-  return <FocusShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
+  return <FocusShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
     <FocusSurface phase={state.phase}>
       {state.phase === 'title' && <FocusMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={null}
         onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play} instructions={<><p>Track the hidden marble and select its cup after the shuffle.</p>{state.difficulty === 'pieman' && <p>Select the requested gray or red marble.</p>}<p>Softcap: {score(softcapWins(state.difficulty), state.difficulty)} points. Further wins earn one tenth of the usual points.</p><p>One incorrect cup ends the run.</p></>} />}
@@ -37,7 +37,7 @@ export default function Game() {
               onClick={event => { if (state.stage === 'choose' && event.detail === 0) input() }} />
           })}
         </svg></div>
-        <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.wins, state.difficulty).toFixed(1)}{state.wins >= softcapWins(state.difficulty) && ' · Softcapped'}</strong><span>{state.stage === 'choose' ? `Select ${state.asked === 'gray' ? 'Gray' : 'Red'}` : state.stage === 'fade-out' ? state.won ? 'Correct!' : 'Incorrect cup' : 'Keep track'}</span></>}
+        <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.wins, state.difficulty).toFixed(1)}{state.wins >= softcapWins(state.difficulty) && ' · Softcapped'}</strong><span>{state.stage === 'choose' ? `Select ${state.asked === 'gray' ? 'Gray' : 'Red'}` : state.stage === 'fade-out' || state.stage === 'reveal' ? state.won ? 'Correct!' : 'Incorrect cup' : 'Keep track'}</span></>}
           counter={`Round: ${state.wins + 1} · Cups: ${c.cups}`} />
       </>}
       {state.phase === 'final' && <FocusResults score={score(state.wins, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>

@@ -17,6 +17,8 @@ export function settings(round: number, mode: Difficulty): Settings {
 }
 export interface Swap { a: number; b: number; up: boolean }
 export const swapLength = (swap: Swap) => Math.abs(swap.a - swap.b) + (Math.abs(swap.a - swap.b) === 1 ? 0 : 2 * CUP_DIAMETER)
+export const swapDuration = (swap: Swap, c: Settings, version = SCORING_VERSION) => c.adjacentMs * (version === 1 ? swapLength(swap) : 1)
+export const revealMs = (round: number) => 1000 / 1.1 ** (round - 1)
 // Constant distance per millisecond, including the vertical detours.
 export function swapPosition(from: number, to: number, up: boolean, fraction: number) {
   const delta = Math.abs(to - from)
@@ -29,7 +31,7 @@ export function swapPosition(from: number, to: number, up: boolean, fraction: nu
   return { x: to, y: y * (1 - (distance - CUP_DIAMETER - delta) / CUP_DIAMETER) }
 }
 export interface State extends RunState {
-  stage: 'fade-in' | 'shuffle' | 'rest' | 'choose' | 'fade-out'
+  stage: 'fade-in' | 'shuffle' | 'rest' | 'choose' | 'fade-out' | 'reveal'
   wins: number
   positions: number[]
   swaps: Swap[]
@@ -63,7 +65,7 @@ export function cupPosition(id: number, state: State) {
   if (state.stage !== 'shuffle') return { x: slot, y: 0 }
   const swap = state.swaps[state.shuffle]
   if (slot !== swap.a && slot !== swap.b) return { x: slot, y: 0 }
-  const duration = swapLength(swap) * c.adjacentMs
+  const duration = swapDuration(swap, c)
   const fraction = Math.max(0, Math.min(1, 1 - (state.deadline - state.startedAt - state.elapsedMs) / duration))
   return swapPosition(slot, slot === swap.a ? swap.b : swap.a, slot === swap.a ? swap.up : !swap.up, fraction)
 }
@@ -76,11 +78,15 @@ export function transition(state: State, action: Action): State {
   const c = settings(next.wins + 1, next.difficulty)
   while (next.phase === 'active' && next.stage !== 'choose' && action.now >= next.deadline) {
     if (next.stage === 'fade-out') {
+      next = { ...next, stage: 'reveal', deadline: next.deadline + revealMs(next.wins + 1) }
+      continue
+    }
+    if (next.stage === 'reveal') {
       if (!next.won) return { ...next, phase: 'final', elapsedMs: next.deadline - next.startedAt }
       // Present the next board now; delayed frames cannot skip its memorization.
       return board({ ...next, wins: next.wins + 1 }, action.now, action.random)
     }
-    if (next.stage === 'fade-in' || next.stage === 'rest') next = { ...next, stage: 'shuffle', deadline: next.deadline + swapLength(next.swaps[next.shuffle]) * c.adjacentMs }
+    if (next.stage === 'fade-in' || next.stage === 'rest') next = { ...next, stage: 'shuffle', deadline: next.deadline + swapDuration(next.swaps[next.shuffle], c) }
     else {
       const swap = next.swaps[next.shuffle]
       const positions = next.positions.map(p => p === swap.a ? swap.b : p === swap.b ? swap.a : p)
@@ -91,12 +97,13 @@ export function transition(state: State, action: Action): State {
   if (action.type !== 'input' || next.stage !== 'choose' || action.round !== next.wins || !Number.isInteger(action.id) || action.id < 0 || action.id >= c.cups) return next
   return { ...next, stage: 'fade-out', selected: action.id, won: action.id === (next.asked === 'gray' ? next.gray : next.red), deadline: action.now + 250 }
 }
-export function minimumElapsedMs(wins: number, mode: Difficulty) {
+export function minimumElapsedMs(wins: number, mode: Difficulty, version = SCORING_VERSION) {
   // Animation/rest tails converge; fades remain 1.25 seconds every round.
   let total = (wins + 1) * 1250
   for (let round = 1; round <= Math.min(wins + 1, 400); round++) {
     const c = settings(round, mode)
     total += c.shuffles * c.adjacentMs + (c.shuffles - 1) * c.restMs
+    if (version >= 2) total += revealMs(round)
   }
   return total
 }

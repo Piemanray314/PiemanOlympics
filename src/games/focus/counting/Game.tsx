@@ -23,11 +23,11 @@ export default function Game() {
   }
   const answer = state.phase === 'active' && state.stage === 'answer'
   const name = state.asked === 'lime' ? 'green' : state.asked === 'light-red' ? 'red' : 'blue'
-  return <FocusShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
+  return <FocusShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
     <FocusSurface phase={state.phase}>
       {state.phase === 'title' && <FocusMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints(state.difficulty)}
-        onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play} instructions={<><p>Count the colored squares, then type the requested count and press Confirm.</p><p>5 seconds to answer. Any error ends the run.</p><p>Points become Softcapped after 20 cleared boards. Finish when the final board is fully colored.</p></>} />}
-      {state.phase !== 'final' && <div className="focus-numbers" data-stage={state.stage} style={!answer ? { visibility: 'hidden' } : undefined}>
+        onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play} instructions={<><p>Count the colored squares, then type the requested count and press Confirm.</p><p>5 seconds to answer. A correct answer also counts when time runs out. Any error ends the run.</p><p>Points become Softcapped after 20 cleared boards. Finish when the final board is fully colored.</p></>} />}
+      {state.phase !== 'final' && <div className="focus-numbers" data-stage={state.stage} style={state.phase === 'title' ? { visibility: 'hidden' } : undefined}>
         {answer && <div className={`focus-number${state.answer ? '' : ' focus-number-hint'}`} aria-hidden="true">{state.answer || `How many ${name} squares?`}</div>}
         <input ref={keyboard} className="focus-number focus-number-input" aria-label={`Count ${name} squares`} inputMode="numeric" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false}
           style={{ position: 'absolute', inset: 0, opacity: 0, pointerEvents: answer ? 'auto' : 'none', height: '100%' }} tabIndex={answer ? 0 : -1} value={state.answer}

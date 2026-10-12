@@ -139,8 +139,14 @@ try {
         state = logic.transition(state, { type: 'tick', now: 100000 })
         const target = state.asked === 'gray' ? state.gray : state.red
         state = logic.transition(state, { type: 'input', now: 100001, id: target === 0 ? 1 : 0, round: 0 })
-        state = logic.transition(state, { type: 'tick', now: 100251 })
-      } else state = logic.transition(state, { type: 'tick', now: 8000 })
+        state = logic.transition(state, { type: 'tick', now: 101251 })
+      } else {
+        state = logic.transition(state, { type: 'answer', value: state.correct, now: 3000 })
+        state = logic.transition(state, { type: 'tick', now: 8000 })
+        assert.equal(state.cleared, 1)
+        assert.equal(state.automaticRounds, 1)
+        state = logic.transition(state, { type: 'tick', now: 16000 })
+      }
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[1])
@@ -148,7 +154,7 @@ try {
       const saved = await request('/api/v1/submissions', 'POST', input, users[1])
       assert.equal(saved.status, 'accepted')
       assert.deepEqual(await request('/api/v1/submissions', 'POST', input, users[1]), saved)
-      const board = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=1`)
+      const board = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
       assert.deepEqual((board.entries as { tags: string[] }[])[0].tags, ['impure'])
     }
   }

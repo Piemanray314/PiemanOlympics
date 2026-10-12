@@ -5,9 +5,9 @@ import type { Color, State } from './logic.ts'
 import type { Difficulty } from '../shared/run.ts'
 import { compare, finiteNonnegative, nonnegativeInteger, validEnvelope } from '../shared/records.ts'
 
-export type GameRecord = RunRecord<{ cleared: number; colors: Color[]; asked: Color; attempted: string; reason: 'wrong' | 'timeout' | 'saturated'; elapsedMs: number }>
+export type GameRecord = RunRecord<{ cleared: number; colors: Color[]; asked: Color; attempted: string; reason: 'wrong' | 'timeout' | 'saturated'; elapsedMs: number; automaticRounds?: number; delayMs?: number }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id)) return false
+  if (!validEnvelope(value, metadata.id, [1, 2])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty
@@ -33,10 +33,19 @@ export function validateRecord(value: unknown): value is GameRecord {
   }
   const correct = String(d.colors.filter(c => c === d.asked).length)
   if (saturated ? size !== finalSize(mode) || colored !== size ** 2 || d.attempted !== correct : d.reason === 'wrong' && d.attempted === correct) return false
-  return d.elapsedMs >= round * 3000 + (d.reason === 'timeout' ? 5000 : 0) && d.elapsedMs <= round * 8000 && r.score === score(d.cleared, mode)
+  let automatic = 0
+  let delay = 0
+  if (r.scoringVersion === 2) {
+    if (!nonnegativeInteger(d.automaticRounds) || d.automaticRounds > d.cleared || !finiteNonnegative(d.delayMs)
+      || (d.automaticRounds === 0 && d.delayMs !== 0) || (d.reason === 'timeout' && d.attempted === correct)) return false
+    automatic = d.automaticRounds
+    delay = d.delayMs
+  }
+  const elapsed = d.elapsedMs - delay
+  return elapsed >= round * 3000 + automatic * 5000 + (d.reason === 'timeout' ? 5000 : 0) && elapsed <= round * 8000 && r.score === score(d.cleared, mode)
 }
 export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
   return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(state.cleared, state.difficulty),
-    details: { cleared: state.cleared, colors: state.colors, asked: state.asked, attempted: state.answer, reason: state.reason!, elapsedMs: state.elapsedMs } }
+    details: { cleared: state.cleared, colors: state.colors, asked: state.asked, attempted: state.answer, reason: state.reason!, elapsedMs: state.elapsedMs, automaticRounds: state.automaticRounds, delayMs: state.delayMs } }
 }
 export const recordRules: RecordRules<GameRecord> = { gameId: metadata.id, validate: validateRecord, compare }

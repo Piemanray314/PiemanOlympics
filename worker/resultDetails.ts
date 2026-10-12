@@ -34,6 +34,10 @@ export function resultDetails(gameId: string, value: unknown) {
     return { averageMs: source.averageMs, rounds: (source.rounds as unknown[]).map(round => pick(round, ['reactionMs', 'awardTenths', 'penaltyPoints', ...extras])) }
   }
   const result = pick(value, fields[gameId])
+  if (gameId === 'focus-counting' && Object.hasOwn(source, 'automaticRounds')) {
+    result.automaticRounds = source.automaticRounds
+    result.delayMs = source.delayMs
+  }
   if (gameId === 'focus-jumble') result.tiles = (source.tiles as unknown[]).map(tile => pick(tile, ['id', 'from', 'to', 'blue']))
   if (gameId === 'focus-cups') result.swaps = (source.swaps as unknown[]).map(swap => pick(swap, ['a', 'b', 'up']))
   if (gameId === 'memory-position') {

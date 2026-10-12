@@ -7,7 +7,7 @@ import { compare, finiteNonnegative, nonnegativeInteger, validEnvelope } from '.
 
 export type GameRecord = RunRecord<{ wins: number; swaps: Swap[]; gray: number; red: number | null; asked: 'gray' | 'red'; selected: number; elapsedMs: number }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id)) return false
+  if (!validEnvelope(value, metadata.id, [1, 2])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty
@@ -18,7 +18,7 @@ export function validateRecord(value: unknown): value is GameRecord {
   if (mode === 'pieman' ? !cup(d.red) || d.red === d.gray : d.red !== null || d.asked !== 'gray') return false
   if (d.selected === (d.asked === 'gray' ? d.gray : d.red) || d.swaps.length !== c.shuffles
     || !d.swaps.every(s => s && cup(s.a) && cup(s.b) && s.a !== s.b && typeof s.up === 'boolean')) return false
-  return d.elapsedMs + 1e-7 >= minimumElapsedMs(d.wins, mode) && r.score === score(d.wins, mode)
+  return d.elapsedMs + 1e-7 >= minimumElapsedMs(d.wins, mode, r.scoringVersion) && r.score === score(d.wins, mode)
 }
 export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
   return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(state.wins, state.difficulty),

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CUP_DIAMETER, initialState, score, settings, swapLength, swapPosition, transition } from './logic.ts'
+import { CUP_DIAMETER, initialState, revealMs, score, settings, swapDuration, swapLength, swapPosition, transition } from './logic.ts'
 import { scoreFlags } from '../../../data/runFlags.ts'
 
 test('Cups increases shuffles/cups at approved thresholds and softcaps without ending', () => {
@@ -41,6 +41,32 @@ test('Cups tracks distinct marbles, ignores early/repeated input and concludes o
   assert.equal(state.stage, 'fade-out')
   assert.equal(transition(state, { type: 'input', now: 100002, id: state.gray, round: 0 }).won, false)
   state = transition(state, { type: 'tick', now: 100251 })
+  assert.equal(state.stage, 'reveal')
+  assert.equal(state.phase, 'active')
+  assert.equal(transition(state, { type: 'input', now: 100300, id: state.gray, round: 0 }).stage, 'reveal')
+  state = transition(state, { type: 'tick', now: 101251 })
   assert.equal(state.phase, 'final')
   assert.equal(transition(state, { type: 'menu' }).swaps.length, 0)
+})
+
+test('all cup swaps share a duration while reveal holds scale with round speed', () => {
+  for (const mode of ['normal', 'hard', 'pieman'] as const) for (const round of [1, 2, 10, 30]) {
+    const c = settings(round, mode)
+    assert.equal(swapDuration({ a: 0, b: 1, up: true }, c), c.adjacentMs)
+    assert.equal(swapDuration({ a: 0, b: c.cups - 1, up: false }, c), c.adjacentMs)
+    assert.ok(swapDuration({ a: 0, b: c.cups - 1, up: false }, c, 1) > c.adjacentMs)
+    assert.equal(revealMs(round), 1000 / 1.1 ** (round - 1))
+  }
+  let state = transition(initialState, { type: 'start', now: 0, random: () => 0.2 })
+  state = transition(state, { type: 'tick', now: 10000 })
+  state = transition(state, { type: 'input', now: 10001, id: state.gray, round: 0 })
+  state = transition(state, { type: 'tick', now: 10251 })
+  assert.equal(state.stage, 'reveal')
+  assert.equal(state.wins, 0)
+  assert.equal(state.deadline, 11251)
+  assert.equal(transition(state, { type: 'tick', now: 11250 }).stage, 'reveal')
+  state = transition(state, { type: 'tick', now: 50000, random: () => 0.2 })
+  assert.equal(state.wins, 1)
+  assert.equal(state.stage, 'fade-in')
+  assert.equal(state.deadline, 51000)
 })

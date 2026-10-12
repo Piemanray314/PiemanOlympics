@@ -8,6 +8,6 @@ export const metadata = {
   icon: categoryAppearance.focus.icon,
   description: 'Identify the cup the circle is hidden under. No sleight of hand, I promise !',
   status: 'available',
-  scoringVersion: 1,
+  scoringVersion: 2,
   scorePrecision: 1,
 } as const satisfies GameMetadata

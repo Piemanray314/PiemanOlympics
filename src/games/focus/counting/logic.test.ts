@@ -21,8 +21,11 @@ test('Counting uses the five-second absolute answer deadline and strictly numeri
   state = transition(state, { type: 'answer', value: '1x0', now: 3010 })
   assert.equal(state.answer, '10')
   assert.equal(state.deadline, 8010)
-  assert.equal(transition(state, { type: 'confirm', now: 8010 }).reason, 'timeout')
-  assert.equal(transition(state, { type: 'tick', now: 99000 }).elapsedMs, 8000)
+  assert.equal(transition(state, { type: 'confirm', now: 8010 }).cleared, 1)
+  const delayed = transition(state, { type: 'tick', now: 99000, random: () => 0 })
+  assert.equal(delayed.cleared, 1)
+  assert.equal(delayed.stage, 'blank')
+  assert.equal(delayed.delayMs, 90990)
 })
 test('Counting only ends on a saturated final board, with correct per-color counts', () => {
   for (const difficulty of ['normal', 'hard', 'pieman'] as const) {
@@ -44,4 +47,36 @@ test('Counting only ends on a saturated final board, with correct per-color coun
   assert.equal(hard.correct, '0')
   assert.ok(hard.colors.every(c => c === 'lime'))
   assert.ok(makeBoard(9, 'hard', () => 0).colors.every(c => c !== 'lime'))
+})
+
+test('Counting accepts only the answer stored before the deadline and ignores late corrections', () => {
+  const started = transition(initialState, { type: 'start', now: 0, random: () => 0 })
+  const correct = transition(started, { type: 'answer', now: 7999, value: started.correct })
+  const accepted = transition(correct, { type: 'answer', now: 8000, value: '999' })
+  assert.equal(accepted.cleared, 1)
+  assert.equal(accepted.automaticRounds, 1)
+  assert.equal(accepted.stage, 'blank')
+  assert.equal(accepted.answer, '')
+  const empty = transition(started, { type: 'answer', now: 8000, value: started.correct })
+  assert.equal(empty.reason, 'timeout')
+  assert.equal(empty.cleared, 0)
+  assert.equal(empty.answer, '')
+  const wrong = transition(started, { type: 'answer', now: 7999, value: '999' })
+  assert.equal(transition(wrong, { type: 'tick', now: 10000 }).reason, 'timeout')
+})
+
+test('automatic deadline wins can finish a saturated board and delayed callbacks do not skip the next board', () => {
+  let now = 0
+  let state = transition({ ...initialState, difficulty: 'pieman' }, { type: 'start', now, random: () => 0.75 })
+  for (let round = 1; round <= 62; round++) {
+    state = transition(state, { type: 'answer', now: now + 3000, value: state.correct })
+    now += 8000
+    state = transition(state, { type: 'tick', now, random: () => 0.75 })
+    assert.equal(state.cleared, round)
+    assert.equal(state.automaticRounds, round)
+  }
+  assert.equal(state.phase, 'final')
+  assert.equal(state.reason, 'saturated')
+  assert.equal(state.delayMs, 0)
+  assert.equal(state.elapsedMs, 496000)
 })
