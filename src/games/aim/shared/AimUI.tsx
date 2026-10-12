@@ -9,10 +9,10 @@ import { difficultyNames, type Difficulty } from './run.ts'
 import { contains, fitArea, type Area, type Point } from './geometry.ts'
 import './aim.css'
 
-export function AimShell<R extends RunRecord>({ title, difficulty, rules, stored, scoringVersion, precision, children }: {
-  title: string; difficulty: Difficulty; rules: RecordRules<R>; stored: { records: R[]; available: boolean }; scoringVersion: number; precision: 0 | 1 | 2; children: ReactNode
+export function AimShell<R extends RunRecord>({ title, difficulty, rules, stored, scoringVersion, precision, children, onMenu }: {
+  title: string; difficulty: Difficulty; rules: RecordRules<R>; stored: { records: R[]; available: boolean }; scoringVersion: number; precision: 0 | 1 | 2; children: ReactNode; onMenu: () => void
 }) {
-  return <GameLayout title={title} personalRecords={<PersonalLeaderboard records={personalTopTen(stored.records, difficulty, scoringVersion, rules)} precision={precision} mode={difficultyNames[difficulty]} unavailable={!stored.available} />}
+  return <GameLayout title={title} onMenu={onMenu} personalRecords={<PersonalLeaderboard records={personalTopTen(stored.records, difficulty, scoringVersion, rules)} precision={precision} mode={difficultyNames[difficulty]} unavailable={!stored.available} />}
     onlineLeaderboard={<OnlineLeaderboard />}>{children}</GameLayout>
 }
 export function AimMenu({ title, difficulty, descriptions, maxPoints, instructions, onDifficulty, onPlay }: {

@@ -5,9 +5,9 @@ const metrics = { skill: 'skill_units', extended: 'extended_units', games: 'life
 const reserved = new Set(['admin', 'administrator', 'moderator', 'support', 'system', 'api', 'auth', 'privacy', 'terms', 'leaderboards'])
 export function customUsername(value: unknown) {
   assert(typeof value === 'string', 400, 'Expected a username')
-  const username = value.trim().toLowerCase()
-  assert(/^[a-z0-9._]{2,32}$/.test(username) && !username.includes('..'), 400, 'Use 2–32 letters, digits, underscores or periods, without consecutive periods')
-  assert(!reserved.has(username) && !/^player\d+$/.test(username), 400, 'That username is reserved')
+  const username = value.trim()
+  assert(!reserved.has(username.toLowerCase()) && !/^player ?\d+$/i.test(username), 400, 'That username is reserved')
+  assert(/^[a-z0-9._]{2,32}$/i.test(username) && !username.includes('..'), 400, 'Use 2–32 letters, digits, underscores or periods, without consecutive periods')
   return username
 }
 export function points(units: bigint) {
@@ -26,7 +26,7 @@ export function playerLevel(units: bigint) {
   }
   const start = threshold(lower)
   const next = threshold(lower + 1n)
-  return { level: String(lower), progressPercent: Number((units - start) * 10000n / (next - start)) / 100, pointsToNextLevel: points(next - units) }
+  return { level: String(lower), progressPercent: Number((units - start) * 10000n / (next - start)) / 100, pointsToNextLevel: points(next - units), nextLevelPoints: points(next) }
 }
 // Three covering-index ranges rather than window-ranking all participants.
 function rankExpression(column: string, alias: string) {
@@ -66,17 +66,17 @@ export async function changeUsername(env: Env, id: string, input: unknown, now: 
   await rateLimit(env, `username:${id}`, 10, now)
   const row = await env.DB.prepare('SELECT username, username_changed_at FROM player_profiles WHERE player_id = ?').bind(id).first<{ username: string; username_changed_at: number | null }>()
   assert(row, 404, 'Player unavailable')
-  assert(row.username.toLowerCase() !== username, 400, 'Choose a different username')
+  assert(row.username !== username, 400, 'Choose a different username')
   assert(row.username_changed_at === null || row.username_changed_at + 86400000 <= now, 429, 'Usernames can change once every 24 hours')
   try {
     const changed = await env.DB.prepare(`UPDATE player_profiles SET username = ?, username_changed_at = ? WHERE player_id = ?
-      AND (username_changed_at IS NULL OR username_changed_at <= ?) AND username != ? COLLATE NOCASE
+      AND (username_changed_at IS NULL OR username_changed_at <= ?) AND username != ? COLLATE BINARY
       AND EXISTS(SELECT 1 FROM players WHERE id = ? AND status = 'active') RETURNING username`)
       .bind(username, now, id, now - 86400000, username, id).first()
     assert(changed, 409, 'Account or username settings changed. Refresh and try again.')
   } catch (error) {
-    const conflict = await env.DB.prepare('SELECT player_id FROM player_profiles WHERE username = ? COLLATE NOCASE').bind(username).first()
-    assert(!conflict, 409, 'That username is already taken')
+    const conflict = await env.DB.prepare('SELECT player_id FROM player_profiles WHERE username = ? COLLATE NOCASE').bind(username).first<{ player_id: string }>()
+    assert(!conflict || conflict.player_id === id, 409, 'That username is already taken')
     throw error
   }
   return { username, usernameNextChangeAt: now + 86400000 }
@@ -84,7 +84,7 @@ export async function changeUsername(env: Env, id: string, input: unknown, now: 
 export async function searchPlayers(env: Env, value: string) {
   const query = value.trim().toLowerCase()
   if (!query) return { players: [] }
-  assert(/^[a-z0-9._]{2,32}$/.test(query), 400, 'Search with 2–32 username characters')
+  assert(/^[a-z0-9._ ]{2,32}$/.test(query), 400, 'Search with 2–32 username characters')
   const { results } = await env.DB.prepare(`SELECT p.id, n.username, CAST(n.account_number AS TEXT) accountNumber, p.avatar_url avatarUrl FROM player_profiles n JOIN players p ON p.id = n.player_id
     WHERE n.username >= ? COLLATE NOCASE AND n.username < ? COLLATE NOCASE AND p.status = 'active' AND p.profile_suppressed = 0 ORDER BY n.username COLLATE NOCASE LIMIT 20`)
     .bind(query, `${query}\uffff`).all()

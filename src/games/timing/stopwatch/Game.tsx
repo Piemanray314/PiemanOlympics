@@ -16,7 +16,7 @@ export default function Game() {
   const play = () => dispatch({ type: 'start', now: performance.now() })
   const last = state.attempts.at(-1)
   const points = score(state.attempts, state.difficulty)
-  return <TimingShell title={metadata.name} difficulty={state.difficulty} rules={recordRules} stored={stored} version={metadata.scoringVersion}>
+  return <TimingShell title={metadata.name} onMenu={() => dispatch({ type: 'menu' })} difficulty={state.difficulty} rules={recordRules} stored={stored} version={metadata.scoringVersion}>
     <TimingSurface phase={state.phase} label="Stopwatch timing play area" onInput={() => dispatch({ type: 'input', now: performance.now() })}
       onContinue={() => dispatch({ type: 'continue', now: performance.now() })}>
       {state.phase === 'title' && <TimingMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}

@@ -28,7 +28,7 @@ export default function Game() {
   const points = score(state.hits, state.difficulty)
   const error = averageError(state.hits)
   const hitCount = state.hits.filter(value => value !== null).length
-  return <TimingShell title={metadata.name} difficulty={state.difficulty} rules={recordRules} stored={stored} version={metadata.scoringVersion}>
+  return <TimingShell title={metadata.name} onMenu={() => dispatch({ type: 'menu' })} difficulty={state.difficulty} rules={recordRules} stored={stored} version={metadata.scoringVersion}>
     <TimingSurface phase={state.phase} label="Basic timing play area" onInput={() => dispatch({ type: 'input', now: performance.now() })}>
       {state.phase === 'title' && <TimingMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
         onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}

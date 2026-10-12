@@ -52,7 +52,7 @@ try {
   const me = async () => (await request('/api/v1/me')).player as Player
   const fresh = await me()
   assert.equal(fresh.id, users[0].id)
-  assert.equal(fresh.username, `Player${fresh.accountNumber}`)
+  assert.equal(fresh.username, `Player ${fresh.accountNumber}`)
   assert.equal(fresh.statistics.lifetimeGames, '0')
   const username = `local_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
   await request('/api/v1/me/username', 'PATCH', { username })

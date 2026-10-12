@@ -17,7 +17,7 @@ export default function Game() {
   useSpeedTimer(state.phase === 'active' ? Infinity : null, tick)
   const play = () => dispatch({ type: 'start', now: performance.now() })
   const target = state.cells.find((cell) => cell.id === state.target)
-  return <SpeedShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
+  return <SpeedShell title={metadata.name} onMenu={() => dispatch({ type: 'menu' })} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
     <SpeedSurface className="speed-match-remove" phase={state.phase}>
       {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={config[state.difficulty].cap}
         onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}

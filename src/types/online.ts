@@ -6,6 +6,7 @@ export interface OnlineStatistics {
   level: string
   progressPercent: number
   pointsToNextLevel: string
+  nextLevelPoints: string
   skillRank: number | null
   extendedSkillRank: number | null
   lifetimeGamesRank: number | null

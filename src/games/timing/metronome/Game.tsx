@@ -51,8 +51,14 @@ export default function Game() {
     }
   }
   const points = score(state.clicks, state.bpm, state.difficulty)
+  const menu = () => {
+    operation.current++
+    audio.current?.stop()
+    setError(null)
+    dispatch({ type: 'menu' })
+  }
   const feedback = state.lastError === null ? cue(state.elapsedMs, state.bpm, state.difficulty) : signedMs(state.lastError)
-  return <TimingShell title={metadata.name} difficulty={state.difficulty} rules={recordRules} stored={stored} version={metadata.scoringVersion}>
+  return <TimingShell title={metadata.name} onMenu={menu} difficulty={state.difficulty} rules={recordRules} stored={stored} version={metadata.scoringVersion}>
     <TimingSurface phase={state.phase} label="Metronome timing play area" onInput={() => dispatch({ type: 'input', now: performance.now() })}
       pulse={state.elapsedMs - state.pulseAt < 120 && ['warmup', 'active'].includes(state.phase)}>
       {state.phase === 'title' && <TimingMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
@@ -64,7 +70,7 @@ export default function Game() {
         <TimingHud difficulty={state.difficulty} top={<><strong>Score: {points.toFixed(1)}</strong>{state.phase === 'warmup' && <span>Warm-up left: {(Math.max(0, testStart(state.bpm, state.difficulty) - state.elapsedMs) / 1000).toFixed(1)}s</span>}</>} counter={`Taps: ${state.clicks.length}/20`} />
       </>}
       {state.phase === 'interrupted' && <TimingInterrupted onRetry={() => void play(true)} error={error} />}
-      {state.phase === 'final' && <TimingResults score={points} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={() => void play()}>
+      {state.phase === 'final' && <TimingResults score={points} saveOutcome={saveOutcome} onReturn={menu} onPlay={() => void play()}>
         <p>Average interval error: {averageError(state.clicks, state.bpm)!.toFixed(1)}ms</p><p>{state.bpm} BPM · 20 taps</p>
       </TimingResults>}
     </TimingSurface>

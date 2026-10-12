@@ -8,10 +8,10 @@ import type { RecordRules, RunRecord, SaveOutcome } from '../../../types/records
 import { difficultyNames, type Difficulty, type Phase } from './common.ts'
 import './timing.css'
 
-export function TimingShell<R extends RunRecord>({ title, difficulty, rules, stored, version, children }: {
-  title: string; difficulty: Difficulty; rules: RecordRules<R>; stored: { records: R[]; available: boolean }; version: number; children: ReactNode
+export function TimingShell<R extends RunRecord>({ title, difficulty, rules, stored, version, children, onMenu }: {
+  title: string; difficulty: Difficulty; rules: RecordRules<R>; stored: { records: R[]; available: boolean }; version: number; children: ReactNode; onMenu: () => void
 }) {
-  return <GameLayout title={title} personalRecords={<PersonalLeaderboard records={personalTopTen(stored.records, difficulty, version, rules)} precision={1} mode={difficultyNames[difficulty]} unavailable={!stored.available} />}
+  return <GameLayout title={title} onMenu={onMenu} personalRecords={<PersonalLeaderboard records={personalTopTen(stored.records, difficulty, version, rules)} precision={1} mode={difficultyNames[difficulty]} unavailable={!stored.available} />}
     onlineLeaderboard={<OnlineLeaderboard />}>{children}</GameLayout>
 }
 export function TimingMenu({ title, difficulty, descriptions, instructions, maxPoints, onDifficulty, onPlay }: {

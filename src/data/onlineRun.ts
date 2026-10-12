@@ -139,6 +139,7 @@ export class OnlineRun {
     }
     this.publish({ phase: next, difficulty })
     if (preRun.has(next) && (next !== previous || changedDifficulty)) {
+      if (next === 'title' && previous !== 'title') this.cancel()
       if (next !== 'final') {
         this.active = null
         this.submissionGeneration++

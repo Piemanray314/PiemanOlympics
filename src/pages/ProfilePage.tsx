@@ -28,10 +28,10 @@ export function ProfilePage() {
     try { await work() } catch (error) { setMessage(error instanceof Error ? error.message : 'Account request failed.') }
     finally { setBusy(false) }
   }
-  if (publicId) return <section className="page-intro online-page"><h1 className="visually-hidden">Player Profile</h1>
+  if (publicId) return <section className="page-intro online-page profile-page"><h1 className="visually-hidden">Player Profile</h1>
     {publicProfile?.id === publicId ? <PlayerStatistics player={publicProfile} /> : <p role="status">{message || 'Loading profile…'}</p>}
     <a href="#leaderboards">View global leaderboards</a><PlayerSearch /></section>
-  return <section className="page-intro online-page">
+  return <section className="page-intro online-page profile-page">
     <h1 className="visually-hidden">Profile</h1>
     {account.status === 'loading' ? <p role="status">Checking sign-in…</p> : account.status === 'unavailable' ? <p role="status">Online services are unavailable. You can continue playing and saving records in this browser.</p>
       : !account.player ? <>
@@ -43,8 +43,9 @@ export function ProfilePage() {
       </> : <>
         <PlayerStatistics player={account.player} />
         {account.player.status === 'suspended' && <p>Online submissions are suspended for this account.</p>}
-        <section className="profile-settings" aria-label="Account settings"><h2>Account settings</h2>
-        <p>Discord username: {account.player.discordUsername ?? 'Available after your next Discord sign-in'}<br />Discord display name: {account.player.discordDisplayName}</p>
+        <PlayerSearch />
+        <section className="profile-settings" aria-label="Account Settings"><h2>Account Settings</h2>
+        <p>Discord display name: {account.player.discordDisplayName}</p>
         <form onSubmit={event => { event.preventDefault(); void action(async () => {
           await store.write('/api/v1/me/username', 'PATCH', { username })
           await store.refresh()
@@ -76,6 +77,6 @@ export function ProfilePage() {
     {message && <p role="status">{message}</p>}
     <p className="muted">Guest play and personal browser records remain available without an account.</p>
     <a href="#library">Back to the game library</a>
-    <PlayerSearch />
+    {!account.player && <PlayerSearch />}
   </section>
 }

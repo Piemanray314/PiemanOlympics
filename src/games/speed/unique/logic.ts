@@ -60,7 +60,7 @@ export function initialState(difficulty: Difficulty = 'normal'): UniqueState {
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'tick'; now: number }
   | { type: 'input'; now: number; cell: number; boardNumber: number } | { type: 'menu' }
 export function transition(state: UniqueState, action: Action, random: () => number = Math.random): UniqueState {
-  if (action.type === 'menu') return state.phase === 'final' ? initialState(state.difficulty) : state
+  if (action.type === 'menu') return initialState(state.difficulty)
   if (action.type === 'difficulty') return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state
   if (!Number.isFinite(action.now)) return state
   if (action.type === 'start') return state.phase === 'title' || state.phase === 'final'

@@ -81,7 +81,7 @@ test('atomic numbered accounts survive concurrent creation, rename and deletion 
   const users = await Promise.all(Array.from({ length: 20 }, () => f.player()))
   const rows = f.db.database.prepare('SELECT account_number, username FROM player_profiles ORDER BY account_number').all()
   assert.deepEqual(rows.map(row => row.account_number), Array.from({length:20},(_,i)=>i+1))
-  assert.deepEqual(rows.map(row => row.username), Array.from({length:20},(_,i)=>`Player${i+1}`))
+  assert.deepEqual(rows.map(row => row.username), Array.from({length:20},(_,i)=>`Player ${i+1}`))
   const fresh = await f.request('/api/v1/me', 'GET', undefined, users[0])
   const player = fresh.data.player as { accountNumber: string; statistics: { level: string; lifetimeGames: string; skillRank: unknown } }
   assert.equal(player.accountNumber, '1')
@@ -99,8 +99,8 @@ test('atomic numbered accounts survive concurrent creation, rename and deletion 
 test('username validation, case-insensitive conflicts, races and exact 24-hour cooldown are enforced on the server', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
-  for (const value of ['x','a'.repeat(33),'../admin','a..b','admin','SUPPORT','Player1','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
-  assert.equal(customUsername('  Good_Name.1  '),'good_name.1')
+  for (const value of ['x','a'.repeat(33),'../admin','a..b','admin','SUPPORT','Player1','Player 314','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
+  assert.equal(customUsername('  Good_Name.1  '),'Good_Name.1')
   const [a,b] = await Promise.all([f.player(),f.player()])
   const raced = await Promise.all([f.request('/api/v1/me/username','PATCH',{username:'Same.Name'},a),f.request('/api/v1/me/username','PATCH',{username:'same.name'},b)])
   assert.deepEqual(raced.map(value=>value.status).sort(),[200,409])
@@ -108,11 +108,13 @@ test('username validation, case-insensitive conflicts, races and exact 24-hour c
   const changed = f.db.database.prepare('SELECT username_changed_at FROM player_profiles WHERE player_id = ?').get(winner.id)!.username_changed_at as number
   await assert.rejects(changeUsername(f.env,winner.id,'different',changed+86400000-1),/24 hours/)
   await changeUsername(f.env,winner.id,'different',changed+86400000)
-  await assert.rejects(changeUsername(f.env,winner.id,'DIFFERENT',changed+2*86400000),/different username/)
+  await changeUsername(f.env,winner.id,'DIFFERENT',changed+2*86400000)
+  await assert.rejects(changeUsername(f.env,winner.id,'Different',changed+3*86400000-1),/24 hours/)
+  await assert.rejects(changeUsername(f.env,winner.id,'DIFFERENT',changed+3*86400000),/different username/)
   assert.equal((await f.request('/api/v1/me/username','PATCH',{username:'whatever'})).status,401)
   assert.equal((await f.request('/api/v1/me/username','PATCH',{username:'whatever'},winner,{'X-CSRF-Token':'bad'})).status,403)
   const result = await searchPlayers(f.env,'DIFF')
-  assert.equal((result.players[0] as {username:string}).username,'different')
+  assert.equal((result.players[0] as {username:string}).username,'DIFFERENT')
   const publicData = JSON.stringify((await f.request('/api/v1/players/'+winner.id)).data)
   assert(!publicData.includes('private-') && !publicData.includes('discord_name') && !publicData.includes('Discord display') && !publicData.includes('csrf'))
   await f.db.prepare('UPDATE players SET profile_suppressed = 1 WHERE id = ?').bind(winner.id).run()
@@ -349,4 +351,21 @@ test('eligible compact ledger independently rebuilds exact aggregates after prun
     await f.db.prepare("UPDATE submissions SET review_status = 'accepted' WHERE id = ?").bind(id).run()
     await compare()
   }
+})
+
+test('spaced default-name migration preserves custom capitalization, account numbers and allocation high-water', () => {
+  const db = new LocalDatabase()
+  try {
+    for (const name of ['0001_accounts.sql','0002_player_profiles.sql']) db.database.exec(readFileSync(new URL(`../migrations/${name}`,import.meta.url),'utf8'))
+    db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES('one','Discord One',1,1),('two','Discord Two',2,2)")
+    db.database.exec("UPDATE player_profiles SET username='Piemanray314',username_changed_at=123 WHERE player_id='two'")
+    db.database.exec(readFileSync(new URL('../migrations/0003_spaced_player_names.sql',import.meta.url),'utf8'))
+    assert.deepEqual(db.database.prepare('SELECT player_id,account_number,username,username_changed_at FROM player_profiles ORDER BY account_number').all().map(row=>({...row})),[
+      {player_id:'one',account_number:1,username:'Player 1',username_changed_at:null},
+      {player_id:'two',account_number:2,username:'Piemanray314',username_changed_at:123},
+    ])
+    db.database.exec("DELETE FROM players WHERE id='two'; INSERT INTO players(id,display_name,created_at,updated_at) VALUES('three','Discord Three',3,3)")
+    assert.deepEqual({...db.database.prepare("SELECT account_number,username FROM player_profiles WHERE player_id='three'").get()},{account_number:3,username:'Player 3'})
+    assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(),[])
+  } finally { db.close() }
 })

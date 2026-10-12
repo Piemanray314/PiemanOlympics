@@ -8,10 +8,10 @@ import { difficultyNames, type Difficulty } from './grid.ts'
 import './speed.css'
 import './speedControls.css'
 
-export function SpeedShell<R extends RunRecord>({ title, difficulty, rules, stored, children, scoringVersion, precision }: {
-  title: string; difficulty: Difficulty; rules: RecordRules<R>; stored: { records: R[]; available: boolean }; children: ReactNode; scoringVersion: number; precision: 0 | 1 | 2
+export function SpeedShell<R extends RunRecord>({ title, difficulty, rules, stored, children, scoringVersion, precision, onMenu }: {
+  title: string; difficulty: Difficulty; rules: RecordRules<R>; stored: { records: R[]; available: boolean }; children: ReactNode; scoringVersion: number; precision: 0 | 1 | 2; onMenu: () => void
 }) {
-  return <GameLayout title={title} personalRecords={<PersonalLeaderboard
+  return <GameLayout title={title} onMenu={onMenu} personalRecords={<PersonalLeaderboard
     records={personalTopTen(stored.records, difficulty, scoringVersion, rules)} precision={precision} mode={difficultyNames[difficulty]} unavailable={!stored.available} />}
     onlineLeaderboard={<OnlineLeaderboard />}>{children}</GameLayout>
 }

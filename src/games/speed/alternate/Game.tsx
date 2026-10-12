@@ -13,7 +13,7 @@ export default function Game() {
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useSpeedTimer(state.phase === 'active' ? state.startedAt + DURATION : null, tick)
   const play = () => dispatch({ type: 'start', now: performance.now() })
-  return <SpeedShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
+  return <SpeedShell title={metadata.name} onMenu={() => dispatch({ type: 'menu' })} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
     <SpeedSurface className="speed-alternate speed-colored-field" phase={state.phase}>
       {state.phase === 'title' && <SpeedMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]} onDifficulty={(difficulty) => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         timing="10 seconds, starting on your first click or tap." instructions={<><p>Click or tap red. Wrong area: −0.5 points.</p><FlashingWarning>{metadata.flashingWarning}</FlashingWarning></>} />}

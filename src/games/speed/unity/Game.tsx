@@ -56,7 +56,7 @@ export default function Game() {
   const play = () => { dispatch({ type: 'start', now: performance.now() }); surface.current?.focus({ preventScroll: true }) }
   const score = unityScore(state.completedBoards, state.difficulty)
   const records = personalTopTen(stored.records, state.difficulty, SCORING_VERSION, recordRules)
-  return <GameLayout title={metadata.name}
+  return <GameLayout title={metadata.name} onMenu={() => dispatch({ type: 'menu' })}
     personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={difficultyNames[state.difficulty]} unavailable={!stored.available} />}
     onlineLeaderboard={<OnlineLeaderboard />}>
     <div className="speed-surface speed-unity-surface" data-phase={state.phase} ref={surface} tabIndex={-1} aria-label="Speed Unity play area">

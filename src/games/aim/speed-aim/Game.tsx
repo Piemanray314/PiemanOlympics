@@ -15,7 +15,7 @@ export default function Game() {
   useAimClock(state.phase === 'active', tick)
   const play = () => dispatch({ type: 'start', now: performance.now(), area: screenArea() })
   const points = score(state.hitCount, state.misses, state.difficulty)
-  return <AimShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
+  return <AimShell title={metadata.name} onMenu={() => dispatch({ type: 'menu' })} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
     <AimSurface phase={state.phase}>
       {state.phase === 'title' && <AimMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={config[state.difficulty].cap}
         onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}

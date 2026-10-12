@@ -17,8 +17,8 @@ export function PlayerSearch() {
     return () => { clearTimeout(timer); controller.abort() }
   }, [search])
   const current = result?.query === search ? result : null
-  return <section className="player-search" aria-label="Find a player">
-    <h2>Find a player</h2>
+  return <section className="player-search" aria-label="Find a Player">
+    <h2>Find a Player</h2>
     <label>Username<input type="search" value={query} maxLength={32} onChange={event => setQuery(event.target.value)} placeholder="Search by site username" /></label>
     {search.length >= 2 && <div role="status">{!current ? 'Searching…' : current.error ?? (current.players?.length === 0 ? 'No matching players.' : '')}</div>}
     {search.length >= 2 && current?.players && <ul className="player-search-results">{current.players.map(player => <li key={player.id}>

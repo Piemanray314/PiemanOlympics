@@ -55,7 +55,7 @@ export function initialState(difficulty: Difficulty = 'normal'): ReactionState {
 }
 export function transition(state: ReactionState, action: Action): ReactionState {
   switch (action.type) {
-    case 'menu': return state.phase === 'final' ? initialState(state.difficulty) : state
+    case 'menu': return initialState(state.difficulty)
     case 'difficulty': return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state
     case 'start': return state.phase === 'title' || state.phase === 'final' ? { ...initialState(state.difficulty), phase: 'waiting' } : state
     case 'continue': return state.phase === 'round-result' ? { ...state, phase: 'waiting', penaltyPoints: 0, redOnset: null } : state

@@ -63,7 +63,7 @@ export function initialState(difficulty: Difficulty = 'normal'): GridState {
 }
 export function transition(state: GridState, action: Action): GridState {
   switch (action.type) {
-    case 'menu': return state.phase === 'final' ? initialState(state.difficulty) : state
+    case 'menu': return initialState(state.difficulty)
     case 'difficulty': return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state
     case 'start': return state.phase === 'title' || state.phase === 'final' ? { ...initialState(state.difficulty), phase: 'waiting' } : state
     case 'continue': return state.phase === 'round-result' ? { ...state, phase: 'waiting', penaltyPoints: 0, redOnset: null, targetQuadrant: null } : state
