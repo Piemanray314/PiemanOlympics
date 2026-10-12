@@ -65,10 +65,10 @@
 }
 
 .profile-page { width: 100%; max-width: none; margin-inline: auto; }
-.profile-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr); align-items: center; gap: 24px; margin-bottom: 20px; }
+.profile-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr); align-items: center; gap: 24px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--color-blue); background: #e4f3ff; }
 .profile-identity strong { font-size: 1.5rem; }
 .profile-account-number { display: block; font-size: 0.9rem; margin-top: 4px; }
-.profile-level { min-width: 0; padding: 8px 12px; background: #fff; border: 1px solid var(--color-blue); }
+.profile-level { min-width: 0; padding: 8px 12px; }
 .profile-level-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .profile-level-heading span { font-size: 0.75rem; overflow-wrap: anywhere; }
 .profile-level progress { display: block; width: 100%; height: 10px; margin: 3px 0; accent-color: var(--color-blue-strong); }
@@ -116,6 +116,11 @@
 .game-board-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .game-board-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; }
 .game-board-heading label { min-width: 160px; margin: 0 0 12px; }
+.board-period-controls { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 12px; }
+.game-board-heading .board-period-controls label { margin: 0; }
+.profile-search-form { display: flex; align-items: flex-end; gap: 8px; }
+.online-page .profile-search-form label { flex: 1; min-width: 0; margin: 14px 0 0; }
+.profile-search-form input { min-height: 44px; }
 @media (max-width: 700px) { .common-boards { grid-template-columns: 1fr; } }
 @media (max-width: 480px) {
   .leaderboards-page { padding: 16px; }
@@ -124,7 +129,7 @@
 }
 @media (max-width: 600px) { .profile-statistics { grid-template-columns: 1fr; } }
 @media (max-width: 480px) {
-  .profile-header { grid-template-columns: minmax(0, 1fr) minmax(120px, 0.9fr); gap: 12px; }
+  .profile-header { grid-template-columns: minmax(0, 1fr) minmax(120px, 0.9fr); gap: 12px; padding: 12px; }
   .profile-identity img { width: 40px; height: 40px; }
   .profile-identity strong { font-size: 1.125rem; }
   .profile-account-number { font-size: 0.75rem; }

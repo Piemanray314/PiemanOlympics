@@ -46,7 +46,7 @@ export function LeaderboardsPage() {
         <label>Game<select value={gameId} onChange={event => setGameId(event.target.value)}>{playable.map(value => <option value={value.id} key={value.id}>{value.name}</option>)}</select></label>
         <label>Difficulty<select value={difficulty} onChange={event => setDifficulty(event.target.value)}><option value="normal">Normal</option><option value="hard">Hard</option><option value="pieman">Pieman</option></select></label>
       </div>
-      <GlobalLeaderboard key={`${gameId}:${difficulty}`} gameId={gameId} difficulty={difficulty} version={game.scoringVersion!} focusId={focus?.id} focusRevision={focus?.revision} />
+      <GlobalLeaderboard key={`${gameId}:${difficulty}`} gameId={gameId} difficulty={difficulty} version={game.scoringVersion!} title="Game-Specific Leaderboard" focusId={focus?.id} focusRevision={focus?.revision} />
     </section>
   </section>
 }

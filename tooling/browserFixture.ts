@@ -55,6 +55,7 @@ const worker = createWorker({ discord: {
 } })
 const server = createServer(async (request, response) => {
   try {
+    if (process.env.PO_TEST_REQUEST_LOG === 'true' && request.url?.startsWith('/api/')) process.stdout.write(`Fixture request: ${request.method} ${request.url.split('?')[0]}\n`)
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const input = new Request(`${env.PUBLIC_ORIGIN}${request.url}`, {

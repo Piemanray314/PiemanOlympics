@@ -32,7 +32,7 @@ export function PersonalLeaderboard({ records, precision, mode, unavailable }: {
 export function OnlineLeaderboard() {
   const run = useOnlineRun()
   const state = useSyncExternalStore(run?.subscribe ?? noSubscribe, run?.snapshot ?? noSnapshot)
-  return run && state ? <GlobalLeaderboard gameId={run.gameId} difficulty={state.difficulty} version={run.version} refreshKey={state.receipt?.submissionId} />
+  return run && state ? <GlobalLeaderboard gameId={run.gameId} difficulty={state.difficulty} version={run.version} />
     : <p>Global leaderboards are available on the Leaderboards page.</p>
 }
 
