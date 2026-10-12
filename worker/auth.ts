@@ -1,7 +1,7 @@
 import type { Env } from './platform.ts'
 import { assert, cookie, cookieName, hash, HttpError, json, randomToken, setCookie } from './security.ts'
 
-export interface Identity { subject: string; displayName: string; avatarUrl: string | null }
+export interface Identity { subject: string; displayName: string; avatarUrl: string | null; username?: string }
 export interface Provider {
   authorizationUrl(state: string, callback: string): string
   identify(code: string, callback: string): Promise<Identity>
@@ -32,6 +32,7 @@ export function discordProvider(env: Env): Provider {
       assert(user.id && /^\d{1,30}$/.test(user.id) && typeof user.username === 'string', 502, 'Discord returned an invalid identity')
       return {
         subject: user.id,
+        username: user.username,
         displayName: (user.global_name || user.username).slice(0, 80),
         avatarUrl: user.avatar && /^[a-f0-9_]{1,80}$/.test(user.avatar) ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128` : null,
       }
@@ -132,9 +133,32 @@ export async function completeOAuth(request: Request, env: Env, providerKey: str
   response.headers.append('Set-Cookie', setCookie(env, 'oauth', '', 0))
   if (transaction.purpose === 'link') return response
   const token = randomToken()
+  if (transaction.purpose === 'reauth') {
+    const tokenHash = await hash(token)
+    const completedAt = Date.now()
+    // D1 serializes this batch: revocation and competing callbacks cannot both
+    // consume the originating session. Suspended accounts may still manage/delete.
+    const [created] = await env.DB.batch([
+      env.DB.prepare(`INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at)
+        SELECT ?, s.player_id, ?, ?, ?, ?, ? FROM sessions s
+        JOIN player_identities i ON i.player_id = s.player_id
+        WHERE s.token_hash = ? AND s.player_id = ? AND s.expires_at > ? AND s.last_active_at > ?
+          AND i.provider_key = ? AND i.provider_subject = ?`)
+        .bind(tokenHash, randomToken(), completedAt, completedAt, completedAt + 604800000, completedAt,
+          transaction.session_hash, playerId, completedAt, completedAt - 86400000, providerKey, identity.subject),
+      env.DB.prepare(`UPDATE players SET display_name = ?, discord_username = ?, avatar_url = ?, updated_at = ? WHERE id = ?
+        AND EXISTS(SELECT 1 FROM sessions WHERE token_hash = ?)`)
+        .bind(identity.displayName, identity.username ?? null, identity.avatarUrl, completedAt, playerId, tokenHash),
+      env.DB.prepare(`DELETE FROM sessions WHERE token_hash = ? AND EXISTS(SELECT 1 FROM sessions WHERE token_hash = ?)`)
+        .bind(transaction.session_hash, tokenHash),
+    ]) as { meta: { changes: number } }[]
+    assert(created.meta.changes === 1, 403, 'Authorization session changed or expired')
+    response.headers.append('Set-Cookie', setCookie(env, 'session', token, 604800))
+    return response
+  }
   await env.DB.batch([
-    env.DB.prepare('UPDATE players SET display_name = ?, avatar_url = ?, updated_at = ? WHERE id = ?')
-      .bind(identity.displayName, identity.avatarUrl, now, playerId),
+    env.DB.prepare('UPDATE players SET display_name = ?, discord_username = ?, avatar_url = ?, updated_at = ? WHERE id = ?')
+      .bind(identity.displayName, identity.username ?? null, identity.avatarUrl, now, playerId),
     env.DB.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), playerId, randomToken(), now, now, now + 604800000, now),
     env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(current?.token_hash ?? ''),

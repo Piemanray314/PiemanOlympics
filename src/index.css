@@ -219,8 +219,10 @@ p { line-height: 1.65; margin: 0 0 var(--space-3); }
 .game-profile-placeholder { width: 100%; margin: 0; font-size: 0.8125rem; color: var(--color-muted); }
 .game-button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: var(--space-2) var(--space-4); border: var(--border); background: var(--color-note); color: var(--color-text); font: inherit; font-size: 0.9375rem; font-weight: 600; text-decoration: none; cursor: pointer; }
 .game-button:hover { background: var(--color-hover-surface); border-color: var(--color-hover-border); }
+.game-menu-back { position: absolute; top: 16px; left: 16px; z-index: 3; width: 44px; height: 44px; padding: 0; font-size: 1.25rem; }
+.game-play-region:has(> [data-phase='title'], > [data-phase='final']) > .game-menu-back { display: none; }
 .game-page-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
-.game-play-region { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+.game-play-region { position: relative; grid-column: 1 / -1; grid-row: 1; min-width: 0; }
 .game-record-region { grid-column: 1; grid-row: 2; min-width: 0; }
 .game-online-region { grid-column: 2; grid-row: 2; min-width: 0; }
 .leaderboard-panel { padding: var(--space-3); border: var(--border); border-top: 3px solid var(--color-blue-soft); background: var(--color-note); }

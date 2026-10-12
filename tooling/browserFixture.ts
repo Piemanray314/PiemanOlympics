@@ -3,12 +3,13 @@ import { createServer } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { resolve, extname, sep } from 'node:path'
 import { LocalDatabase } from './sqlite.ts'
+import { applyMigrations } from './migrations.ts'
 import { createWorker } from '../worker/index.ts'
 import { canonical, hash } from '../worker/security.ts'
 import type { Env } from '../worker/platform.ts'
 
 const database = new LocalDatabase()
-database.database.exec(readFileSync(new URL('../migrations/0001_accounts.sql', import.meta.url), 'utf8'))
+applyMigrations(database.database)
 const now = Date.now()
 const player = crypto.randomUUID()
 await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(player, 'Local Test Player', now, now).run()
@@ -22,9 +23,24 @@ for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pendin
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .bind(id, crypto.randomUUID(), player, record.runId, record.gameId, record.difficultyId, 2, points, now, raw, await hash(raw), 0, status, status === 'pending-review' ? 'uncapped-150' : null).run()
 }
+// Optional population for pagination/search/layout checks, entirely synthetic.
+if (process.env.PO_TEST_RANKINGS === 'true') {
+  for (let i = 1; i <= 40; i++) {
+    const id = crypto.randomUUID()
+    await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(id, 'Synthetic Player', now+i, now+i).run()
+    const boards = 41-i
+    const record = { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, score: Number((boards*1.4).toFixed(1)), completedAt: new Date(now+i).toISOString(), details: { boardsCompleted: boards, squaresToggled: boards*100, durationMs: 40000 } }
+    const raw = canonical(record)
+    await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'accepted')`)
+      .bind(crypto.randomUUID(), crypto.randomUUID(), id, record.runId, record.gameId, record.difficultyId, 2, record.score, now+i, raw, await hash(raw)).run()
+  }
+}
 const root = resolve('dist')
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' }
-const env: Env = { DB: database, PUBLIC_ORIGIN: 'http://localhost:8790', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true', ASSETS: {
+const port = Number(process.env.PO_TEST_PORT ?? 8790)
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid browser fixture port')
+const env: Env = { DB: database, PUBLIC_ORIGIN: `http://localhost:${port}`, LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true', ASSETS: {
   async fetch(request) {
     const pathname = new URL(request.url).pathname
     const file = resolve(root, pathname === '/' ? 'index.html' : `.${pathname}`)
@@ -35,10 +51,11 @@ const env: Env = { DB: database, PUBLIC_ORIGIN: 'http://localhost:8790', LOCAL_D
 } }
 const worker = createWorker({ discord: {
   authorizationUrl: (state, callback) => `${callback}?state=${state}&code=fixture`,
-  identify: async () => ({ subject: 'fixture-discord', displayName: 'Local Test Player', avatarUrl: null }),
+  identify: async () => ({ subject: 'fixture-discord', username: 'discord_fixture', displayName: 'Local Test Player', avatarUrl: null }),
 } })
 const server = createServer(async (request, response) => {
   try {
+    if (process.env.PO_TEST_REQUEST_LOG === 'true' && request.url?.startsWith('/api/')) process.stdout.write(`Fixture request: ${request.method} ${request.url.split('?')[0]}\n`)
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const input = new Request(`${env.PUBLIC_ORIGIN}${request.url}`, {
@@ -56,7 +73,7 @@ const server = createServer(async (request, response) => {
     response.end('Local fixture failed')
   }
 })
-server.listen(8790, 'localhost', () => process.stdout.write('Disposable browser fixture ready at http://localhost:8790 (mock OAuth, in-memory database)\n'))
+server.listen(port, 'localhost', () => process.stdout.write(`Disposable browser fixture ready at http://localhost:${port} (mock OAuth, in-memory database)\n`))
 process.on('SIGINT', () => server.close(() => {
   database.close()
   process.exit(0)

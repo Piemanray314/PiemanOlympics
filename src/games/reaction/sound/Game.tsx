@@ -160,7 +160,7 @@ export default function Game() {
   const records = personalTopTen(stored.records, state.difficulty, SCORING_VERSION, recordRules)
 
   return (
-    <GameLayout title={metadata.name}
+    <GameLayout title={metadata.name} onMenu={() => { stop(); setPreviewBusy(false); setAudioError(null); dispatch({ type: 'menu' }) }}
       personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={mode.name} unavailable={!stored.available} />}
       onlineLeaderboard={<OnlineLeaderboard />}>
       <div ref={surface} className="reaction-game reaction-sound-surface" data-phase={state.phase}

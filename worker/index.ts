@@ -3,6 +3,7 @@ import { completeOAuth, discordProvider, recent, requireSession, session, startO
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
 import { gameConfig, reviewStatus, validateSubmission } from './games.ts'
 import { leaderboard } from './leaderboards.ts'
+import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
 function receipt(row: Receipt) { return { submissionId: row.id, status: row.review_status, acceptedAt: new Date(row.accepted_at).toISOString() } }
@@ -49,16 +50,15 @@ export function createWorker(providers?: Record<string, Provider>) {
           await rateLimit(env, `read:${readKey}`, 180, now)
           if (url.pathname === '/api/v1/me') {
             const identities = current ? (await env.DB.prepare('SELECT provider_key AS provider FROM player_identities WHERE player_id = ?').bind(current.player_id).all()).results : []
-            return json({ player: current ? { id: current.player_id, displayName: current.display_name, avatarUrl: current.avatar_url, status: current.status, automaticSubmissionEnabled: !!current.automatic_submission, moderator: !!current.moderator } : null,
+            return json({ player: current ? { ...await playerProfile(env, current.player_id, true), moderator: !!current.moderator } : null,
               csrfToken: current?.csrf_token ?? null, identities, submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
           }
-          if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now))
+          if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
+          if (url.pathname === '/api/v1/player-rankings') return json(await playerRankings(env, url, current?.player_id))
+          if (url.pathname === '/api/v1/players') return json(await searchPlayers(env, url.searchParams.get('query') ?? '', url.searchParams.get('exact') === 'true'))
           const profile = /^\/api\/v1\/players\/([a-f0-9-]{36})$/.exec(url.pathname)
           if (profile) {
-            const player = await env.DB.prepare('SELECT id, display_name, avatar_url, profile_suppressed FROM players WHERE id = ? AND status = ?')
-              .bind(profile[1], 'active').first<{ id: string; display_name: string; avatar_url: string | null; profile_suppressed: number }>()
-            assert(player, 404, 'Player unavailable')
-            return json({ id: player.id, displayName: player.profile_suppressed ? 'Player' : player.display_name, avatarUrl: player.profile_suppressed ? null : player.avatar_url })
+            return json(await playerProfile(env, profile[1]))
           }
           if (url.pathname === '/api/v1/admin/submissions') {
             requireSession(current)
@@ -87,7 +87,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(input.confirm === 'delete-account', 400, 'Confirm account deletion')
           await env.DB.batch([
             env.DB.prepare('INSERT INTO deletion_receipts(player_id, deleted_at, expires_at) VALUES (?, ?, ?)').bind(current.player_id, now, now + 31 * 86400000),
-            env.DB.prepare('DELETE FROM rate_counters WHERE bucket_key IN (?, ?, ?, ?)').bind(`runs:${current.player_id}`, `submit:${current.player_id}`, `auth:${current.player_id}`, `read:${current.player_id}`),
+            env.DB.prepare('DELETE FROM rate_counters WHERE bucket_key IN (?, ?, ?, ?, ?)').bind(`runs:${current.player_id}`, `submit:${current.player_id}`, `auth:${current.player_id}`, `read:${current.player_id}`, `username:${current.player_id}`),
             env.DB.prepare('DELETE FROM moderation_actions WHERE actor_id = ?').bind(current.player_id),
             env.DB.prepare('DELETE FROM players WHERE id = ?').bind(current.player_id),
           ])
@@ -101,6 +101,11 @@ export function createWorker(providers?: Record<string, Provider>) {
           await env.DB.prepare('UPDATE players SET automatic_submission = ?, updated_at = ? WHERE id = ?').bind(input.automaticSubmissionEnabled ? 1 : 0, now, current.player_id).run()
           if (!input.automaticSubmissionEnabled) await env.DB.prepare('DELETE FROM run_tickets WHERE player_id = ?').bind(current.player_id).run()
           return json({ automaticSubmissionEnabled: input.automaticSubmissionEnabled })
+        }
+        if (url.pathname === '/api/v1/me/username' && request.method === 'PATCH') {
+          assert(current.status === 'active', 403, 'Account is suspended')
+          const input = await body(request)
+          return json(await changeUsername(env, current.player_id, input.username, now))
         }
         if (url.pathname === '/api/v1/me/identities' && request.method === 'DELETE') {
           recent(current, now)
@@ -120,6 +125,16 @@ export function createWorker(providers?: Record<string, Provider>) {
           const target = String(input.id ?? '')
           const action = String(input.action ?? '')
           if (url.pathname === '/api/v1/admin/submissions') {
+            if (action === 'hold-details' || action === 'release-details') {
+              const targetPlayer = await env.DB.prepare('SELECT player_id FROM submissions WHERE id = ?').bind(target).first<{ player_id: string }>()
+              assert(targetPlayer, 404, 'Submission unavailable')
+              await env.DB.batch([
+                env.DB.prepare('UPDATE submissions SET investigation_hold = ? WHERE id = ?').bind(action === 'hold-details' ? 1 : 0, target),
+                env.DB.prepare('INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+                  .bind(crypto.randomUUID(), current.player_id, targetPlayer.player_id, target, action, input.reason.trim(), now),
+              ])
+              return json({ updated: true })
+            }
             const statuses: Record<string, string> = { approve: 'accepted', reject: 'rejected', hide: 'hidden', reinstate: 'accepted' }
             const status = Object.hasOwn(statuses, action) ? statuses[action] : undefined
             assert(status, 400, 'Invalid moderation action')
@@ -216,6 +231,7 @@ export function createWorker(providers?: Record<string, Provider>) {
         env.DB.prepare('DELETE FROM rate_counters WHERE window_start < ?').bind(now - 3600000),
         env.DB.prepare('DELETE FROM deletion_receipts WHERE expires_at <= ?').bind(now),
       ])
+      await pruneDetails(env, now)
     },
   }
 }

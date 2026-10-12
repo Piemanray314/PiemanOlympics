@@ -7,6 +7,7 @@ import { useRecordRun } from '../shared/useRecordRun'
 import { metadata } from './metadata.ts'
 import { currentPoints, descriptions, initialState, DURATION, maxPoints, score, transition } from './logic.ts'
 import { recordRules, result } from './records.ts'
+import { contains, hits } from '../shared/geometry.ts'
 
 export default function Game() {
   const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
@@ -16,13 +17,16 @@ export default function Game() {
   useAimClock(state.phase === 'active', tick, clear)
   const play = () => dispatch({ type: 'start', area: screenArea() })
   const playing = state.phase === 'ready' || state.phase === 'active'
-  return <AimShell title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
+  return <AimShell title={metadata.name} onMenu={() => dispatch({ type: 'menu' })} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} scoringVersion={metadata.scoringVersion}>
     <AimSurface phase={state.phase}>
       {state.phase === 'title' && <AimMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
         onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         instructions={<><p>Click or tap the circle to start 15 seconds. Hover with a mouse, or hold and follow with a finger.</p><p>Time off the circle loses points.</p></>} />}
       {playing && <>
-        <AimField area={state.area} onInput={(point, now) => dispatch({ type: 'input', point, now })}
+        <AimField area={state.area} onInput={(point, now) => {
+          const next = dispatch({ type: 'input', point, now })
+          return !['ready', 'active'].includes(next.phase) || !contains(point, next.area) ? 'ignored' : hits(point, next.target) ? 'hit' : 'miss'
+        }}
           onMove={(point, now) => dispatch({ type: 'pointer', point, now })} onLeave={clear} onResize={resize}>
           <circle className="aim-target" data-target="0" cx={state.target.x} cy={state.target.y} r={state.target.radius} />
         </AimField>

@@ -7,7 +7,9 @@ import { recordRules } from '../src/games/speed/unity/records.ts'
 import type { UnityRecord } from '../src/games/speed/unity/records.ts'
 
 const signedIn: Omit<AccountState, 'status'> = {
-  player: { id: 'player-a', displayName: 'Player', avatarUrl: null, status: 'active', automaticSubmissionEnabled: true, moderator: false },
+  player: { id: 'player-a', displayName: 'Player', username: 'Player1', accountNumber: '1', avatarUrl: null, status: 'active', automaticSubmissionEnabled: true, moderator: false,
+    discordUsername: 'fixture', discordDisplayName: 'Player', usernameNextChangeAt: null,
+    statistics: { skillLevel: '0', extendedSkillLevel: '0', lifetimeGames: '0', lifetimePoints: '0', level: '1', progressPercent: 0, pointsToNextLevel: '500', nextLevelPoints: '500', skillRank: null, extendedSkillRank: null, lifetimeGamesRank: null } },
   csrfToken: 'csrf', identities: [{ provider: 'discord' }], submissionsEnabled: true, discordConfigured: true,
 }
 function result(): UnityRecord {
@@ -171,4 +173,29 @@ test('a previous run receipt arriving after restart never replaces the current r
   assert.equal(run.snapshot().receipt, null)
   assert.equal(run.snapshot().submission, '')
   assert.equal(run.snapshot().phase, 'active')
+})
+
+test('returning to difficulty select cancels the active ticket and never submits a late completed result', async t => {
+  const original = globalThis.fetch
+  const submissions: string[] = []
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs') return Response.json({ticketId:crypto.randomUUID(),expiresAt:Date.now()+86400000})
+    submissions.push(String(options.body))
+    return Response.json({submissionId:'unexpected',status:'accepted',acceptedAt:new Date().toISOString()})
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('speed-unity',2,account)
+  t.after(run.connect())
+  await flush()
+  run.advance('title','active','normal')
+  run.advance('active','title','normal')
+  run.complete(result(),recordRules)
+  await flush()
+  assert.equal(run.snapshot().phase,'title')
+  assert.equal(run.snapshot().receipt,null)
+  assert.deepEqual(submissions,[])
+  assert.match(run.snapshot().eligibility,/Online eligible/)
 })

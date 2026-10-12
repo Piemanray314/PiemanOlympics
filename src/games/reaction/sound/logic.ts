@@ -47,7 +47,7 @@ export function transition(state: SoundState, action: Action): SoundState {
     case 'retry': return state.phase === 'interrupted' ? { ...state, phase: 'preparing', penaltyPoints: 0 } : state
     case 'ready': return state.phase === 'preparing' ? { ...state, phase: 'waiting' } : state
     case 'interrupt': return state.phase === 'preparing' || state.phase === 'waiting' ? { ...state, phase: 'interrupted', penaltyPoints: 0 } : state
-    case 'menu': return state.phase === 'final' ? initialState(state.difficulty) : state
+    case 'menu': return initialState(state.difficulty)
     case 'input': {
       if (state.phase !== 'waiting' || !Number.isFinite(action.reactionMs)) return state
       if (action.reactionMs < 0) return { ...state, penaltyPoints: state.penaltyPoints + difficulties[state.difficulty].penalty }

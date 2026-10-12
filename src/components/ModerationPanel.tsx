@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../data/account.ts'
 import { useAccount } from './accountContext.ts'
 
-interface Review { id: string; player_id: string; display_name: string; points: number; accepted_at: number; game_id: string; difficulty_id: string; review_status: string; moderation_flag: string | null; record_json: string }
+interface Review { id: string; player_id: string; display_name: string; points: number; accepted_at: number; game_id: string; difficulty_id: string; review_status: string; moderation_flag: string | null; record_json: string; investigation_hold: number; details_pruned_at: number | null }
 export function ModerationPanel() {
   const { store } = useAccount()
   const [status, setStatus] = useState('pending-review')
@@ -25,6 +25,7 @@ export function ModerationPanel() {
     setBusy(true)
     try {
       await store.write(path, 'POST', { id, action, reason })
+      await store.refresh()
       setMessage('Moderation updated.')
       setVersion(value => value + 1)
     }
@@ -41,10 +42,12 @@ export function ModerationPanel() {
     {message && <p role="status">{message}</p>}
     {result?.key === key && result.submissions.map(row => <article className="moderation-record" key={row.id}>
       <p><strong>{row.display_name} · {row.points} Points</strong><br />{row.game_id} · {row.difficulty_id} · {new Date(row.accepted_at).toLocaleString()}<br />{row.moderation_flag && `Internal flag: ${row.moderation_flag}`}</p>
-      <details><summary>Run information</summary><pre>{JSON.stringify(JSON.parse(row.record_json), null, 2)}</pre></details>
+      <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify(JSON.parse(row.record_json), null, 2)}</pre></details>
+      {row.investigation_hold === 1 && <p>Investigation hold: details will not be pruned.</p>}
       <div className="online-actions">{(status === 'accepted' ? ['hide'] : status === 'pending-review' ? ['approve', 'reject'] : ['reinstate']).map(action =>
         <button className="game-button" key={action} disabled={busy || !reason.trim()} onClick={() => void act('/api/v1/admin/submissions', row.id, action)}>{action}</button>)}
         <button className="game-button" onClick={() => setTargetPlayer(row.player_id)}>Select player</button></div>
+      <button className="game-button" disabled={busy || !reason.trim()} onClick={() => void act('/api/v1/admin/submissions', row.id, row.investigation_hold ? 'release-details' : 'hold-details')}>{row.investigation_hold ? 'Release detail hold' : 'Hold details for investigation'}</button>
     </article>)}
     {result?.key === key && result.submissions.length === 0 && <p>No submissions in this status.</p>}
     {result?.key === key && result.nextCursor && <button className="game-button" onClick={() => setCursor(result.nextCursor!)}>Next page</button>}
