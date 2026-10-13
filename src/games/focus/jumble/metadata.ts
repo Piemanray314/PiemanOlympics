@@ -9,5 +9,6 @@ export const metadata = {
   description: "Can you track the squares if they move randomly? You're either inhuman or lucky.",
   status: 'available',
   scoringVersion: 1,
+  scoreHighlight: [75, 100, 175],
   scorePrecision: 0,
 } as const satisfies GameMetadata

@@ -54,7 +54,7 @@ try {
   assert.equal(fresh.id, users[0].id)
   assert.equal(fresh.username, `Player ${fresh.accountNumber}`)
   assert.equal(fresh.statistics.lifetimeGames, '0')
-  const username = `local_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+  const username = `local_${crypto.randomUUID().replaceAll('-', '').slice(0, 14)}`
   await request('/api/v1/me/username', 'PATCH', { username })
   assert.equal((await me()).accountNumber, fresh.accountNumber)
   assert.equal((await me()).username, username)
@@ -101,7 +101,13 @@ try {
     const records = await import(new URL(`../src/games/memory/${name}/records.ts`, import.meta.url).href)
     for (const difficulty of ['normal', 'hard', 'pieman']) {
       let state = logic.transition({ ...logic.initialState, difficulty }, { type: 'start', now: 0, area: { width: 1.5, height: 1 } })
-      if (name === 'numbers') state = logic.transition(state, { type: 'confirm', now: difficulty === 'normal' ? 3000 : 6000 })
+      if (name === 'numbers') {
+        const deadline = difficulty === 'normal' ? 13000 : 16000
+        state = logic.transition(state, { type: 'answer', now: deadline - 1, value: state.numbers[state.selected] })
+        state = logic.transition(state, { type: 'tick', now: deadline })
+        assert.equal(state.automaticRounds, 1)
+        state = logic.transition(state, { type: 'tick', now: deadline + logic.exposureMs(1, difficulty) * (difficulty === 'normal' ? 1 : 2) + 10000 })
+      }
       if (name === 'position') {
         state = logic.transition(state, { type: 'recall', now: 1 })
         state.targets.forEach((point: unknown, i: number) => { state = logic.transition(state, { type: 'input', now: i + 2, point }) })
@@ -160,6 +166,8 @@ try {
   }
   assert.equal((await me()).statistics.lifetimeGames, '14')
   assert.equal(((await request('/api/v1/me', 'GET', undefined, users[1])).player as Player).statistics.lifetimeGames, '9')
+  const comparison = await request('/api/v1/game-percentiles?scores=' + encodeURIComponent(JSON.stringify([{ gameId: 'focus-counting', score: 6 }])))
+  assert.deepEqual(comparison.percentiles, [{ gameId: 'focus-counting', total: 1, above: 0, tied: 1 }])
   assert.equal(Number((await me()).statistics.lifetimePoints), Math.round((14 + memoryPoints) * 10) / 10)
   process.stdout.write('Local workerd/D1 smoke passed: numbered accounts, username search/cooldown, zero-point lifetime runs, atomic retries, accepted flagged scores, original timestamps, moderation fallback and aggregates.\n')
   process.stdout.write('All twelve Memory game/difficulty submissions, flags, boards and lifetime aggregates passed against native local D1.\n')

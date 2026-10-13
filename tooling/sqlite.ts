@@ -19,6 +19,7 @@ class SqliteStatement implements Statement {
   }
   async all<T = Record<string, unknown>>() { return { results: this.database.prepare(this.sql).all(...this.values) as T[] } }
   execute() {
+    if (/^\s*SELECT\b/i.test(this.sql)) return { results: this.database.prepare(this.sql).all(...this.values), meta: { changes: 0 } }
     const result = this.database.prepare(this.sql).run(...this.values)
     return { meta: { changes: Number(result.changes) } }
   }

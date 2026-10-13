@@ -18,6 +18,24 @@ test('Counting validates timeouts, wrong counts, saturated completion and raw co
   }
 })
 
+test('Counting accepts exact deadlines from fractional browser clocks while retaining raw milliseconds', () => {
+  const start = 11 / 133
+  let state = transition(initialState, { type: 'start', now: start, random: () => 0 })
+  state = transition(state, { type: 'answer', now: start + 3000.01, value: state.correct })
+  state = transition(state, { type: 'tick', now: start + 8000.23, random: () => 0 })
+  state = transition(state, { type: 'tick', now: start + 16000.24 })
+  const record = { ...result(state), runId: 'counting-fractional', completedAt: '2026-10-13T00:00:00.000Z' }
+  assert.equal(validateRecord(record), true)
+  assert.equal(validateRecord({ ...record, details: { ...record.details, elapsedMs: record.details.elapsedMs + 1 } }), false)
+})
+
+test('Normal version 3 narrows jitter without rejecting historical wider boards', () => {
+  const old = { runId: 'counting-jitter-old', gameId: 'focus-counting', difficultyId: 'normal', scoringVersion: 2, score: 0,
+    completedAt: '2026-10-13T00:00:00.000Z', details: { cleared: 0, colors: [...Array(13).fill('sky-blue'), ...Array(3).fill('white')], asked: 'sky-blue', attempted: '', reason: 'timeout', elapsedMs: 8000, automaticRounds: 0, delayMs: 0 } }
+  assert.equal(validateRecord(old), true)
+  assert.equal(validateRecord({ ...old, scoringVersion: 3 }), false)
+})
+
 test('Counting preserves version-1 correct-answer timeouts and validates delayed automatic wins in version 2', () => {
   let state = transition(initialState, { type: 'start', now: 0, random: () => 0 })
   state = transition(state, { type: 'answer', now: 3000, value: state.correct })

@@ -26,22 +26,28 @@ export interface State extends RunState {
   answer: string
   deadline: number
   reason: 'wrong' | 'timeout' | null
+  automaticRounds: number
+  delayMs: number
 }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'menu' } | { type: 'start'; now: number; random?: () => number }
-  | { type: 'tick'; now: number } | { type: 'answer'; value: string; now: number } | { type: 'confirm'; now: number; random?: () => number }
-export const initialState: State = { phase: 'title', difficulty: 'normal', startedAt: 0, elapsedMs: 0, stage: 'memorize', completedRounds: 0, numbers: [], selected: 0, answer: '', deadline: 0, reason: null }
+  | { type: 'tick'; now: number; random?: () => number } | { type: 'answer'; value: string; now: number } | { type: 'confirm'; now: number; random?: () => number }
+export const initialState: State = { phase: 'title', difficulty: 'normal', startedAt: 0, elapsedMs: 0, stage: 'memorize', completedRounds: 0, numbers: [], selected: 0, answer: '', deadline: 0, reason: null, automaticRounds: 0, delayMs: 0 }
 function round(state: State, now: number, random = Math.random): State {
   const digits = config[state.difficulty].start + state.completedRounds
   const number = () => String(1 + Math.floor(random() * 9)) + Array.from({ length: digits - 1 }, () => Math.floor(random() * 10)).join('')
   return { ...state, stage: 'memorize', numbers: Array.from({ length: state.difficulty === 'pieman' ? 2 : 1 }, number), selected: state.difficulty === 'pieman' ? Math.floor(random() * 2) : 0,
     answer: '', deadline: now + exposureMs(state.completedRounds, state.difficulty) }
 }
-function advance(state: State, now: number): State {
+function advance(state: State, now: number, random = Math.random): State {
   let next = { ...state, elapsedMs: Math.max(state.elapsedMs, now - state.startedAt) }
   while (now >= next.deadline && next.phase === 'active') {
     if (next.stage === 'memorize') next = { ...next, stage: next.difficulty === 'normal' ? 'recall' : 'retain', deadline: next.deadline + (next.difficulty === 'normal' ? 10000 : exposureMs(next.completedRounds, next.difficulty)) }
     else if (next.stage === 'retain') next = { ...next, stage: 'recall', deadline: next.deadline + 10000 }
-    else next = { ...next, phase: 'final', reason: 'timeout', elapsedMs: next.deadline - next.startedAt }
+    else {
+      if (next.answer === next.numbers[next.selected]) return round({ ...next, completedRounds: next.completedRounds + 1,
+        automaticRounds: next.automaticRounds + 1, delayMs: next.delayMs + Math.max(0, now - next.deadline) }, now, random)
+      next = { ...next, phase: 'final', reason: 'timeout', elapsedMs: next.deadline - next.startedAt }
+    }
   }
   return next
 }
@@ -50,7 +56,8 @@ export function transition(state: State, action: Action): State {
   if (action.type === 'difficulty') return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state
   if (action.type === 'start') return state.phase !== 'active' ? round({ ...initialState, difficulty: state.difficulty, phase: 'active', startedAt: action.now }, action.now, action.random) : state
   if (state.phase !== 'active' || action.now < state.startedAt + state.elapsedMs) return state
-  const next = advance(state, action.now)
+  const next = advance(state, action.now, 'random' in action ? action.random : undefined)
+  if (next.completedRounds !== state.completedRounds) return next
   if (next.phase !== 'active' || action.type === 'tick') return next
   if (next.stage !== 'recall') return next
   if (action.type === 'answer') return { ...next, answer: action.value.replace(/[^0-9]/g, '') }

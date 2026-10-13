@@ -51,3 +51,20 @@ test('extra digits are preserved and fail confirmation instead of silently turni
   assert.equal(state.answer, '10')
   assert.equal(transition(state, { type: 'confirm', now: 3001 }).reason, 'wrong')
 })
+
+test('Numbers deadline wins use the stored answer, clear input and give delayed next rounds full exposure', () => {
+  for (const difficulty of difficulties) {
+    const start = transition({ ...initialState, difficulty }, { type: 'start', now: 0, random: () => 0 })
+    const deadline = difficulty === 'normal' ? 13000 : 16000
+    const answered = transition(start, { type: 'answer', now: deadline - 1, value: start.numbers[start.selected] })
+    const win = transition(answered, { type: 'answer', now: deadline, value: '999' })
+    assert.equal(win.completedRounds, 1)
+    assert.equal(win.automaticRounds, 1)
+    assert.equal(win.stage, 'memorize')
+    assert.equal(win.answer, '')
+    assert.equal(transition(start, { type: 'answer', now: deadline, value: start.numbers[start.selected] }).reason, 'timeout')
+    const delayed = transition(answered, { type: 'tick', now: 100000, random: () => 0 })
+    assert.equal(delayed.deadline, 100000 + exposureMs(1, difficulty))
+    assert.equal(delayed.delayMs, 100000 - deadline)
+  }
+})

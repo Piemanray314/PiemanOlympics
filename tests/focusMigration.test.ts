@@ -51,3 +51,25 @@ test('Focus timing-version migration preserves original runs/lifetime while upda
   assert.deepEqual(db.database.prepare("SELECT game_id,scoring_version FROM profile_scoring WHERE game_id LIKE 'focus-%' ORDER BY game_id").all().map(row => [row.game_id, row.scoring_version]), [['focus-counting', 2], ['focus-cups', 2], ['focus-jumble', 1]])
   assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(), [])
 })
+
+test('game refinements migration preserves every historical partition and lifetime field', t => {
+  const db = new LocalDatabase()
+  t.after(() => db.close())
+  const directory = new URL('../migrations/', import.meta.url)
+  for (const name of readdirSync(directory).filter(name => name.endsWith('.sql') && name < '0008').sort()) db.database.exec(readFileSync(new URL(name, directory), 'utf8'))
+  db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES ('owner','Owner',1,1)")
+  const games = ['memory-numbers', 'memory-position', 'memory-absolution', 'focus-cups', 'focus-counting']
+  for (const [i, game] of games.entries()) db.database.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status)
+    VALUES (?,?,'owner',?,?,'normal',2,10,?,'{}','original-hash',0,'accepted')`).run(`run-${i}`, `ticket-${i}`, `client-${i}`, game, 1000 + i)
+  const tables = ['submissions', 'player_bests', 'players', 'player_profiles', 'sqlite_sequence', 'deletion_receipts']
+  const before = tables.map(name => db.database.prepare(`SELECT * FROM ${name}`).all())
+  const stats = db.database.prepare('SELECT * FROM player_statistics').get()!
+  db.database.exec(readFileSync(new URL('../migrations/0008_game_refinements.sql', import.meta.url), 'utf8'))
+  assert.deepEqual(tables.map(name => db.database.prepare(`SELECT * FROM ${name}`).all()), before)
+  const after = db.database.prepare('SELECT * FROM player_statistics').get()!
+  assert.equal(after.skill_units, 0)
+  assert.equal(after.extended_units, 0)
+  for (const key of Object.keys(stats).filter(key => !['skill_units', 'extended_units'].includes(key))) assert.equal(after[key], stats[key])
+  for (const game of games) assert.equal(db.database.prepare('SELECT scoring_version FROM profile_scoring WHERE game_id = ?').get(game)!.scoring_version, 3)
+  assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(), [])
+})

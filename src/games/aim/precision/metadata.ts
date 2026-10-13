@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Click the small circles as fast as possible! Might need to zoom in to even see them though :dizzy:',
   status: 'available',
   scoringVersion: 2,
+  scoreHighlight: [50, 80, 120],
   scorePrecision: 1,
 } as const satisfies GameMetadata

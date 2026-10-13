@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback } from 'react'
 import { MemoryShell, MemorySurface, MemoryMenu, MemoryResults, MemoryHud } from '../shared/MemoryUI'
 import { useRecordRun } from '../shared/useRecordRun'
 import { useClock } from '../shared/useClock'
@@ -8,17 +8,13 @@ import { recordRules, result } from './records.ts'
 
 export default function Game() {
   const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
-  const surface = useRef<HTMLDivElement>(null)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useClock(state.phase === 'active', tick)
-  const play = () => {
-    const box = surface.current!.getBoundingClientRect()
-    dispatch({ type: 'start', now: performance.now(), area: { width: Math.max(1, box.width - 32) / Math.max(1, box.height - 180), height: 1 } })
-  }
+  const play = () => dispatch({ type: 'start', now: performance.now(), area: { width: 1.5, height: 1 } })
   const pairs = state.stage === 'reveal' ? match(state.guesses, state.targets, state.area) : []
   const total = pairs.reduce((sum, pair) => sum + pair.d, 0)
   return <MemoryShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
-    <div ref={surface}><MemorySurface phase={state.phase}>
+    <MemorySurface phase={state.phase}>
       {state.phase === 'title' && <MemoryMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]} onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         instructions={<><p>Memorize {counts[state.difficulty]} dots, then press Recall and place {counts[state.difficulty]} guesses.</p><p>{state.difficulty === 'pieman' ? '5 seconds to memorize. Recall early if you are ready.' : 'Take as long as you need to memorize.'}</p></>} />}
       {state.phase === 'active' && <>
@@ -42,6 +38,6 @@ export default function Game() {
       {state.phase === 'final' && <MemoryResults score={score(total, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>
         <dl className="memory-result-details"><dt>Total distance</dt><dd>{total.toFixed(2)} dot radii</dd></dl>
       </MemoryResults>}
-    </MemorySurface></div>
+    </MemorySurface>
   </MemoryShell>
 }

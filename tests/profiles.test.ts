@@ -62,6 +62,29 @@ function spam(inputs = 10): RunRecord {
   return { ...unity(), gameId: 'speed-spam', score: inputs / 4, details: { inputs, durationMs: 10000 } }
 }
 
+test('Library percentiles aggregate one current best per active player across difficulties without exposing identities', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const [a, b, c, suspended, historical] = await Promise.all(Array.from({ length: 5 }, () => f.player()))
+  await f.seed(a, 10)
+  await f.seed(a, 20, 'speed-unity', 'hard')
+  await f.seed(b, 20)
+  await f.seed(c, 40)
+  await f.seed(c, 500, 'speed-unity', 'hard', 2, Date.now(), 'rejected')
+  await f.seed(suspended, 100)
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(suspended.id).run()
+  await f.seed(historical, 1000, 'speed-unity', 'normal', 1)
+  const query = (scores: unknown) => '/api/v1/game-percentiles?scores=' + encodeURIComponent(JSON.stringify(scores))
+  const response = await f.request(query([{ gameId: 'speed-unity', score: 20 }, { gameId: 'focus-cups', score: 50 }]))
+  assert.equal(response.status, 200)
+  assert.deepEqual(response.data, { percentiles: [{ gameId: 'speed-unity', total: 3, above: 1, tied: 2 }, { gameId: 'focus-cups', total: 0, above: 0, tied: 0 }] })
+  assert.deepEqual((await f.request(query([{ gameId: 'speed-unity', score: 40 }]))).data.percentiles, [{ gameId: 'speed-unity', total: 3, above: 0, tied: 1 }])
+  for (const scores of [[{ gameId: 'bad', score: 1 }], [{ gameId: 'speed-unity', score: -1 }], [{ gameId: 'speed-unity', score: '1' }], [{ gameId: 'speed-unity', score: 1e10 }], Array(27).fill({ gameId: 'speed-unity', score: 1 }), Array(2).fill({ gameId: 'speed-unity', score: 1 })]) {
+    assert.equal((await f.request(query(scores))).status, 400)
+  }
+  assert.equal((await f.request('/api/v1/game-percentiles?scores=invalid')).status, 400)
+})
+
 test('focused windows select first/last ten or place a middle target fifth, with safe page parameters', () => {
   for (const [rank, total, offset] of [[1,40,0],[10,40,0],[11,40,6],[20,40,15],[30,40,25],[31,40,30],[40,40,30],[5,5,0],[11,15,5]]) {
     assert.equal(focusedOffset(rank,total,10),offset)
@@ -210,7 +233,10 @@ test('atomic numbered accounts survive concurrent creation, rename and deletion 
 test('username validation, case-insensitive conflicts, races and exact 24-hour cooldown are enforced on the server', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
-  for (const value of ['x','a'.repeat(33),'../admin','a..b','admin','SUPPORT','Player1','Player 314','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
+  for (const value of ['x','a'.repeat(21),'../admin','a..b','admin','SUPPORT','Player1','Player 314','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
+  assert.equal(customUsername('a'.repeat(20)), 'a'.repeat(20))
+  assert.throws(() => customUsername('Player 314'), /Player-number names are reserved/)
+  assert.throws(() => customUsername('a-b'), /Only alphanumeric, underscores, and periods are allowed/)
   assert.equal(customUsername('  Good_Name.1  '),'Good_Name.1')
   const [a,b] = await Promise.all([f.player(),f.player()])
   const raced = await Promise.all([f.request('/api/v1/me/username','PATCH',{username:'Same.Name'},a),f.request('/api/v1/me/username','PATCH',{username:'same.name'},b)])

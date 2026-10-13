@@ -25,8 +25,11 @@ test('Cups keeps original timing records valid while version 2 includes the scal
     completedAt: '2026-10-12T00:00:00.000Z', details: { wins: 0, swaps: Array.from({ length: 3 }, () => ({ a: 0, b: 1, up: true })), gray: 1, red: null, asked: 'gray', selected: 0, elapsedMs: 3150 } }
   assert.equal(minimumElapsedMs(0, 'normal', 1), 3150)
   assert.equal(minimumElapsedMs(0, 'normal', 2), 4150)
+  assert.equal(minimumElapsedMs(0, 'normal', 3), 4650)
   assert.equal(validateRecord(historical), true)
   assert.equal(validateSubmission(historical).scoringVersion, 1)
   assert.equal(validateRecord({ ...historical, scoringVersion: 2 }), false)
   assert.equal(validateRecord({ ...historical, scoringVersion: 2, details: { ...historical.details, elapsedMs: 4150 } }), true)
+  assert.equal(validateRecord({ ...historical, scoringVersion: 3, details: { ...historical.details, elapsedMs: 4150 } }), false)
+  assert.equal(validateRecord({ ...historical, scoringVersion: 3, details: { ...historical.details, elapsedMs: 4650 } }), true)
 })

@@ -1,14 +1,14 @@
 import type { Env } from './platform.ts'
 import { assert, rateLimit } from './security.ts'
 import { boardRequest, boardCursors, focusedOffset } from './boardWindow.ts'
+import { usernameError } from '../src/types/username.ts'
 
 const metrics = { skill: 'skill_units', extended: 'extended_units', games: 'lifetime_games' } as const
-const reserved = new Set(['admin', 'administrator', 'moderator', 'support', 'system', 'api', 'auth', 'privacy', 'terms', 'leaderboards'])
 export function customUsername(value: unknown) {
   assert(typeof value === 'string', 400, 'Expected a username')
   const username = value.trim()
-  assert(!reserved.has(username.toLowerCase()) && !/^player ?\d+$/i.test(username), 400, 'That username is reserved')
-  assert(/^[a-z0-9._]{2,32}$/i.test(username) && !username.includes('..'), 400, 'Use 2–32 letters, digits, underscores or periods, without consecutive periods')
+  const error = usernameError(username)
+  assert(error === null, 400, error ?? 'Invalid username')
   return username
 }
 export function points(units: bigint) {

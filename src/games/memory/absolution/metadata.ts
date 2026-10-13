@@ -8,6 +8,7 @@ export const metadata = {
   icon: categoryAppearance.memory.icon,
   description: 'Memorize everything. Recall everything. This is some No Game No Life level nonsense.',
   status: 'available',
-  scoringVersion: 2,
+  scoringVersion: 3,
+  scoreHighlight: [75, 125, 200],
   scorePrecision: 1,
 } as const satisfies GameMetadata

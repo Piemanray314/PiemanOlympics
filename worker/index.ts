@@ -4,6 +4,7 @@ import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, 
 import { gameConfig, reviewStatus, submissionFlags, validateSubmission } from './games.ts'
 import type { RunRecord } from '../src/types/records.ts'
 import { leaderboard } from './leaderboards.ts'
+import { gamePercentiles } from './percentiles.ts'
 import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
@@ -55,6 +56,7 @@ export function createWorker(providers?: Record<string, Provider>) {
               csrfToken: current?.csrf_token ?? null, identities, submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
           }
           if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
+          if (url.pathname === '/api/v1/game-percentiles') return json(await gamePercentiles(env, url))
           if (url.pathname === '/api/v1/player-rankings') return json(await playerRankings(env, url, current?.player_id))
           if (url.pathname === '/api/v1/players') return json(await searchPlayers(env, url.searchParams.get('query') ?? '', url.searchParams.get('exact') === 'true'))
           const profile = /^\/api\/v1\/players\/([a-f0-9-]{36})$/.exec(url.pathname)

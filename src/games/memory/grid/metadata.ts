@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Memorize and recall the squares that appear briefly on the screen. C\'mon, it\'s easy.',
   status: 'available',
   scoringVersion: 1,
+  scoreHighlight: [96, 128, 192],
   scorePrecision: 0,
 } as const satisfies GameMetadata

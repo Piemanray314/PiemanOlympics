@@ -15,7 +15,7 @@ export default function Game() {
   const play = () => dispatch({ type: 'start', now: performance.now() })
   const c = settings(state.wins + 1, state.difficulty)
   const now = state.startedAt + state.elapsedMs
-  const opacity = state.stage === 'reveal' ? 0 : state.stage === 'fade-in' ? Math.max(0, Math.min(1, 1 - (state.deadline - now) / 1000)) : state.stage === 'fade-out' ? Math.max(0, Math.min(1, (state.deadline - now) / 250)) : 1
+  const opacity = state.stage === 'show-dot' || state.stage === 'reveal' ? 0 : state.stage === 'fade-in' ? Math.max(0, Math.min(1, 1 - (state.deadline - now) / 1000)) : state.stage === 'fade-out' ? Math.max(0, Math.min(1, (state.deadline - now) / 250)) : 1
   const ball = (id: number, color: 'light-gray' | 'light-red') => {
     const p = cupPosition(id, state)
     return <circle cx={p.x + 0.5} cy={p.y + 1.3} r={CUP_DIAMETER / 4} fill={colorHex(color)} />

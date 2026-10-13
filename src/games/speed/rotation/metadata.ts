@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Draw circles as fast as possible for 10 seconds. osu! players when they see a spinner:',
   status: 'available',
   scoringVersion: 2,
+  scoreHighlight: [50, 75, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

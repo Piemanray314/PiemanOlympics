@@ -24,10 +24,11 @@ test('Position preserves the historical 75-radius curve while new Hard/Pieman us
   state = transition(state, { type: 'recall', now: 1 })
   for (const [i, point] of state.targets.entries()) state = transition(state, { type: 'input', now: 2 + i, point: { ...point, x: point.x > 0.9 ? point.x - 0.01 : point.x + 0.01 } })
   state = transition(state, { type: 'continue', now: 10 })
-  const valid = { ...result(state), runId: 'position-historical', completedAt: '2026-10-12T00:00:00.000Z' }
+  const valid = { ...result(state), scoringVersion: 2, runId: 'position-historical', completedAt: '2026-10-12T00:00:00.000Z' }
   const d = match(state.guesses, state.targets, state.area).reduce((sum, p) => sum + p.d, 0)
   const original = { ...valid, scoringVersion: 1, score: score(d, 'hard', 1) }
   assert.equal(validateRecord(original), true)
   assert.equal(validateRecord(valid), true)
+  assert.equal(validateRecord({ ...valid, scoringVersion: 3 }), false)
   assert.equal(validateRecord({ ...original, scoringVersion: 2 }), false)
 })

@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Recognize and remove the target square as soon as possible. Yeah, that\' about it.',
   status: 'available',
   scoringVersion: 1,
+  scoreHighlight: [50, 80, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Hit the targets flying from side to side with limited attempts!',
   status: 'available',
   scoringVersion: 2,
+  scoreHighlight: [60, 100, 120],
   scorePrecision: 1,
 } as const satisfies GameMetadata

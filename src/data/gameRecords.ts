@@ -23,7 +23,7 @@ export function recordsKey(gameId: string): string {
 }
 
 // Catalog summary only: full game-specific validation remains in the lazy game.
-export function bestGameScore(gameId: string, version: number, storage: PlayerStorage | undefined = browserStorage()): number | null {
+export function bestGameRecord(gameId: string, version: number, storage: PlayerStorage | undefined = browserStorage()): RunRecord | null {
   if (!storage) return null
   try {
     const raw = storage.getItem(recordsKey(gameId))
@@ -31,11 +31,17 @@ export function bestGameScore(gameId: string, version: number, storage: PlayerSt
     const data = JSON.parse(raw) as { version?: unknown; records?: unknown }
     if (!data || data.version !== 1 || !Array.isArray(data.records)
       || !data.records.every((r) => isRunRecord(r) && r.gameId === gameId && r.score >= 0)) return null
-    const scores = data.records.filter((r: RunRecord) => r.scoringVersion === version).map((r: RunRecord) => r.score)
-    return scores.length ? Math.max(...scores) : null
+    const records: RunRecord[] = data.records.filter((r: RunRecord) => r.scoringVersion === version)
+    const modes = ['normal', 'hard', 'pieman']
+    return records.reduce<RunRecord | null>((best, record) => !best || record.score > best.score
+      || (record.score === best.score && modes.indexOf(record.difficultyId) < modes.indexOf(best.difficultyId)) ? record : best, null)
   } catch {
     return null
   }
+}
+
+export function bestGameScore(gameId: string, version: number, storage: PlayerStorage | undefined = browserStorage()): number | null {
+  return bestGameRecord(gameId, version, storage)?.score ?? null
 }
 
 export function loadGameRecords<R extends RunRecord>(

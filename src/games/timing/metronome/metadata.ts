@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Time clicks to a metronome and try to stay on beat! :catJam:',
   status: 'available',
   scoringVersion: 2,
+  scoreHighlight: [60, 100, 150],
   scorePrecision: 1,
 } as const satisfies GameMetadata

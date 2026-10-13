@@ -7,7 +7,7 @@ import { compare, finiteNonnegative, nonnegativeInteger, validEnvelope } from '.
 
 export type GameRecord = RunRecord<{ wins: number; swaps: Swap[]; gray: number; red: number | null; asked: 'gray' | 'red'; selected: number; elapsedMs: number }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id, [1, 2])) return false
+  if (!validEnvelope(value, metadata.id, [1, 2, 3])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty

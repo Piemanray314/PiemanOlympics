@@ -7,10 +7,11 @@ import { compare, finiteNonnegative, validEnvelope } from '../shared/records.ts'
 
 export type GameRecord = RunRecord<{ area: Area; targets: Point[]; guesses: Point[]; elapsedMs: number }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id, [1, 2])) return false
+  if (!validEnvelope(value, metadata.id, [1, 2, 3])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty
+  if (r.scoringVersion >= 3 && (!d.area || d.area.width !== 1.5 || d.area.height !== 1)) return false
   if (!d.area || !finiteNonnegative(d.area.width) || !finiteNonnegative(d.area.height) || d.area.width === 0 || d.area.height === 0 || !finiteNonnegative(d.elapsedMs)
     || !Array.isArray(d.targets) || !Array.isArray(d.guesses) || d.targets.length !== counts[mode] || d.guesses.length !== counts[mode]) return false
   const inside = (p: Point) => !!p && finiteNonnegative(p.x) && finiteNonnegative(p.y) && p.x <= d.area.width && p.y <= d.area.height

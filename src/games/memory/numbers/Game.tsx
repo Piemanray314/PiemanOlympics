@@ -24,7 +24,7 @@ export default function Game() {
   return <MemoryShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
     <MemorySurface phase={state.phase}>
       {state.phase === 'title' && <MemoryMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={null} onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
-        instructions={<><p>Memorize the number{state.difficulty === 'pieman' ? 's' : ''}, then type your answer and press Confirm.</p><p>10 seconds to answer. Any error ends the run.</p>{state.difficulty !== 'normal' && <p>Retain the numbers without typing before recall.</p>}</>} />}
+        instructions={<><p>Memorize the number{state.difficulty === 'pieman' ? 's' : ''}, then type your answer and press Confirm.</p><p>10 seconds to answer. A correct answer also counts when time runs out. Any error ends the run.</p>{state.difficulty !== 'normal' && <p>Retain the numbers without typing before recall.</p>}</>} />}
       {state.phase !== 'final' && <div className="memory-numbers" data-count={state.numbers.length} data-stage={state.stage} style={state.phase === 'title' ? { visibility: 'hidden' } : undefined}>
         {state.phase === 'active' && state.stage === 'memorize' && state.numbers.map((number, i) => <div className="memory-number" key={i}>{number}</div>)}
         {state.phase === 'active' && state.stage === 'retain' && <strong className="memory-number">Retain!</strong>}

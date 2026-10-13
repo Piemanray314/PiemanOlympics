@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Test your reaction speed across five rounds. Click when the screen changes color. As simple as it gets :)',
   status: 'available',
   scoringVersion: 4,
+  scoreHighlight: [55, 65, 75],
   scorePrecision: 1,
 } as const satisfies GameMetadata

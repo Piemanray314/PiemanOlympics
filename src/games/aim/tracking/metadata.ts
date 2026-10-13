@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Track the circle as it moves around. Be warned, it\'s a slippery fella.',
   status: 'available',
   scoringVersion: 1,
+  scoreHighlight: [45, 65, 85],
   scorePrecision: 1,
 } as const satisfies GameMetadata

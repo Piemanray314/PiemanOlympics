@@ -58,7 +58,7 @@ import { validateRecord as metronomeValidate } from '../src/games/timing/metrono
 export const onlineGames = [
   { metadata: jumble, validate: jumbleValidate, maxPoints: [75,100,175] },
   { metadata: cups, validate: cupsValidate, maxPoints: null },
-  { metadata: counting, validate: countingValidate, maxPoints: [79.2,98.8,145.2] },
+  { metadata: counting, validate: countingValidate, maxPoints: [78.6,98.8,145.2] },
   { metadata: numbers, validate: numbersValidate, maxPoints: null },
   { metadata: position, validate: positionValidate, maxPoints: [50,100,150] },
   { metadata: memoryGrid, validate: memoryGridValidate, maxPoints: [96,128,192] },

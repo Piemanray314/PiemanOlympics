@@ -13,11 +13,12 @@ export const countFor = (round: number, mode: Difficulty) => mode === 'normal' ?
 export const sizeFor = (round: number, mode: Difficulty) => mode === 'normal' ? round >= 24 ? 7 : round >= 10 ? 6 : round >= 3 ? 5 : 4
   : mode === 'hard' ? round >= 20 ? 7 : 6 : Math.min(9, Math.max(5, Math.ceil(Math.sqrt(countFor(round, mode)))))
 export const finalSize = (mode: Difficulty) => mode === 'pieman' ? 9 : 7
-export const maximumRounds = { normal: 84, hard: 67, pieman: 62 }
+export const maximumRounds = { normal: 82, hard: 67, pieman: 62 }
+export const jitterLimit = (mode: Difficulty, version = SCORING_VERSION) => mode === 'normal' && version >= 3 ? 2 : 3
 export const maxPoints = (mode: Difficulty) => score(maximumRounds[mode], mode)
 export function makeBoard(round: number, mode: Difficulty, random = Math.random) {
   const size = sizeFor(round, mode)
-  const jitter = mode === 'pieman' ? 0 : (random() < 0.5 ? -1 : 1) * random() * random() * 3
+  const jitter = mode === 'pieman' ? 0 : (random() < 0.5 ? -1 : 1) * random() * random() * jitterLimit(mode)
   const count = Math.max(0, Math.min(size ** 2, Math.round(countFor(round, mode) + jitter)))
   const indices = shuffled(Array.from({ length: size ** 2 }, (_, i) => i), random)
   const colors: Color[] = Array.from({ length: size ** 2 }, () => 'white')

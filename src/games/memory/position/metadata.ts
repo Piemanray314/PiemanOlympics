@@ -8,6 +8,7 @@ export const metadata = {
   icon: categoryAppearance.memory.icon,
   description: 'Memorize and recall the position of the dots on screen. Targets neutralized.',
   status: 'available',
-  scoringVersion: 2,
+  scoringVersion: 3,
+  scoreHighlight: [50, 100, 150],
   scorePrecision: 1,
 } as const satisfies GameMetadata

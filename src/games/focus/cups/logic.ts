@@ -31,7 +31,7 @@ export function swapPosition(from: number, to: number, up: boolean, fraction: nu
   return { x: to, y: y * (1 - (distance - CUP_DIAMETER - delta) / CUP_DIAMETER) }
 }
 export interface State extends RunState {
-  stage: 'fade-in' | 'shuffle' | 'rest' | 'choose' | 'fade-out' | 'reveal'
+  stage: 'show-dot' | 'fade-in' | 'shuffle' | 'rest' | 'choose' | 'fade-out' | 'reveal'
   wins: number
   positions: number[]
   swaps: Swap[]
@@ -55,9 +55,9 @@ function board(state: State, now: number, random = Math.random): State {
     const choice = Math.floor(random() * (c.cups - 1))
     return { a, b: choice >= a ? choice + 1 : choice, up: random() < 0.5 }
   })
-  return { ...state, stage: 'fade-in', gray, red: state.difficulty === 'pieman' ? other[Math.floor(random() * other.length)] : null,
+  return { ...state, stage: 'show-dot', gray, red: state.difficulty === 'pieman' ? other[Math.floor(random() * other.length)] : null,
     asked: state.difficulty === 'pieman' && random() < 0.5 ? 'red' : 'gray', positions: Array.from({ length: c.cups }, (_, i) => i),
-    swaps, shuffle: 0, selected: null, won: false, deadline: now + 1000 }
+    swaps, shuffle: 0, selected: null, won: false, deadline: now + 500 }
 }
 export function cupPosition(id: number, state: State) {
   const c = settings(state.wins + 1, state.difficulty)
@@ -77,6 +77,10 @@ export function transition(state: State, action: Action): State {
   let next: State = { ...state, elapsedMs: action.now - state.startedAt }
   const c = settings(next.wins + 1, next.difficulty)
   while (next.phase === 'active' && next.stage !== 'choose' && action.now >= next.deadline) {
+    if (next.stage === 'show-dot') {
+      next = { ...next, stage: 'fade-in', deadline: next.deadline + 1000 }
+      continue
+    }
     if (next.stage === 'fade-out') {
       next = { ...next, stage: 'reveal', deadline: next.deadline + revealMs(next.wins + 1) }
       continue
@@ -100,6 +104,7 @@ export function transition(state: State, action: Action): State {
 export function minimumElapsedMs(wins: number, mode: Difficulty, version = SCORING_VERSION) {
   // Animation/rest tails converge; fades remain 1.25 seconds every round.
   let total = (wins + 1) * 1250
+  if (version >= 3) total += (wins + 1) * 500
   for (let round = 1; round <= Math.min(wins + 1, 400); round++) {
     const c = settings(round, mode)
     total += c.shuffles * c.adjacentMs + (c.shuffles - 1) * c.restMs

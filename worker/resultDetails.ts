@@ -34,7 +34,7 @@ export function resultDetails(gameId: string, value: unknown) {
     return { averageMs: source.averageMs, rounds: (source.rounds as unknown[]).map(round => pick(round, ['reactionMs', 'awardTenths', 'penaltyPoints', ...extras])) }
   }
   const result = pick(value, fields[gameId])
-  if (gameId === 'focus-counting' && Object.hasOwn(source, 'automaticRounds')) {
+  if (['focus-counting', 'memory-numbers'].includes(gameId) && Object.hasOwn(source, 'automaticRounds')) {
     result.automaticRounds = source.automaticRounds
     result.delayMs = source.delayMs
   }

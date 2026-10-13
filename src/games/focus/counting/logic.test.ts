@@ -12,7 +12,18 @@ test('Counting grids grow at approved rounds, softcaps retain tenths, and Pieman
   assert.equal(score(21, 'normal'), 60.3)
   assert.equal(score(21, 'hard'), 80.4)
   assert.equal(score(21, 'pieman'), 120.6)
-  assert.deepEqual(['normal', 'hard', 'pieman'].map(m => maxPoints(m as 'normal')), [79.2, 98.8, 145.2])
+  assert.deepEqual(['normal', 'hard', 'pieman'].map(m => maxPoints(m as 'normal')), [78.6, 98.8, 145.2])
+})
+
+test('Normal jitter stays within two squares while Hard retains three, with final Normal saturation at round 82', () => {
+  const worst = () => 0.999999
+  assert.equal(makeBoard(1, 'normal', worst).correct, '12')
+  assert.equal(makeBoard(1, 'hard', worst).correct, '15')
+  let draw = 0
+  const lowest = () => draw++ === 0 ? 0 : 0.999999
+  assert.equal(makeBoard(81, 'normal', lowest).correct, '48')
+  draw = 0
+  assert.equal(makeBoard(82, 'normal', lowest).correct, '49')
 })
 test('Counting uses the five-second absolute answer deadline and strictly numeric answers', () => {
   let state = transition(initialState, { type: 'start', now: 10, random: () => 0 })

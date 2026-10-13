@@ -9,7 +9,7 @@ import { compare, finiteNonnegative, nonnegativeInteger, validEnvelope } from '.
 
 export type GameRecord = RunRecord<{ elapsedMs: number; mistakes: number; tiles: Tile[]; attempts: Attempt[] }>
 export function validateRecord(value: unknown): value is GameRecord {
-  if (!validEnvelope(value, metadata.id, [1, 2])) return false
+  if (!validEnvelope(value, metadata.id, [1, 2, 3])) return false
   const r = value as GameRecord
   const d = r.details
   const mode = r.difficultyId as Difficulty
@@ -17,7 +17,7 @@ export function validateRecord(value: unknown): value is GameRecord {
   const count = c.rows * c.columns
   if (!finiteNonnegative(d.elapsedMs) || !nonnegativeInteger(d.mistakes) || !Array.isArray(d.tiles) || d.tiles.length !== count || !Array.isArray(d.attempts)) return false
   if (!d.tiles.every(t => t && standardColors.includes(t.color) && typeof t.symbol === 'string') || new Set(d.tiles.map(t => `${t.color}:${t.symbol}`)).size !== count) return false
-  if (r.scoringVersion === 2 && mode !== 'pieman' && d.tiles.some(t => t.color === 'white')) return false
+  if (r.scoringVersion >= 2 && mode !== 'pieman' && d.tiles.some(t => t.color === 'white')) return false
   if (mode === 'normal' && !d.tiles.every(t => t.symbol === '')) return false
   if (mode !== 'normal' && !d.tiles.every(t => gameSymbols.includes(t.symbol))) return false
   if (mode === 'pieman' && !d.tiles.every(t => t.color === 'white')) return false
