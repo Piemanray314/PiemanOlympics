@@ -1,0 +1,38 @@
+.color-surface[data-phase='active']:has(.mixing-play) { height: clamp(540px, 65vh, 640px); }
+.mixing-play { position: absolute; inset: 90px 20px 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+.mixing-equation { display: flex; align-items: center; gap: 10px; width: min(620px, 100%); }
+.mixing-equation > div { flex: 1; min-width: 0; }
+.mixing-equation strong { display: block; margin-bottom: 6px; font-size: 0.875rem; }
+.mixing-swatch { height: 72px; border: var(--border); }
+.mixing-mixtures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: 100%; }
+.mixing-mixtures strong, .mixing-mixtures small { display: block; font-size: 0.8rem; }
+.mixing-mixtures small { margin: 3px 0 6px; font-size: 0.65rem; }
+.mixing-mixtures .mixing-swatch { height: 38px; margin-top: 6px; }
+.mixing-pickers { display: flex; gap: 16px; width: min(560px, 100%); justify-content: center; }
+.color-picker { flex: 1; min-width: 0; max-width: 270px; padding: 10px; background: #fff; border: var(--border); }
+.color-picker-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 8px; }
+.color-picker-heading .color-swatch { width: 32px; }
+.color-sv { position: relative; height: 140px; touch-action: none; cursor: crosshair; background-image: linear-gradient(to top in srgb, #000, transparent), linear-gradient(to right in srgb, #fff, transparent); }
+.color-sv-thumb { position: absolute; width: 12px; height: 12px; border: 2px solid #fff; outline: 1px solid #000; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+.color-picker .color-slider-label { min-width: 12px; }
+.color-picker .color-slider-row { gap: 8px; margin-top: 4px; }
+.mixing-play .color-actions { position: static; }
+.mixing-row-labels { display: flex; gap: 16px; font-size: 0.7rem; margin-top: -10px; }
+.mixing-review { width: min(600px, calc(100% - 32px)); }
+.mixing-review .color-comparison { margin-bottom: 12px; }
+.mixing-review .color-comparison .mixing-swatch { height: 90px; }
+.mixing-review-pair > strong { display: block; margin-bottom: 4px; }
+@media (max-width: 480px) {
+  .mixing-play { inset: 90px 10px 64px; gap: 12px; }
+  .mixing-equation { gap: 4px; }
+  .mixing-equation strong { font-size: 0.7rem; }
+  .mixing-equation .mixing-swatch { height: 58px; }
+  .mixing-pickers { gap: 8px; }
+  .mixing-pieman .color-picker { padding: 8px; }
+  .mixing-pieman .color-picker-heading { font-size: 0.8rem; }
+  .mixing-pieman .color-sv { height: 100px; }
+  .mixing-mixtures { gap: 6px; }
+  .mixing-mixtures .mixing-swatch { height: 28px; }
+  .mixing-mixtures strong { font-size: 0.7rem; }
+  .mixing-review .color-comparison .mixing-swatch { height: 70px; }
+}

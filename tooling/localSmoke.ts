@@ -18,7 +18,7 @@ const asset = /src="([^"]+\.js)"/.exec(html)?.[1]
 assert.ok(asset, 'Site HTML must retain its built frontend entry')
 assert.equal((await fetch(new URL(asset, base))).status, 200)
 const now = Date.now()
-const users = await Promise.all([false, true].map(async moderator => {
+const users = await Promise.all([false, true, false].map(async moderator => {
   const id = crypto.randomUUID()
   const token = randomToken()
   const csrf = randomToken()
@@ -169,9 +169,48 @@ try {
   const comparison = await request('/api/v1/game-percentiles?scores=' + encodeURIComponent(JSON.stringify([{ gameId: 'focus-counting', score: 6 }])))
   assert.deepEqual(comparison.percentiles, [{ gameId: 'focus-counting', total: 1, above: 0, tied: 1 }])
   assert.equal(Number((await me()).statistics.lifetimePoints), Math.round((14 + memoryPoints) * 10) / 10)
+  for (const name of ['imposter', 'replicate', 'lightness', 'mixing']) {
+    const logic = await import(new URL(`../src/games/color/${name}/logic.ts`, import.meta.url).href)
+    const records = await import(new URL(`../src/games/color/${name}/records.ts`, import.meta.url).href)
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      let state = logic.transition(logic.initialState(difficulty), { type: 'start', now: 0 }, () => 0.5)
+      if (name === 'imposter') {
+        if (difficulty === 'normal') state = { ...state, cleared: 200, identified: 200, board: logic.generateBoard(difficulty, 200, 201, () => 0.5) }
+        state = logic.transition(state, { type: 'tick', now: 30000 })
+      } else {
+        let now = 0
+        for (let round = 0; round < 5; round++) {
+          now += name === 'replicate' ? difficulty === 'normal' ? 3000 : 4000 : 1
+          if (name === 'replicate' && difficulty === 'pieman') {
+            state = logic.transition(state, { type: 'tick', now })
+            state = logic.transition(state, { type: 'toggle', round, now })
+            const original = state.controls.rgb[1]
+            state = logic.transition(state, { type: 'begin', index: 1, round, now })
+            state = logic.transition(state, { type: 'adjust', index: 1, value: 0, round, now })
+            state = logic.transition(state, { type: 'adjust', index: 1, value: original, round, now })
+            state = logic.transition(state, { type: 'commit', index: 1, round, now })
+          }
+          state = logic.transition(state, { type: 'submit', round, now }, () => 0.5)
+          state = logic.transition(state, { type: 'continue', round, now }, () => 0.5)
+        }
+      }
+      const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
+      assert(records.validateRecord(record), `${name}/${difficulty}`)
+      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[2])
+      const input = { ticketId: ticket.ticketId, record }
+      const saved = await request('/api/v1/submissions', 'POST', input, users[2])
+      assert.equal(saved.status, 'accepted')
+      assert.deepEqual(await request('/api/v1/submissions', 'POST', input, users[2]), saved)
+      const colorBoard = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
+      const entry = (colorBoard.entries as { player: { id: string }; tags: string[] }[]).find(row => row.player.id === users[2].id)!
+      assert.deepEqual(entry.tags, name === 'imposter' && difficulty === 'normal' ? ['likely-cheated', 'suspicious', 'impure'] : ['impure'])
+    }
+  }
+  assert.equal(((await request('/api/v1/me', 'GET', undefined, users[2])).player as Player).statistics.lifetimeGames, '12')
   process.stdout.write('Local workerd/D1 smoke passed: numbered accounts, username search/cooldown, zero-point lifetime runs, atomic retries, accepted flagged scores, original timestamps, moderation fallback and aggregates.\n')
   process.stdout.write('All twelve Memory game/difficulty submissions, flags, boards and lifetime aggregates passed against native local D1.\n')
   process.stdout.write('All nine Focus game/difficulty submissions, idempotent retries and public boards passed against native local D1.\n')
+  process.stdout.write('All twelve Color game/difficulty submissions, informational flags, idempotent retries and public boards passed against native local D1.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
   for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)
