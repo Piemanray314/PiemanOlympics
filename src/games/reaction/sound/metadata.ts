@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Listen and react to Pop across five rounds. Pop pop pop!',
   status: 'available',
   scoringVersion: 1,
+  scoreHighlight: [55, 65, 75],
   scorePrecision: 1,
 } as const satisfies GameMetadata

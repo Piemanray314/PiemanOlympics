@@ -3,8 +3,10 @@ import type { CSSProperties } from 'react'
 import { FlashingWarning } from './FlashingWarning'
 import { SkillSymbol } from './SkillSymbol'
 import type { GameMetadata, GameStatus } from '../types/game'
-import { bestGameScore } from '../data/gameRecords'
+import { bestGameRecord } from '../data/gameRecords'
 import { formatScore } from '../types/records'
+import type { GamePercentile } from '../types/percentiles.ts'
+import { percentileLabel } from '../types/percentiles.ts'
 
 const statusLabels: Record<GameStatus, string> = {
   'coming-soon': 'Coming soon',
@@ -12,9 +14,13 @@ const statusLabels: Record<GameStatus, string> = {
   unavailable: 'Unavailable',
 }
 
-export function GameCard({ game }: { game: GameMetadata }) {
+export function GameCard({ game, percentile }: { game: GameMetadata; percentile?: GamePercentile }) {
   const available = game.status === 'available'
-  const best = available && game.scoringVersion !== undefined ? bestGameScore(game.id, game.scoringVersion) : null
+  const record = available && game.scoringVersion !== undefined ? bestGameRecord(game.id, game.scoringVersion) : null
+  const best = record?.score ?? null
+  const mode = record ? ['normal', 'hard', 'pieman'].indexOf(record.difficultyId) : -1
+  const threshold = mode >= 0 ? game.scoreHighlight?.[mode] : undefined
+  const highlight = best !== null && threshold !== undefined && best >= threshold
   const Container = available ? 'a' : 'article'
   const appearance = categoryAppearance[game.category]
   return (
@@ -29,7 +35,7 @@ export function GameCard({ game }: { game: GameMetadata }) {
       <p className="category-label">{gameCategories[game.category]}</p>
       <p className="game-description">{game.description}</p>
       {game.flashingWarning && <FlashingWarning>Flashing screen warning</FlashingWarning>}
-      <span className="status-label">{available ? `Best: ${best === null ? '—' : formatScore(best, game.scorePrecision ?? 0)}` : statusLabels[game.status]}</span>
+      <span className="status-label">{available ? <><span>Best: <span className={highlight ? 'game-best-highlight' : undefined}>{best === null ? '—' : formatScore(best, game.scorePrecision ?? 0)}</span></span><span className="game-percentile">{best === null ? 'N/A' : percentileLabel(percentile)}</span></> : statusLabels[game.status]}</span>
     </Container>
   )
 }

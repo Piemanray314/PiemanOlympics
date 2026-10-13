@@ -200,6 +200,8 @@ p { line-height: 1.65; margin: 0 0 var(--space-3); }
 .game-card > .game-description { color: var(--color-muted); font-size: 0.875rem; margin-bottom: var(--space-5); }
 .status-label { display: flex; align-items: center; gap: var(--space-2); margin-top: auto; padding-top: var(--space-4); border-top: var(--border-width) solid var(--color-border-soft); width: 100%; font-size: 0.6875rem; font-weight: 600; color: var(--color-muted); }
 .status-label::before { content: ''; width: 6px; height: 6px; border: var(--border-width) solid var(--color-blue); transform: rotate(45deg); }
+.game-best-highlight { color: var(--color-blue-strong); font-weight: 800; }
+.game-percentile { margin-left: auto; white-space: nowrap; text-align: right; }
 .page-intro { max-width: 760px; margin-block: var(--space-5); padding: var(--space-6); border: var(--border); background: var(--color-surface-blue); }
 .page-intro h1 { font-size: clamp(2rem, 4vw, 3rem); }
 .page-intro > a { display: inline-block; margin-top: var(--space-4); font-weight: 600; }
@@ -339,7 +341,7 @@ p { line-height: 1.65; margin: 0 0 var(--space-3); }
 .skill-symbol[data-category='audio'] { --symbol-scale: 1.29; --symbol-shift: -0.068em; }
 .skill-symbol[data-category='multitask'] { --symbol-scale: 1.29; }
 .skill-symbol[data-category='typing'] { --symbol-scale: 0.875; }
-.skill-symbol[data-category='puzzle'] { --symbol-scale: 1.375; }
+.skill-symbol[data-category='focus'] { --symbol-scale: 1.375; }
 .skill-symbol[data-category='calculation'] { --symbol-scale: 1.83; --symbol-shift: -0.136em; }
 .skill-symbol[data-category='estimate'] { --symbol-scale: 1.83; --symbol-shift: -0.114em; }
 .skill-symbol[data-category='random'] { --symbol-scale: 1.57; --symbol-shift: -0.068em; }

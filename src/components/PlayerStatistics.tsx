@@ -15,10 +15,10 @@ export function PlayerStatistics({ player }: { player: PublicPlayer }) {
     </section>
     </div>
     <dl className="profile-statistics">
-      <div><dt>Skill Level</dt><dd>{stats.skillLevel}<span>{stats.skillRank === null ? 'Unranked' : `Global rank #${stats.skillRank}`}</span></dd></div>
-      <div><dt>Extended Skill Level</dt><dd>{stats.extendedSkillLevel}<span>{stats.extendedSkillRank === null ? 'Unranked' : `Global rank #${stats.extendedSkillRank}`}</span></dd></div>
-      <div><dt>Lifetime Games</dt><dd>{stats.lifetimeGames}<span>{stats.lifetimeGamesRank === null ? 'Unranked' : `Global rank #${stats.lifetimeGamesRank}`}</span></dd></div>
-      <div><dt>Lifetime Points</dt><dd>{stats.lifetimePoints}</dd></div>
+      <div><dt>Skill Level <small>Total score across each game</small></dt><dd>{stats.skillLevel}<span>{stats.skillRank === null ? 'Unranked' : `Global Rank #${stats.skillRank}`}</span></dd></div>
+      <div><dt>Extended Skill Level <small>Total score across each difficulty.</small></dt><dd>{stats.extendedSkillLevel}<span>{stats.extendedSkillRank === null ? 'Unranked' : `Global Rank #${stats.extendedSkillRank}`}</span></dd></div>
+      <div><dt>Lifetime Games <small>Total games played logged in</small></dt><dd>{stats.lifetimeGames}<span>{stats.lifetimeGamesRank === null ? 'Unranked' : `Global Rank #${stats.lifetimeGamesRank}`}</span></dd></div>
+      <div><dt>Lifetime Points <small>Total points accumulated logged in.</small></dt><dd>{stats.lifetimePoints}</dd></div>
     </dl>
   </>
 }

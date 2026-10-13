@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Identify and match pairs of squares as fast as possible. It\'s basically 1-2 jumps on EZ.',
   status: 'available',
   scoringVersion: 2,
+  scoreHighlight: [50, 75, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

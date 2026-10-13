@@ -14,10 +14,6 @@
 .speed-play { margin-top: 20px; min-width: 130px; }
 .speed-board-region { position: absolute; inset: 64px 16px 44px; }
 .speed-board { display: block; width: 100%; height: 100%; overflow: visible; }
-.speed-board rect { cursor: pointer; outline: none; }
-.speed-board rect:focus-visible { stroke: #102b40; stroke-width: 0.005; }
-.speed-board rect[aria-disabled='true'] { cursor: default; }
-.speed-feedback-mark { pointer-events: none; font-weight: 700; }
 .speed-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
 .speed-result-details { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px 24px; margin-bottom: 24px; }
 .speed-result-details dt { text-align: left; }

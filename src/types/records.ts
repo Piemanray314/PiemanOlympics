@@ -1,3 +1,5 @@
+import type { RunFlag } from '../data/runFlags.ts'
+
 export interface RunRecord<Details = unknown> {
   runId: string
   gameId: string
@@ -6,6 +8,7 @@ export interface RunRecord<Details = unknown> {
   scoringVersion: number
   score: number
   impure?: boolean
+  flags?: RunFlag[]
   details: Details
 }
 
@@ -29,4 +32,5 @@ export function isRunRecord(value: unknown): value is RunRecord {
     && typeof r.scoringVersion === 'number' && Number.isInteger(r.scoringVersion) && r.scoringVersion > 0
     && typeof r.score === 'number' && Number.isFinite(r.score)
     && (r.impure === undefined || typeof r.impure === 'boolean')
+    && (r.flags === undefined || (Array.isArray(r.flags) && r.flags.every(flag => ['impure', 'suspicious', 'likely-cheated'].includes(flag)) && new Set(r.flags).size === r.flags.length))
 }

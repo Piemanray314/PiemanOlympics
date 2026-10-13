@@ -5,6 +5,7 @@ import { api } from '../data/account.ts'
 import { PlayerStatistics } from '../components/PlayerStatistics.tsx'
 import { PlayerSearch } from '../components/PlayerSearch.tsx'
 import type { PublicPlayer } from '../types/online.ts'
+import { usernameError } from '../types/username.ts'
 
 export function ProfilePage() {
   const { store, account } = useAccount()
@@ -14,6 +15,14 @@ export function ProfilePage() {
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [username, setUsername] = useState('')
+  const [now, setNow] = useState(() => Date.now())
+  const nextChange = account.player?.usernameNextChangeAt ?? null
+  const nameError = username ? usernameError(username) : null
+  useEffect(() => {
+    if (nextChange === null || nextChange <= now) return
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, Math.min(2147483647, nextChange - Date.now())))
+    return () => clearTimeout(timer)
+  }, [nextChange, now])
   const actionController = useRef<AbortController | null>(null)
   useEffect(() => () => actionController.current?.abort(), [])
   useEffect(() => {
@@ -34,6 +43,7 @@ export function ProfilePage() {
     finally { if (!controller.signal.aborted) setBusy(false) }
   }
   if (publicId) return <section className="page-intro online-page profile-page"><h1 className="visually-hidden">Player Profile</h1>
+    <a className="profile-return" href="#profile">← Return</a>
     {publicProfile?.id === publicId ? <PlayerStatistics player={publicProfile} /> : <p role="status">{message || 'Loading profile…'}</p>}
     <a href="#leaderboards">View global leaderboards</a><PlayerSearch /></section>
   return <section className="page-intro online-page profile-page">
@@ -50,19 +60,18 @@ export function ProfilePage() {
         {account.player.status === 'suspended' && <p>Online submissions are suspended for this account.</p>}
         <PlayerSearch />
         <section className="profile-settings" aria-label="Account Settings"><h2>Account Settings</h2>
-        <p>Discord display name: {account.player.discordDisplayName}</p>
-        <form onSubmit={event => { event.preventDefault(); void action(async signal => {
+        <form onSubmit={event => { event.preventDefault(); if (nameError || !username || (nextChange !== null && nextChange > Date.now())) return; void action(async signal => {
           await store.write('/api/v1/me/username', 'PATCH', { username }, signal)
           await store.refresh(signal)
           if (!signal.aborted) setUsername('')
         }) }}>
-          <label>New site username<input value={username} onChange={event => setUsername(event.target.value)} minLength={2} maxLength={32} required autoComplete="off" /></label>
-          <p>Use letters, digits, underscores or periods. Player-number names are reserved. Your first custom name is available immediately; later changes have a 24-hour cooldown.</p>
-          {account.player.usernameNextChangeAt !== null && <p>Next change available: {new Date(account.player.usernameNextChangeAt).toLocaleString()}</p>}
-          <button className="game-button" disabled={busy || account.player.status !== 'active'}>Change username</button>
+          <label>New site username<input value={username} onChange={event => setUsername(event.target.value)} minLength={2} maxLength={20} required autoComplete="off" aria-invalid={!!nameError} aria-describedby={nameError ? 'username-error' : undefined} /></label>
+          {nameError && <p id="username-error" className="profile-name-error" role="alert">{nameError}</p>}
+          {nextChange !== null && nextChange > now && <p>Next change available: {new Date(nextChange).toLocaleString()}</p>}
+          <button className="game-button" disabled={busy || !!nameError || !username || (nextChange !== null && nextChange > now) || account.player.status !== 'active'}>Change username</button>
         </form>
         <label className="online-setting"><input type="checkbox" checked={account.player.automaticSubmissionEnabled} disabled={busy} onChange={event => void action(signal => store.setAutomatic(event.target.checked, signal))} />Automatically submit eligible completed runs</label>
-        <p>Your public leaderboard entries include your profile, points, server timestamp and applicable Impure information. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
+        <p>Your public leaderboard entries include your profile, points, server timestamp and applicable run flags. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
         <p>Linked login providers: {account.identities.map(identity => identity.provider).join(', ')}</p>
         <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(signal => store.logout(signal))}>Sign out</button>
           <button className="game-button" disabled={busy} onClick={() => void action(signal => store.login('reauth', signal))}>Reauthenticate with Discord</button></div>

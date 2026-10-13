@@ -1,10 +1,27 @@
 import { CategoryFilter, type CategorySelection } from '../components/CategoryFilter'
 import { GameCard } from '../components/GameCard'
 import { gameRegistry } from '../games/registry'
+import { useEffect, useState } from 'react'
+import { bestGameScore } from '../data/gameRecords.ts'
+import { api } from '../data/account.ts'
+import type { GamePercentile } from '../types/percentiles.ts'
 
 export interface LibraryView { category: CategorySelection; search: string }
 
 export function LibraryPage({ view, onChange }: { view: LibraryView; onChange: (view: LibraryView) => void }) {
+  const [percentiles, setPercentiles] = useState<GamePercentile[]>([])
+  useEffect(() => {
+    const scores = gameRegistry.flatMap(game => {
+      const score = game.scoringVersion === undefined ? null : bestGameScore(game.id, game.scoringVersion)
+      return score === null || game.status !== 'available' ? [] : [{ gameId: game.id, score }]
+    })
+    if (!scores.length) return
+    const controller = new AbortController()
+    void api<{ percentiles: GamePercentile[] }>(`/api/v1/game-percentiles?scores=${encodeURIComponent(JSON.stringify(scores))}`, { signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) setPercentiles(value.percentiles) })
+      .catch(() => { /* Best scores remain usable when online comparisons are unavailable. */ })
+    return () => controller.abort()
+  }, [])
   const { category, search } = view
   const setCategory = (category: CategorySelection) => onChange({ ...view, category })
   const setSearch = (search: string) => onChange({ ...view, search })
@@ -35,7 +52,7 @@ export function LibraryPage({ view, onChange }: { view: LibraryView; onChange: (
         <CategoryFilter value={category} onChange={setCategory} />
         <p className="result-count" role="status">{games.length} {games.length === 1 ? 'game' : 'games'}</p>
         <div className="game-grid">
-          {games.map((game) => <GameCard key={game.id} game={game} />)}
+          {games.map((game) => <GameCard key={game.id} game={game} percentile={percentiles.find(value => value.gameId === game.id)} />)}
         </div>
         {games.length === 0 && (
           <div className="empty-library">

@@ -1,0 +1,44 @@
+.memory-surface { position: relative; min-height: 480px; display: flex; align-items: center; justify-content: center; padding: 72px 20px 64px; border: 2px solid var(--color-blue); color: #173b59; text-align: center; background: #b7e3ff; -webkit-tap-highlight-color: transparent; }
+.memory-surface[data-phase='active'] { height: clamp(480px, 65vh, 640px); padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.memory-menu, .memory-final { width: 100%; }
+.memory-menu h2 { font-size: 2.125rem; margin-bottom: 24px; }
+.memory-difficulties { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; }
+.memory-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: #fff; }
+.memory-menu p { margin: 0 auto 16px; max-width: 460px; }
+.memory-description { display: grid; }
+.memory-description p { grid-area: 1 / 1; }
+.memory-description-reserve { visibility: hidden; }
+.memory-instructions { font-size: 0.875rem; }
+.memory-menu .memory-instructions p { margin-bottom: 4px; }
+.memory-play { margin-top: 20px; min-width: 130px; }
+.memory-action { position: absolute; bottom: 58px; left: 50%; transform: translateX(-50%); min-width: 120px; }
+.memory-board-region { position: absolute; inset: 105px 16px 110px; display: flex; align-items: center; justify-content: center; container-type: size; }
+.memory-cell-flash { animation: memory-wrong 0.3s linear; }
+@keyframes memory-wrong { from { fill: #ff0000; } to { fill: #fff; } }
+.memory-preview { position: absolute; top: 62px; left: calc(50% - 20px); width: 40px; height: 40px; display: grid; place-items: center; border: 1px solid var(--color-blue-strong); font-size: 1.6rem; }
+.memory-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.memory-result-details { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px 24px; margin-bottom: 24px; }
+.memory-result-details dt { text-align: left; }
+.memory-result-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.memory-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.memory-save-message { font-size: 0.8125rem; }
+.memory-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+.memory-numbers { position: absolute; inset: 110px 20px 120px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+.memory-number { font-size: clamp(2.5rem, 6vw, 4rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.2; }
+.memory-numbers[data-count='2'] .memory-number:not(.memory-number-hint) { font-size: clamp(2rem, 5vw, 3.5rem); }
+.memory-number-hint { font-size: clamp(1rem, 3vw, 1.5rem); }
+.memory-numbers[data-stage='recall']:has(.memory-number-input:focus-visible) .memory-number:not(input) { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.15em; }
+.memory-number-input { width: 100%; border: 0; border-radius: 0; padding: 12px 0; color: inherit; background: transparent; text-align: center; font-family: inherit; outline-offset: 4px; }
+.memory-number-input::placeholder { font-size: clamp(1rem, 3vw, 1.5rem); color: #173b59; opacity: 1; }
+.memory-position-region { position: absolute; inset: 70px 16px 110px; display: flex; align-items: center; justify-content: center; container-type: size; }
+.memory-position-field { display: block; width: 100%; height: 100%; background: #cfe9ff; outline: 1px solid var(--color-blue-strong); touch-action: none; }
+.memory-position-lines { stroke: #ff0000; stroke-width: 0.004; pointer-events: none; }
+.memory-position-dot { fill: #000; pointer-events: none; }
+.memory-position-guess { fill: #fff; stroke: #173b59; stroke-width: 0.001; pointer-events: none; }
+@media (max-width: 480px) {
+  .memory-surface { min-height: 480px; padding-inline: 12px; }
+  .memory-surface[data-phase='active'] { height: 540px; }
+  .memory-menu h2 { font-size: 1.75rem; }
+  .memory-board-region, .memory-position-region { inset-inline: 8px; }
+  .memory-numbers { inset-inline: 12px; }
+}

@@ -13,4 +13,5 @@ export interface GameMetadata {
   readonly status: GameStatus
   readonly scoringVersion?: number
   readonly scorePrecision?: 0 | 1 | 2
+  readonly scoreHighlight?: readonly [number, number, number]
 }

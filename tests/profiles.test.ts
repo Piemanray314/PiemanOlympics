@@ -62,6 +62,29 @@ function spam(inputs = 10): RunRecord {
   return { ...unity(), gameId: 'speed-spam', score: inputs / 4, details: { inputs, durationMs: 10000 } }
 }
 
+test('Library percentiles aggregate one current best per active player across difficulties without exposing identities', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const [a, b, c, suspended, historical] = await Promise.all(Array.from({ length: 5 }, () => f.player()))
+  await f.seed(a, 10)
+  await f.seed(a, 20, 'speed-unity', 'hard')
+  await f.seed(b, 20)
+  await f.seed(c, 40)
+  await f.seed(c, 500, 'speed-unity', 'hard', 2, Date.now(), 'rejected')
+  await f.seed(suspended, 100)
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(suspended.id).run()
+  await f.seed(historical, 1000, 'speed-unity', 'normal', 1)
+  const query = (scores: unknown) => '/api/v1/game-percentiles?scores=' + encodeURIComponent(JSON.stringify(scores))
+  const response = await f.request(query([{ gameId: 'speed-unity', score: 20 }, { gameId: 'focus-cups', score: 50 }]))
+  assert.equal(response.status, 200)
+  assert.deepEqual(response.data, { percentiles: [{ gameId: 'speed-unity', total: 3, above: 1, tied: 2 }, { gameId: 'focus-cups', total: 0, above: 0, tied: 0 }] })
+  assert.deepEqual((await f.request(query([{ gameId: 'speed-unity', score: 40 }]))).data.percentiles, [{ gameId: 'speed-unity', total: 3, above: 0, tied: 1 }])
+  for (const scores of [[{ gameId: 'bad', score: 1 }], [{ gameId: 'speed-unity', score: -1 }], [{ gameId: 'speed-unity', score: '1' }], [{ gameId: 'speed-unity', score: 1e10 }], Array(27).fill({ gameId: 'speed-unity', score: 1 }), Array(2).fill({ gameId: 'speed-unity', score: 1 })]) {
+    assert.equal((await f.request(query(scores))).status, 400)
+  }
+  assert.equal((await f.request('/api/v1/game-percentiles?scores=invalid')).status, 400)
+})
+
 test('focused windows select first/last ten or place a middle target fifth, with safe page parameters', () => {
   for (const [rank, total, offset] of [[1,40,0],[10,40,0],[11,40,6],[20,40,15],[30,40,25],[31,40,30],[40,40,30],[5,5,0],[11,15,5]]) {
     assert.equal(focusedOffset(rank,total,10),offset)
@@ -210,7 +233,10 @@ test('atomic numbered accounts survive concurrent creation, rename and deletion 
 test('username validation, case-insensitive conflicts, races and exact 24-hour cooldown are enforced on the server', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
-  for (const value of ['x','a'.repeat(33),'../admin','a..b','admin','SUPPORT','Player1','Player 314','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
+  for (const value of ['x','a'.repeat(21),'../admin','a..b','admin','SUPPORT','Player1','Player 314','player000314','<script>x</script>','a b','日本']) assert.throws(() => customUsername(value))
+  assert.equal(customUsername('a'.repeat(20)), 'a'.repeat(20))
+  assert.throws(() => customUsername('Player 314'), /Player-number names are reserved/)
+  assert.throws(() => customUsername('a-b'), /Only alphanumeric, underscores, and periods are allowed/)
   assert.equal(customUsername('  Good_Name.1  '),'Good_Name.1')
   const [a,b] = await Promise.all([f.player(),f.player()])
   const raced = await Promise.all([f.request('/api/v1/me/username','PATCH',{username:'Same.Name'},a),f.request('/api/v1/me/username','PATCH',{username:'same.name'},b)])
@@ -278,7 +304,7 @@ test('moderation approval, exclusion and reinstatement update all aggregates onc
   await f.submit(user)
   const high = await f.submit(user,unity(200))
   const original = f.db.database.prepare('SELECT points, accepted_at, record_json, payload_hash FROM submissions WHERE id = ?').get(String(high.data.submissionId))
-  assert.equal((await statistics(f.env,user.id)).lifetimeGames,'1')
+  assert.equal((await statistics(f.env,user.id)).lifetimeGames,'2')
   const act = (action:string) => f.request('/api/v1/admin/submissions','POST',{id:high.data.submissionId,action,reason:'Local review'},moderator)
   assert.equal((await act('approve')).status,200)
   await act('approve')
@@ -404,6 +430,28 @@ test('additive migration backfills existing accounts and eligible history withou
     assert.equal(db.database.prepare('SELECT points FROM submissions').get()!.points,2.5)
     assert.deepEqual({...db.database.prepare('SELECT lifetime_games,lifetime_low,skill_units FROM player_statistics WHERE player_id=?').get('a')},{lifetime_games:1,lifetime_low:25,skill_units:25})
   } finally {db.close()}
+})
+
+test('Memory flag migration preserves original runs, pending states and totals while adding catalog entries and all flags', () => {
+  const db = new LocalDatabase()
+  try {
+    for (const name of ['0001_accounts', '0002_player_profiles', '0003_spaced_player_names', '0004_level_rankings']) db.database.exec(readFileSync(new URL(`../migrations/${name}.sql`, import.meta.url), 'utf8'))
+    db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES ('owner','Original',1000,1000)")
+    const insert = db.database.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,moderation_flag)
+      VALUES (?,?,'owner',?,'speed-unity','normal',2,?,1000,'{"completedAt":"1970-01-01T00:00:01.000Z"}','original-hash',?,?,?)`)
+    insert.run('one','ticket-one','run-one',81,0,'accepted',null)
+    insert.run('two','ticket-two','run-two',101,1,'pending-review','uncapped-150')
+    insert.run('three','ticket-three','run-three',80,1,'accepted',null)
+    const columns = 'id,points,accepted_at,record_json,payload_hash,impure,review_status,moderation_flag'
+    const before = db.database.prepare(`SELECT ${columns} FROM submissions ORDER BY id`).all()
+    const stats = db.database.prepare('SELECT * FROM player_statistics').all()
+    db.database.exec(readFileSync(new URL('../migrations/0005_memory_flags.sql', import.meta.url), 'utf8'))
+    assert.deepEqual(db.database.prepare(`SELECT ${columns} FROM submissions ORDER BY id`).all(), before)
+    assert.deepEqual(db.database.prepare('SELECT * FROM player_statistics').all(), stats)
+    assert.deepEqual(db.database.prepare('SELECT id,run_flags FROM submissions ORDER BY id').all().map(row => [row.id, JSON.parse(String(row.run_flags))]), [['one',['suspicious']],['three',['impure']],['two',['likely-cheated','suspicious','impure']]])
+    assert.equal(db.database.prepare("SELECT COUNT(*) n FROM profile_scoring WHERE game_id LIKE 'memory-%'").get()!.n, 4)
+    assert.equal(db.database.prepare('PRAGMA foreign_key_check').all().length, 0)
+  } finally { db.close() }
 })
 
 test('permanent numbers and compact run identities cannot be mutated, while derived reads use indexes', async t => {

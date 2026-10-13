@@ -16,7 +16,7 @@
     "APP_ENV": "production",
     "PUBLIC_ORIGIN": "https://olympics.piemanray314.com",
     "LOCAL_DEVELOPMENT": "false",
-    "SUBMISSIONS_ENABLED": "false"
+    "SUBMISSIONS_ENABLED": "true"
   },
   "d1_databases": [{
     "binding": "DB",

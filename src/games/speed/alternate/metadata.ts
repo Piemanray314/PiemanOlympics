@@ -10,5 +10,6 @@ export const metadata = {
   status: 'available',
   flashingWarning: 'Flashing screen warning: the red area changes rapidly while playing.',
   scoringVersion: 1,
+  scoreHighlight: [50, 75, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

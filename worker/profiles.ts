@@ -1,14 +1,14 @@
 import type { Env } from './platform.ts'
 import { assert, rateLimit } from './security.ts'
 import { boardRequest, boardCursors, focusedOffset } from './boardWindow.ts'
+import { usernameError } from '../src/types/username.ts'
 
 const metrics = { skill: 'skill_units', extended: 'extended_units', games: 'lifetime_games' } as const
-const reserved = new Set(['admin', 'administrator', 'moderator', 'support', 'system', 'api', 'auth', 'privacy', 'terms', 'leaderboards'])
 export function customUsername(value: unknown) {
   assert(typeof value === 'string', 400, 'Expected a username')
   const username = value.trim()
-  assert(!reserved.has(username.toLowerCase()) && !/^player ?\d+$/i.test(username), 400, 'That username is reserved')
-  assert(/^[a-z0-9._]{2,32}$/i.test(username) && !username.includes('..'), 400, 'Use 2–32 letters, digits, underscores or periods, without consecutive periods')
+  const error = usernameError(username)
+  assert(error === null, 400, error ?? 'Invalid username')
   return username
 }
 export function points(units: bigint) {
@@ -132,7 +132,7 @@ export async function playerRankings(env: Env, url: URL, ownId?: string) {
 export async function pruneDetails(env: Env, now: number) {
   return env.DB.prepare(`UPDATE submissions SET record_json = json_object('runId', client_run_id, 'gameId', game_id, 'difficultyId', difficulty_id,
     'scoringVersion', scoring_version, 'completedAt', completed_at, 'score', points, 'impure', impure), details_pruned_at = ?
-    WHERE id IN (SELECT s.id FROM submissions s WHERE s.accepted_at < ? AND s.review_status = 'accepted' AND s.moderation_flag IS NULL AND s.investigation_hold = 0 AND s.details_pruned_at IS NULL
+    WHERE id IN (SELECT s.id FROM submissions s WHERE s.accepted_at < ? AND s.review_status = 'accepted' AND s.moderation_flag IS NULL AND s.run_flags = '[]' AND s.investigation_hold = 0 AND s.details_pruned_at IS NULL
     AND NOT EXISTS(SELECT 1 FROM player_bests b WHERE b.submission_id = s.id AND b.period_end > ?)
     ORDER BY s.accepted_at ASC, s.id ASC LIMIT 200)`).bind(now, now - 30 * 86400000, now).run()
 }

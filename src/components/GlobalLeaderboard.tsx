@@ -3,6 +3,7 @@ import { api } from '../data/account.ts'
 import { gameBoardIdentity, pageForBoard } from '../data/boardPagination.ts'
 import type { BoardEntry, BoardResponse } from '../types/online.ts'
 import { formatScore } from '../types/records.ts'
+import { displayFlag } from '../data/runFlags.ts'
 import { useAccount } from './accountContext.ts'
 import { LeaderboardControls, LeaderboardRow } from './LeaderboardRows.tsx'
 
@@ -33,7 +34,7 @@ export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global
   const current = result?.key === key ? result : null
   const row = (entry: BoardEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} id={entry.player.id} name={entry.player.displayName} avatar={entry.player.avatarUrl}
     skillRank={entry.player.skillRank} highlighted={entry.player.id === account.player?.id || entry.player.id === focusId}>
-    <strong className="board-value">{formatScore(entry.points, current!.board!.precision)} Points{entry.tags.includes('impure') && <span className="run-integrity-label"> · Impure</span>}</strong>
+    <strong className="board-value">{formatScore(entry.points, current!.board!.precision)} Points{displayFlag(entry.tags) && <span className="run-integrity-label"> · {displayFlag(entry.tags)}</span>}</strong>
     <time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>
   </LeaderboardRow>
   return <section className="leaderboard-panel" aria-label={title}>

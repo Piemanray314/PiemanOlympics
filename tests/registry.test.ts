@@ -16,13 +16,13 @@ test('all entries have valid display metadata and no playable placeholders', () 
     assert.ok(game.description.trim())
     assert.ok(game.icon.trim())
     assert.ok(Object.hasOwn(gameCategories, game.category))
-    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome'].includes(game.id) ? 'available' : 'coming-soon')
+    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting'].includes(game.id) ? 'available' : 'coming-soon')
   }
 })
 
 test('reaction games share a category icon and expose scoring metadata', () => {
   const simple = gameRegistry.find((game) => game.id === 'reaction-simple')!
-  const grid = gameRegistry.find((game) => game.id === 'reaction-grid')!
+  const quadrant = gameRegistry.find((game) => game.id === 'reaction-grid')!
   const circles = gameRegistry.find((game) => game.id === 'reaction-circles')!
   const sound = gameRegistry.find((game) => game.id === 'reaction-sound')!
   assert.equal(sound.icon, simple.icon)
@@ -31,15 +31,22 @@ test('reaction games share a category icon and expose scoring metadata', () => {
   assert.equal(circles.icon, simple.icon)
   assert.equal(circles.category, simple.category)
   assert.equal(circles.scoringVersion, 2)
-  assert.equal(grid.icon, simple.icon)
-  assert.equal(grid.category, simple.category)
-  assert.equal(grid.scoringVersion, 3)
+  assert.equal(quadrant.icon, simple.icon)
+  assert.equal(quadrant.category, simple.category)
+  assert.equal(quadrant.scoringVersion, 3)
   assert.equal(simple.scoringVersion, 4)
-  assert.equal(grid.scorePrecision, 1)
+  assert.equal(quadrant.scorePrecision, 1)
 })
 
 test('all library entries use an approved skill type', () => {
   assert.ok(gameRegistry.every((game) => Object.hasOwn(gameCategories, game.category)))
+})
+
+test('Memory exposes four complete games; Quadrant preserves its original ID and version', () => {
+  assert.deepEqual(gameRegistry.filter(game => game.category === 'memory').map(game => game.id), ['memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution'])
+  const quadrant = gameRegistry.find(game => game.id === 'reaction-grid')!
+  assert.equal(quadrant.name, 'Quadrant')
+  assert.equal(quadrant.scoringVersion, 3)
 })
 
 test('Speed exposes all eight approved games with a shared icon and game-specific precision', () => {
@@ -52,8 +59,8 @@ test('Speed exposes all eight approved games with a shared icon and game-specifi
 
 
 test('the thirteen skill types have the approved names and category-wide icons', () => {
- assert.deepEqual(Object.values(gameCategories), ['Reaction', 'Speed', 'Aim', 'Memory', 'Timing', 'Color', 'Audio', 'Multitask', 'Typing', 'Puzzle', 'Calculation', 'Estimate', 'Random'])
- assert.deepEqual(Object.values(categoryAppearance).map((type) => type.icon), ['↯', '»', '⌖', '🂡', '⛣', '❀', '♬', '☷', 'Aa', '♖', '±', '≈', '⚄'])
+ assert.deepEqual(Object.values(gameCategories), ['Reaction', 'Speed', 'Aim', 'Memory', 'Timing', 'Color', 'Audio', 'Multitask', 'Typing', 'Focus', 'Calculation', 'Estimate', 'Random'])
+ assert.deepEqual(Object.values(categoryAppearance).map((type) => type.icon), ['↯', '»', '⌖', '🂡', '⛣', '❀', '♬', '☷', 'Aa', '⚖', '±', '≈', '⚄'])
  for (const game of gameRegistry) {
   assert.equal(game.icon, categoryAppearance[game.category].icon)
   assert.ok(!/^(Reaction|Speed) - /.test(game.name))

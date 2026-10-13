@@ -6,7 +6,7 @@ import test from 'node:test'
 
 test('every game discards partial runs, preserves difficulty and ignores late callbacks on return to the menu', async () => {
   const files = globSync('src/games/*/*/logic.ts')
-  assert.equal(files.length, 19)
+  assert.equal(files.length, 26)
   for (const file of files) {
     const logic = await import(pathToFileURL(resolve(file)).href)
     const initial = typeof logic.initialState === 'function' ? logic.initialState('hard') : { ...logic.initialState, difficulty: 'hard' }

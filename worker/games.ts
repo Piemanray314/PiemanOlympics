@@ -1,10 +1,25 @@
 import type { RunRecord } from '../src/types/records.ts'
 import { assert } from './security.ts'
 import { resultDetails } from './resultDetails.ts'
+import { scoreFlags } from '../src/data/runFlags.ts'
+import { metadata as jumble } from '../src/games/focus/jumble/metadata.ts'
+import { validateRecord as jumbleValidate } from '../src/games/focus/jumble/records.ts'
+import { metadata as cups } from '../src/games/focus/cups/metadata.ts'
+import { validateRecord as cupsValidate } from '../src/games/focus/cups/records.ts'
+import { metadata as counting } from '../src/games/focus/counting/metadata.ts'
+import { validateRecord as countingValidate } from '../src/games/focus/counting/records.ts'
+import { metadata as numbers } from '../src/games/memory/numbers/metadata.ts'
+import { validateRecord as numbersValidate } from '../src/games/memory/numbers/records.ts'
+import { metadata as position } from '../src/games/memory/position/metadata.ts'
+import { validateRecord as positionValidate } from '../src/games/memory/position/records.ts'
+import { metadata as memoryGrid } from '../src/games/memory/grid/metadata.ts'
+import { validateRecord as memoryGridValidate } from '../src/games/memory/grid/records.ts'
+import { metadata as absolution } from '../src/games/memory/absolution/metadata.ts'
+import { validateRecord as absolutionValidate } from '../src/games/memory/absolution/records.ts'
 import { metadata as simple } from '../src/games/reaction/simple/metadata.ts'
 import { validateRecord as simpleValidate } from '../src/games/reaction/simple/records.ts'
-import { metadata as grid } from '../src/games/reaction/grid/metadata.ts'
-import { validateRecord as gridValidate } from '../src/games/reaction/grid/records.ts'
+import { metadata as quadrant } from '../src/games/reaction/quadrant/metadata.ts'
+import { validateRecord as quadrantValidate } from '../src/games/reaction/quadrant/records.ts'
 import { metadata as circles } from '../src/games/reaction/circles/metadata.ts'
 import { validateRecord as circlesValidate } from '../src/games/reaction/circles/records.ts'
 import { metadata as sound } from '../src/games/reaction/sound/metadata.ts'
@@ -41,8 +56,15 @@ import { metadata as metronome } from '../src/games/timing/metronome/metadata.ts
 import { validateRecord as metronomeValidate } from '../src/games/timing/metronome/records.ts'
 
 export const onlineGames = [
+  { metadata: jumble, validate: jumbleValidate, maxPoints: [75,100,175] },
+  { metadata: cups, validate: cupsValidate, maxPoints: null },
+  { metadata: counting, validate: countingValidate, maxPoints: [78.6,98.8,145.2] },
+  { metadata: numbers, validate: numbersValidate, maxPoints: null },
+  { metadata: position, validate: positionValidate, maxPoints: [50,100,150] },
+  { metadata: memoryGrid, validate: memoryGridValidate, maxPoints: [96,128,192] },
+  { metadata: absolution, validate: absolutionValidate, maxPoints: [75,125,200] },
   { metadata: simple, validate: simpleValidate, maxPoints: [55,65,75] },
-  { metadata: grid, validate: gridValidate, maxPoints: [55,65,75] },
+  { metadata: quadrant, validate: quadrantValidate, maxPoints: [55,65,75] },
   { metadata: circles, validate: circlesValidate, maxPoints: [55,65,75] },
   { metadata: sound, validate: soundValidate, maxPoints: [55,65,75] },
   { metadata: unity, validate: unityValidate, maxPoints: null },
@@ -86,5 +108,12 @@ export function validateSubmission(value: unknown): RunRecord {
 }
 
 export function reviewStatus(record: RunRecord) {
-  return ['speed-unity', 'speed-unique'].includes(record.gameId) && record.score >= 150 ? 'pending-review' : 'accepted'
+  void record
+  return 'accepted' as const
+}
+
+export function submissionFlags(record: RunRecord) {
+  const config = gameConfig(record.gameId, record.difficultyId, record.scoringVersion)
+  const maximum = record.scoringVersion === config.metadata.scoringVersion ? config.maxPoints?.[['normal', 'hard', 'pieman'].indexOf(record.difficultyId)] : undefined
+  return [...scoreFlags(record, maximum), ...(record.impure === true ? ['impure' as const] : [])]
 }

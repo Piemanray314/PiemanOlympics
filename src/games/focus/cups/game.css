@@ -1,0 +1,5 @@
+.focus-cups-region { position: absolute; inset: 100px 12px 90px; display: flex; align-items: center; justify-content: center; }
+.focus-cups { width: 100%; height: 100%; touch-action: manipulation; }
+.focus-cups circle[role='button'] { cursor: pointer; outline: none; }
+.focus-cups circle[aria-disabled='true'] { cursor: default; }
+.focus-cups circle:focus-visible { stroke: #173b59; stroke-width: 0.04; }

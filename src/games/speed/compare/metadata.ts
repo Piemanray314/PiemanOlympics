@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Click the largest number as fast as possible. Harder than you think, probably. Idk bro I\'m just a guy.',
   status: 'available',
   scoringVersion: 2,
+  scoreHighlight: [50, 75, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

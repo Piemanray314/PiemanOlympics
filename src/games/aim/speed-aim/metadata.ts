@@ -9,5 +9,6 @@ export const metadata = {
   description: 'Aim and click circles as fast as you can. osu! players eating well tonight ₍^. .^₎⟆',
   status: 'available',
   scoringVersion: 1,
+  scoreHighlight: [50, 75, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

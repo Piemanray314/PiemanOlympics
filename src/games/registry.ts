@@ -1,6 +1,6 @@
 import type { GameMetadata } from '../types/game.ts'
 import { metadata as simple } from './reaction/simple/metadata.ts'
-import { metadata as grid } from './reaction/grid/metadata.ts'
+import { metadata as quadrant } from './reaction/quadrant/metadata.ts'
 import { metadata as circles } from './reaction/circles/metadata.ts'
 import { metadata as sound } from './reaction/sound/metadata.ts'
 import { metadata as unity } from './speed/unity/metadata.ts'
@@ -15,18 +15,23 @@ import { metadata as speedAim } from './aim/speed-aim/metadata.ts'
 import { metadata as tracking } from './aim/tracking/metadata.ts'
 import { metadata as precision } from './aim/precision/metadata.ts'
 import { metadata as range } from './aim/range/metadata.ts'
-import { metadata as memory } from './memory/placeholder/metadata.ts'
+import { metadata as numbers } from './memory/numbers/metadata.ts'
+import { metadata as position } from './memory/position/metadata.ts'
+import { metadata as grid } from './memory/grid/metadata.ts'
+import { metadata as absolution } from './memory/absolution/metadata.ts'
+import { metadata as jumble } from './focus/jumble/metadata.ts'
+import { metadata as cups } from './focus/cups/metadata.ts'
+import { metadata as counting } from './focus/counting/metadata.ts'
 import { metadata as basic } from './timing/basic/metadata.ts'
 import { metadata as stopwatch } from './timing/stopwatch/metadata.ts'
 import { metadata as metronome } from './timing/metronome/metadata.ts'
 import { metadata as typing } from './typing/placeholder/metadata.ts'
-import { metadata as puzzle } from './puzzle/placeholder/metadata.ts'
 import { metadata as random } from './random/placeholder/metadata.ts'
 
 // Metadata only: implementations are imported separately by loaders.ts.
 export const gameRegistry: readonly GameMetadata[] = [
   simple,
-  grid,
+  quadrant,
   circles,
   sound,
   unity,
@@ -41,11 +46,16 @@ export const gameRegistry: readonly GameMetadata[] = [
   tracking,
   precision,
   range,
-  memory,
+  numbers,
+  position,
+  grid,
+  absolution,
+  jumble,
+  cups,
+  counting,
   basic,
   stopwatch,
   metronome,
   typing,
-  puzzle,
   random,
 ]

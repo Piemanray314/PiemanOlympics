@@ -1,17 +1,19 @@
+import { gridGeometry } from '../../shared/grid.ts'
+
 export type Difficulty = 'normal' | 'hard' | 'pieman'
 export const difficultyNames = { normal: 'Normal', hard: 'Hard', pieman: 'Pieman' } as const
 export const RUN_DURATION_MS = 40_000
 
 export function rectangularGeometry(columns: number, rows: number) {
   if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1 || columns > 10 || rows > 10) throw new Error('Invalid rectangular grid')
-  return { width: columns * 1.1 + 0.1, height: rows * 1.1 + 0.1 }
+  return gridGeometry(columns, rows)
 }
 
 // Normalized square geometry: gaps and outer padding are 1/10 of a cell.
 // The SVG's square viewBox fits the available region with uniform scaling.
 export function cellGeometry(index: number, size: number) {
   if (!Number.isInteger(size) || size < 1 || size > 10 || !Number.isInteger(index) || index < 0 || index >= size * size) throw new Error('Invalid grid cell')
-  const cell = 1 / (size + (size + 1) * 0.1)
+  const cell = 1 / gridGeometry(size, size).width
   const gap = cell * 0.1
   return { x: gap + (index % size) * (cell + gap), y: gap + Math.floor(index / size) * (cell + gap), cell, gap }
 }
