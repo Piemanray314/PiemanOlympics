@@ -6,12 +6,17 @@ import { bestGameRecord } from '../src/data/gameRecords.ts'
 import { percentileLabel } from '../src/types/percentiles.ts'
 import { usernameError } from '../src/types/username.ts'
 
-test('Library labels split ties evenly, handle missing populations and show the closer half', () => {
+test('Library labels use the best tied rank, handle missing populations and display whole percentages', () => {
   assert.equal(percentileLabel(undefined), 'N/A')
   assert.equal(percentileLabel({ gameId: 'x', total: 0, above: 0, tied: 0 }), 'N/A')
-  assert.equal(percentileLabel({ gameId: 'x', total: 10, above: 0, tied: 10 }), 'Top 50%')
-  assert.equal(percentileLabel({ gameId: 'x', total: 100, above: 26, tied: 4 }), 'Top 28%')
-  assert.equal(percentileLabel({ gameId: 'x', total: 100, above: 70, tied: 4 }), 'Bottom 28%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 5, above: 0, tied: 3 }), 'Top 0%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 5, above: 1, tied: 2 }), 'Top 25%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 10, above: 0, tied: 10 }), 'Top 0%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 4, above: 1, tied: 1 }), 'Top 33%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 100, above: 70, tied: 4 }), 'Bottom 29%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 1, above: 0, tied: 1 }), 'Top 0%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 1, above: 1, tied: 0 }), 'Bottom 0%')
+  assert.equal(percentileLabel({ gameId: 'x', total: 5, above: 5, tied: 0 }), 'Bottom 0%')
 })
 
 test('Library highlight thresholds match game caps or approved softcaps without loading gameplay into metadata', () => {
