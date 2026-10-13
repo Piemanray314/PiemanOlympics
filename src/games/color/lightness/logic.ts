@@ -25,17 +25,17 @@ export function generateChallenge(mode: Difficulty, random = Math.random): Chall
   // Bound retries so even a degenerate test RNG cannot hang the game.
   return { reference: [255, 0, 0], lockedChannel: 0 }
 }
-export interface Attempt extends Challenge { guess: number | RGB; elapsedMs: number }
-export interface State extends RunState, Challenge { roundStartedAt: number; gray: number; controls: Controls; attempts: Attempt[] }
+export interface Attempt extends Challenge { guess: number | RGB; elapsedMs: number; reviewMs?: number }
+export interface State extends RunState, Challenge { stage: 'guess' | 'review'; roundStartedAt: number; gray: number; controls: Controls; attempts: Attempt[] }
 export function initialState(difficulty: Difficulty = 'normal'): State {
-  return { phase: 'title', difficulty, startedAt: 0, elapsedMs: 0, roundStartedAt: 0, reference: [0, 0, 0], lockedChannel: null,
+  return { phase: 'title', difficulty, startedAt: 0, elapsedMs: 0, stage: 'guess', roundStartedAt: 0, reference: [0, 0, 0], lockedChannel: null,
     gray: 255, controls: createControls([255, 255, 255], 'rgb'), attempts: [] }
 }
 function newRound(state: State, now: number, random: () => number): State {
   const challenge = generateChallenge(state.difficulty, random)
   const initial = [...randomRgb(random)] as [number, number, number]
   if (challenge.lockedChannel !== null) initial[challenge.lockedChannel] = challenge.reference[challenge.lockedChannel]
-  return { ...state, ...challenge, roundStartedAt: now, gray: 255, controls: createControls(initial, 'rgb') }
+  return { ...state, ...challenge, stage: 'guess', roundStartedAt: now, gray: 255, controls: createControls(initial, 'rgb') }
 }
 export function distance(attempt: Attempt) {
   return Math.abs((typeof attempt.guess === 'number' ? attempt.guess : grayFor(attempt.guess)) - grayFor(attempt.reference))
@@ -48,7 +48,7 @@ export function score(attempts: readonly Attempt[], mode: Difficulty) {
   return roundPoints(Math.min(points[mode] * 5, attempts.reduce((sum, a) => sum + roundScore(a, mode), 0)))
 }
 export type Action = { type: 'menu' } | { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'tick'; now: number }
-  | { type: 'submit'; round: number; now: number } | { type: 'gray'; value: number; round: number; now: number }
+  | { type: 'continue'; round: number; now: number } | { type: 'submit'; round: number; now: number } | { type: 'gray'; value: number; round: number; now: number }
   | { type: 'adjust'; index: number; value: number; round: number; now: number }
 export function transition(state: State, action: Action, random = Math.random): State {
   if (action.type === 'menu') return initialState(state.difficulty)
@@ -57,6 +57,13 @@ export function transition(state: State, action: Action, random = Math.random): 
   if (action.type === 'start') return state.phase === 'title' || state.phase === 'final'
     ? newRound({ ...initialState(state.difficulty), phase: 'active', startedAt: action.now }, action.now, random) : state
   if (state.phase !== 'active') return state
+  if (state.stage === 'review') {
+    if (action.type !== 'continue' || action.round !== state.attempts.length - 1) return state
+    const attempts = state.attempts.map((a, i) => i === state.attempts.length - 1 ? { ...a, reviewMs: action.now - state.roundStartedAt } : a)
+    const next = { ...state, elapsedMs: action.now - state.startedAt, attempts }
+    return attempts.length === 5 ? { ...next, phase: 'final' } : newRound(next, action.now, random)
+  }
+  if (action.type === 'continue') return state
   const elapsedMs = action.now - state.startedAt
   if (action.type === 'tick') return { ...state, elapsedMs }
   if (action.round !== state.attempts.length) return state
@@ -66,5 +73,5 @@ export function transition(state: State, action: Action, random = Math.random): 
   const attempt: Attempt = { reference: state.reference, lockedChannel: state.lockedChannel,
     guess: state.difficulty === 'pieman' ? state.controls.rgb : state.gray, elapsedMs: action.now - state.roundStartedAt }
   const attempts = [...state.attempts, attempt]
-  return attempts.length === 5 ? { ...state, phase: 'final', elapsedMs, attempts } : newRound({ ...state, elapsedMs, attempts }, action.now, random)
+  return { ...state, stage: 'review', roundStartedAt: action.now, elapsedMs, attempts }
 }

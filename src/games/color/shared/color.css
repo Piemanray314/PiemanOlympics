@@ -55,3 +55,10 @@
 .color-comparison > div { flex: 1; min-width: 0; }
 .color-comparison strong { display: block; margin-bottom: 8px; }
 .color-comparison > div > div { height: 170px; border: var(--border); }
+
+.color-lightness-review .color-comparison { gap: 8px; }
+.color-lightness-review .color-comparison strong { min-height: 40px; display: flex; justify-content: center; align-items: end; }
+@media (max-width: 480px) {
+  .color-lightness-review .color-comparison strong { font-size: 0.875rem; }
+  .color-lightness-review .color-comparison > div > div { height: 130px; }
+}

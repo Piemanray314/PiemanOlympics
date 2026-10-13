@@ -14,13 +14,13 @@ export function validateRecord(value: unknown): value is GameRecord {
   const mode = r.difficultyId as Difficulty
   if (!finiteNonnegative(d.elapsedMs) || !Array.isArray(d.attempts) || d.attempts.length !== 5) return false
   for (const a of d.attempts) {
-    if (!a || !isRgb888(a.reference) || !finiteNonnegative(a.elapsedMs)) return false
+    if (!a || !isRgb888(a.reference) || !finiteNonnegative(a.elapsedMs) || (a.reviewMs !== undefined && !finiteNonnegative(a.reviewMs))) return false
     if (mode === 'pieman') {
       if (!Number.isInteger(a.lockedChannel) || a.lockedChannel === null || a.lockedChannel < 0 || a.lockedChannel > 2 || !isRgb(a.guess)
         || a.guess[a.lockedChannel] !== a.reference[a.lockedChannel] || Math.abs(a.reference[a.lockedChannel] - grayFor(a.reference)) < 30) return false
     } else if (a.lockedChannel !== null || !finiteNonnegative(a.guess) || a.guess > 255) return false
   }
-  return Math.abs(d.attempts.reduce((sum, a) => sum + a.elapsedMs, 0) - d.elapsedMs) < 1e-5 && r.score === score(d.attempts, mode)
+  return Math.abs(d.attempts.reduce((sum, a) => sum + a.elapsedMs + (a.reviewMs ?? 0), 0) - d.elapsedMs) < 1e-5 && r.score === score(d.attempts, mode)
 }
 export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
   return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(state.attempts, state.difficulty), details: { attempts: state.attempts, elapsedMs: state.elapsedMs } }

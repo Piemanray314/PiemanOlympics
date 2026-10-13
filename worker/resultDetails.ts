@@ -55,7 +55,11 @@ export function resultDetails(gameId: string, value: unknown) {
     clean.puzzle = pick(clean.puzzle, ['originals', 'colors'])
     return clean
   })
-  if (gameId === 'color-lightness') result.attempts = (source.attempts as unknown[]).map(attempt => pick(attempt, ['reference', 'lockedChannel', 'guess', 'elapsedMs']))
+  if (gameId === 'color-lightness') result.attempts = (source.attempts as unknown[]).map(attempt => {
+    const clean = pick(attempt, ['reference', 'lockedChannel', 'guess', 'elapsedMs'])
+    if (Object.hasOwn(attempt as object, 'reviewMs')) clean.reviewMs = (attempt as Record<string, unknown>).reviewMs
+    return clean
+  })
   if (['focus-counting', 'memory-numbers'].includes(gameId) && Object.hasOwn(source, 'automaticRounds')) {
     result.automaticRounds = source.automaticRounds
     result.delayMs = source.delayMs

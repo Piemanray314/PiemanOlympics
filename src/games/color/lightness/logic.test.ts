@@ -27,8 +27,26 @@ test('locked RGB input and stale submits are ignored, and exactly five rounds fi
   assert.equal(transition(state, { type: 'adjust', index: state.lockedChannel!, value: 20, round: 0, now: 1 }), state)
   for (let round = 0; round < 5; round++) {
     state = transition(state, { type: 'submit', round, now: round + 1 }, () => 0)
+    assert.equal(state.stage, 'review')
     if (round < 4) assert.equal(transition(state, { type: 'submit', round, now: round + 2 }), state)
+    state = transition(state, { type: 'continue', round, now: round + 1 }, () => 0)
   }
   assert.equal(state.phase, 'final')
   assert.equal(state.attempts.length, 5)
+})
+
+test('reviews freeze input and elapsed guessing time until explicitly continued', () => {
+  let state = transition(initialState(), { type: 'start', now: 0 }, () => 0)
+  state = transition(state, { type: 'gray', value: 40, round: 0, now: 500 })
+  state = transition(state, { type: 'submit', round: 0, now: 1000 })
+  const frozen = state
+  for (const action of [{ type: 'tick', now: 5000 }, { type: 'gray', round: 1, value: 255, now: 5000 }, { type: 'submit', round: 1, now: 5000 }] as const) assert.equal(transition(state, action), frozen)
+  assert.equal(state.attempts[0].guess, 40)
+  assert.equal(state.attempts[0].elapsedMs, 1000)
+  state = transition(state, { type: 'continue', round: 0, now: 5000 }, () => 0)
+  assert.equal(state.stage, 'guess')
+  assert.equal(state.attempts[0].reviewMs, 4000)
+  assert.equal(state.roundStartedAt, 5000)
+  assert.equal(transition(state, { type: 'continue', round: 0, now: 5001 }), state)
+  assert.equal(transition(state, { type: 'menu' }).attempts.length, 0)
 })
