@@ -121,6 +121,17 @@
 .game-board-heading label { min-width: 160px; margin: 0 0 12px; }
 .board-period-controls { display: flex; align-items: flex-end; gap: 8px; margin-bottom: 12px; }
 .game-board-heading .board-period-controls label { margin: 0; }
+.game-page .leaderboard-panel { --leaderboard-row-scale: 1; --leaderboard-rank-width: 36px; }
+.game-page .board-row { grid-template-columns: var(--leaderboard-rank-width) 44px minmax(0, 1fr); }
+.game-page .board-position { width: max-content; font-size: calc(2.5rem * var(--leaderboard-row-scale)); }
+.game-page .leaderboard-player, .game-page .board-value, .game-page .board-row time, .game-page .personal-rankings strong, .game-page .personal-rankings time { width: max-content; white-space: nowrap; line-height: 1.4; }
+.game-page .board-row .leaderboard-player { flex-wrap: nowrap; gap: calc(6px * var(--leaderboard-row-scale)); font-size: calc(1.125rem * var(--leaderboard-row-scale)); }
+.game-page .leaderboard-player .overall-skill-rank { font-size: calc(0.8rem * var(--leaderboard-row-scale)); }
+.game-page .board-row .board-value { font-size: calc(0.95rem * var(--leaderboard-row-scale)); }
+.game-page .board-row time, .game-page .personal-rankings time { font-size: calc(0.75rem * var(--leaderboard-row-scale)); }
+.game-page .personal-rankings strong, .game-page .personal-rankings li::marker { font-size: calc(1rem * var(--leaderboard-row-scale)); }
+.game-page .board-period-controls { width: 100%; }
+.game-page .game-board-heading .board-period-controls label { min-width: 0; flex: 1; }
 .profile-search-form { display: flex; align-items: flex-end; gap: 8px; }
 .online-page .profile-search-form label { flex: 1; min-width: 0; margin: 14px 0 0; }
 .profile-search-form input { min-height: 44px; }

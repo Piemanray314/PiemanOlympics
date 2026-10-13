@@ -31,6 +31,11 @@ if (process.env.PO_TEST_RANKINGS === 'true') {
   for (let i = 1; i <= 40; i++) {
     const id = crypto.randomUUID()
     await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(id, 'Synthetic Player', now+i, now+i).run()
+    if (process.env.PO_TEST_LONG_NAMES === 'true' && (i === 1 || i === 11)) {
+      // Current 20-character names and preserved longer legacy names on different pages.
+      const username = i === 1 ? 'Long_LeaderboardName' : `Legacy_${'W'.repeat(25)}`
+      await database.prepare('UPDATE player_profiles SET username = ? WHERE player_id = ?').bind(username, id).run()
+    }
     const boards = 41-i
     const record = { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, score: Number((boards*1.4).toFixed(1)), completedAt: new Date(now+i).toISOString(), details: { boardsCompleted: boards, squaresToggled: boards*100, durationMs: 40000 } }
     const raw = canonical(record)

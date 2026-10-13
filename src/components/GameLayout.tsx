@@ -1,6 +1,7 @@
 import { OnlineRunStatus } from './OnlineRunStatus.tsx'
 import type { ReactNode } from 'react'
 import { RunIntegrityLabel } from './RunIntegrityLabel'
+import { useGameLeaderboardLayout } from './useGameLeaderboardLayout.ts'
 
 export function GameLayout({ title, children, personalRecords, onlineLeaderboard, onMenu }: {
   title: string
@@ -9,6 +10,7 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
   onlineLeaderboard: ReactNode
   onMenu?: () => void
 }) {
+  const grid = useGameLeaderboardLayout()
   return (
     <section className="game-page" aria-labelledby="game-page-title">
       <header className="game-page-header">
@@ -17,7 +19,7 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
         <p className="game-profile-placeholder"><a href="#profile">Player profile</a><RunIntegrityLabel /></p>
         <OnlineRunStatus />
       </header>
-      <div className="game-page-grid">
+      <div className="game-page-grid" ref={grid}>
         <div className="game-play-region">{children}
           {onMenu && <button type="button" className="game-button game-menu-back" aria-label="Return to difficulty select" title="Cancel this run and return to difficulty select" onClick={onMenu}>←</button>}
         </div>
