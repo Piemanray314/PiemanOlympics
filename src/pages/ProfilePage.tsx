@@ -6,6 +6,7 @@ import { PlayerStatistics } from '../components/PlayerStatistics.tsx'
 import { PlayerSearch } from '../components/PlayerSearch.tsx'
 import type { PublicPlayer } from '../types/online.ts'
 import { usernameError } from '../types/username.ts'
+import { useGameFullscreen } from '../components/fullscreenContext.ts'
 
 export function ProfilePage() {
   const { store, account } = useAccount()
@@ -59,6 +60,7 @@ export function ProfilePage() {
         <PlayerStatistics player={account.player} />
         {account.player.status === 'suspended' && <p>Online submissions are suspended for this account.</p>}
         <PlayerSearch />
+        <GameSettingsPanel busy={busy} onAutomatic={enabled => void action(signal => store.setAutomatic(enabled, signal))} />
         <section className="profile-settings" aria-label="Account Settings"><h2>Account Settings</h2>
         <form onSubmit={event => { event.preventDefault(); if (nameError || !username || (nextChange !== null && nextChange > Date.now())) return; void action(async signal => {
           await store.write('/api/v1/me/username', 'PATCH', { username }, signal)
@@ -70,7 +72,6 @@ export function ProfilePage() {
           {nextChange !== null && nextChange > now && <p>Next change available: {new Date(nextChange).toLocaleString()}</p>}
           <button className="game-button" disabled={busy || !!nameError || !username || (nextChange !== null && nextChange > now) || account.player.status !== 'active'}>Change username</button>
         </form>
-        <label className="online-setting"><input type="checkbox" checked={account.player.automaticSubmissionEnabled} disabled={busy} onChange={event => void action(signal => store.setAutomatic(event.target.checked, signal))} />Automatically submit eligible completed runs</label>
         <p>Your public leaderboard entries include your profile, points, server timestamp and applicable run flags. Online eligibility is shown before each run. Existing browser records are never imported automatically.</p>
         <p>Linked login providers: {account.identities.map(identity => identity.provider).join(', ')}</p>
         <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(signal => store.logout(signal))}>Sign out</button>
@@ -88,9 +89,20 @@ export function ProfilePage() {
         {account.player.moderator && account.player.status === 'active' && <ModerationPanel />}
         </section>
       </>}
+    {!account.player && <><PlayerSearch /><GameSettingsPanel busy={busy} onAutomatic={enabled => void action(signal => store.setAutomatic(enabled, signal))} /></>}
     {message && <p role="status">{message}</p>}
     <p className="muted">Guest play and personal browser records remain available without an account.</p>
     <a href="#library">Back to the game library</a>
-    {!account.player && <PlayerSearch />}
+  </section>
+}
+
+function GameSettingsPanel({ busy, onAutomatic }: { busy: boolean; onAutomatic: (enabled: boolean) => void }) {
+  const { account } = useAccount()
+  const { settings, preferences, error } = useGameFullscreen()
+  return <section className="profile-settings" aria-label="Game Settings"><h2>Game Settings</h2>
+    <label className="online-setting"><input type="checkbox" checked={account.player?.automaticSubmissionEnabled ?? false} disabled={busy || !account.player} onChange={event => onAutomatic(event.target.checked)} />Automatically submit eligible completed runs</label>
+    <label className="online-setting"><input type="checkbox" checked={preferences.fullscreen} onChange={event => settings.setDefault(event.target.checked)} />Default fullscreen across all games</label>
+    <p className="muted">Changing this applies to every game and resets individual fullscreen choices.</p>
+    {error && <p role="status">{error}</p>}
   </section>
 }

@@ -7,6 +7,7 @@ import { bestGameRecord } from '../data/gameRecords'
 import { formatScore } from '../types/records'
 import type { GamePercentile } from '../types/percentiles.ts'
 import { percentileLabel } from '../types/percentiles.ts'
+import { useGameFullscreen } from './fullscreenContext.ts'
 
 const statusLabels: Record<GameStatus, string> = {
   'coming-soon': 'Coming soon',
@@ -15,6 +16,7 @@ const statusLabels: Record<GameStatus, string> = {
 }
 
 export function GameCard({ game, percentile }: { game: GameMetadata; percentile?: GamePercentile }) {
+  const { screen } = useGameFullscreen()
   const available = game.status === 'available'
   const record = available && game.scoringVersion !== undefined ? bestGameRecord(game.id, game.scoringVersion) : null
   const best = record?.score ?? null
@@ -26,7 +28,10 @@ export function GameCard({ game, percentile }: { game: GameMetadata; percentile?
   return (
     <Container className={`game-card${available ? ' game-card-link' : ''}`} data-category={game.category}
       style={{ '--skill-accent': appearance.color, '--skill-ink': appearance.ink } as CSSProperties}
-      href={available ? `#game/${game.id}` : undefined} aria-label={available ? game.name : undefined}>
+      href={available ? `#game/${game.id}` : undefined} aria-label={available ? game.name : undefined}
+      onClick={available ? event => {
+        if (event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) screen.openGame(game.id)
+      } : undefined}>
       {game.thumbnail && <img className="game-thumbnail" src={game.thumbnail} alt="" />}
       <div className="game-card-heading">
         <span className="game-icon" aria-hidden="true"><SkillSymbol category={game.category} /></span>
