@@ -53,6 +53,37 @@ async function fixture() {
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 
+test('all Color difficulties submit validated runs once and strip extra raw fields', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  for (const name of ['imposter', 'replicate', 'lightness']) {
+    const logic = await import(new URL(`../src/games/color/${name}/logic.ts`, import.meta.url).href)
+    const records = await import(new URL(`../src/games/color/${name}/records.ts`, import.meta.url).href)
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      let state = logic.transition(logic.initialState(difficulty), { type: 'start', now: 0 }, () => 0.5)
+      if (name === 'imposter') state = logic.transition(state, { type: 'tick', now: 30000 })
+      else {
+        let now = 0
+        for (let round = 0; round < 5; round++) {
+          now += name === 'replicate' ? difficulty === 'normal' ? 3000 : 4000 : 1
+          state = logic.transition(state, { type: 'submit', round, now }, () => 0.5)
+        }
+      }
+      assert.equal(state.phase, 'final')
+      const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString() }
+      record.details.extra = 'discard this unapproved text'
+      const clean = validateSubmission(record)
+      assert(!Object.hasOwn(clean.details as object, 'extra'))
+      const submitted = await f.submit(record, user)
+      assert.equal(submitted.response.status, 201)
+      assert.equal((await f.request('/api/v1/submissions', 'POST', submitted.input, user)).response.status, 200)
+      assert.equal((await f.request('/api/v1/leaderboards?' + new URLSearchParams({ gameId: record.gameId, difficultyId: difficulty, scoringVersion: '1', period: 'all-time' }))).response.status, 200)
+    }
+  }
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 9)
+})
+
 test('all Focus modes accept complete runs once and expose only their public result fields', async t => {
   const f = await fixture()
   t.after(() => f.db.close())

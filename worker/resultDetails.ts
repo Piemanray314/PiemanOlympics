@@ -1,5 +1,8 @@
 // Retain only approved raw scoring fields; extra client text/metadata is discarded.
 const fields: Record<string, string[]> = {
+  'color-imposter': ['cleared', 'wrong', 'elapsedMs', 'board', 'selected', 'wrongCell'],
+  'color-replicate': ['attempts', 'elapsedMs'],
+  'color-lightness': ['attempts', 'elapsedMs'],
   'focus-jumble': ['cleared', 'tiles', 'selected', 'wrong', 'elapsedMs'],
   'focus-cups': ['wins', 'swaps', 'gray', 'red', 'asked', 'selected', 'elapsedMs'],
   'focus-counting': ['cleared', 'colors', 'asked', 'attempted', 'reason', 'elapsedMs'],
@@ -34,6 +37,17 @@ export function resultDetails(gameId: string, value: unknown) {
     return { averageMs: source.averageMs, rounds: (source.rounds as unknown[]).map(round => pick(round, ['reactionMs', 'awardTenths', 'penaltyPoints', ...extras])) }
   }
   const result = pick(value, fields[gameId])
+  if (gameId === 'color-imposter') {
+    const board = pick(source.board, ['number', 'base', 'targets'])
+    board.targets = (board.targets as unknown[]).map(target => pick(target, ['cell', 'rgb']))
+    result.board = board
+  }
+  if (gameId === 'color-replicate') result.attempts = (source.attempts as unknown[]).map(attempt => {
+    const clean = pick(attempt, ['references', 'asked', 'initial', 'guess', 'edits', 'elapsedMs'])
+    clean.edits = (clean.edits as unknown[]).map(edit => pick(edit, ['index', 'mode', 'value']))
+    return clean
+  })
+  if (gameId === 'color-lightness') result.attempts = (source.attempts as unknown[]).map(attempt => pick(attempt, ['reference', 'lockedChannel', 'guess', 'elapsedMs']))
   if (['focus-counting', 'memory-numbers'].includes(gameId) && Object.hasOwn(source, 'automaticRounds')) {
     result.automaticRounds = source.automaticRounds
     result.delayMs = source.delayMs

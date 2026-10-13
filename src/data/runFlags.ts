@@ -14,9 +14,10 @@ export function scoreFlags(record: Pick<RunRecord, 'gameId' | 'difficultyId' | '
     : record.gameId === 'speed-unique' ? [150, 250]
       : record.gameId === 'memory-numbers' && mode >= 0 ? [[90, 120], [120, 160], [150, 200]][mode] : null
   const cups = record.gameId === 'focus-cups' && mode >= 0 ? [[52, 54], [84, 88], [126, 132]][mode] : null
+  const imposter = record.gameId === 'color-imposter' && mode >= 0 ? [[60, 65], [95, 100], [110, 120]][mode] : null
   const flags: RunFlag[] = []
-  if (record.score < 0 || (maximum !== undefined && record.score > maximum) || (bounds && record.score > bounds[1]) || (cups && record.score >= cups[1])) flags.push('likely-cheated')
-  if ((bounds && record.score > bounds[0]) || (cups && record.score >= cups[0])) flags.push('suspicious')
+  if (record.score < 0 || (maximum !== undefined && record.score > maximum) || (bounds && record.score > bounds[1]) || (cups && record.score >= cups[1]) || (imposter && record.score >= imposter[1])) flags.push('likely-cheated')
+  if ((bounds && record.score > bounds[0]) || (cups && record.score >= cups[0]) || (imposter && record.score >= imposter[0])) flags.push('suspicious')
   return flags
 }
 

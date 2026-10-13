@@ -2,6 +2,9 @@ import { lazy } from 'react'
 
 // Creating lazy components does not fetch implementations. Metadata never imports this map.
 export const gameLoaders = {
+  'color-imposter': lazy(() => import('./color/imposter/Game.tsx')),
+  'color-replicate': lazy(() => import('./color/replicate/Game.tsx')),
+  'color-lightness': lazy(() => import('./color/lightness/Game.tsx')),
   'focus-jumble': lazy(() => import('./focus/jumble/Game.tsx')),
   'focus-cups': lazy(() => import('./focus/cups/Game.tsx')),
   'focus-counting': lazy(() => import('./focus/counting/Game.tsx')),

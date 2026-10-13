@@ -17,6 +17,7 @@ export interface GridTile {
   style?: CSSProperties
   key?: string | number
   fontSize?: number
+  symbolColor?: string
 }
 
 // Passive presentation only. Games own cell identities, animation, rules and clocks.
@@ -50,7 +51,7 @@ export function TileGrid({ columns, rows = columns, tiles, onInput, label, class
           }}
           onClick={event => { if (!tile.disabled && event.detail === 0) onInput(tile.id) }} />
         {tile.symbol && <text x={x + 0.5} y={y + 0.52} dominantBaseline="middle" textAnchor="middle" fontSize={tile.fontSize ?? 0.55}
-          fill={colorInk(tile.color)} pointerEvents="none" aria-hidden="true">{textSymbol(tile.symbol)}</text>}
+          fill={tile.symbolColor ?? colorInk(tile.color)} pointerEvents="none" aria-hidden="true">{textSymbol(tile.symbol)}</text>}
       </g>
     })}
   </svg>

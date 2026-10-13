@@ -22,6 +22,9 @@ import { metadata as absolution } from './memory/absolution/metadata.ts'
 import { metadata as jumble } from './focus/jumble/metadata.ts'
 import { metadata as cups } from './focus/cups/metadata.ts'
 import { metadata as counting } from './focus/counting/metadata.ts'
+import { metadata as imposter } from './color/imposter/metadata.ts'
+import { metadata as replicate } from './color/replicate/metadata.ts'
+import { metadata as lightness } from './color/lightness/metadata.ts'
 import { metadata as basic } from './timing/basic/metadata.ts'
 import { metadata as stopwatch } from './timing/stopwatch/metadata.ts'
 import { metadata as metronome } from './timing/metronome/metadata.ts'
@@ -53,6 +56,9 @@ export const gameRegistry: readonly GameMetadata[] = [
   jumble,
   cups,
   counting,
+  imposter,
+  replicate,
+  lightness,
   basic,
   stopwatch,
   metronome,

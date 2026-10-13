@@ -1,0 +1,51 @@
+.color-surface { position: relative; min-height: 480px; display: flex; align-items: center; justify-content: center; padding: 72px 20px 64px; border: 2px solid var(--color-blue); color: #173b59; text-align: center; background: #b7e3ff; -webkit-tap-highlight-color: transparent; }
+.color-surface[data-phase='active'] { height: clamp(480px, 65vh, 640px); padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.color-menu, .color-final { width: 100%; }
+.color-menu h2 { font-size: 2.125rem; margin-bottom: 24px; }
+.color-difficulties { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-bottom: 20px; }
+.color-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: #fff; }
+.color-menu p { margin: 0 auto 16px; max-width: 460px; }
+.color-description { display: grid; }
+.color-description p { grid-area: 1 / 1; }
+.color-description-reserve { visibility: hidden; }
+.color-instructions { font-size: 0.875rem; }
+.color-menu .color-instructions p { margin-bottom: 4px; }
+.color-play { margin-top: 20px; min-width: 130px; }
+.color-board-region { position: absolute; inset: 105px 16px 110px; display: flex; align-items: center; justify-content: center; container-type: size; }
+.color-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.color-result-details { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px 24px; margin-bottom: 24px; }
+.color-result-details dt { text-align: left; }
+.color-result-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+.color-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.color-save-message { font-size: 0.8125rem; }
+.color-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+.color-surface { overflow: hidden; }
+.color-reference-panes { position: absolute; inset: 0; display: flex; }
+.color-reference-panes > div { flex: 1; min-width: 0; }
+.color-control-panel { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(580px, calc(100% - 40px)); padding: 16px; background: #fff; border: var(--border); color: var(--color-text); }
+.color-request { display: block; margin-bottom: 16px; }
+.color-sliders { display: grid; gap: 12px; }
+.color-slider-row { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.color-slider-label { min-width: 32px; text-align: left; font-weight: 600; }
+.color-slider { position: relative; flex: 1; height: 44px; touch-action: none; cursor: pointer; }
+.color-slider::before { content: ''; position: absolute; inset: 8px 0; border: var(--border); background: var(--color-slider-gradient); pointer-events: none; }
+.color-slider-thumb { position: absolute; top: 1px; bottom: 1px; width: 14px; transform: translateX(-50%); border: 2px solid #173b59; box-shadow: inset 0 0 0 2px #fff; background: transparent; pointer-events: none; }
+.color-slider[aria-disabled='true'] { cursor: default; }
+.color-slider[aria-disabled='true'] .color-slider-thumb { background: #fff; }
+.color-slider-lock { width: 12px; font-weight: 600; }
+.color-gray-panel { top: auto; bottom: 116px; transform: translateX(-50%); }
+.color-actions { position: absolute; bottom: 60px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+.color-actions-single { justify-content: center; }
+.color-round-results { margin: 0 auto 16px; width: min(420px, 100%); border-collapse: collapse; }
+.color-round-results th { font-size: 0.8125rem; font-weight: 400; }
+.color-round-results td { padding: 4px; }
+.color-swatch { display: inline-block; width: 42px; height: 25px; border: var(--border); vertical-align: middle; }
+@media (max-width: 480px) {
+  .color-surface { min-height: 480px; padding-inline: 12px; }
+  .color-surface[data-phase='active'] { height: 540px; }
+  .color-menu h2 { font-size: 1.75rem; }
+  .color-board-region { inset-inline: 8px; }
+  .color-control-panel { width: calc(100% - 24px); padding: 12px; }
+  .color-slider-row { gap: 8px; }
+  .color-slider-label { min-width: 28px; }
+}
