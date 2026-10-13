@@ -3,6 +3,7 @@ export type HSV = readonly [number, number, number]
 export type OKLab = readonly [number, number, number]
 export const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value))
 export const randomRgb = (random = Math.random): RGB => [0, 0, 0].map(() => Math.floor(random() * 256)) as unknown as RGB
+export const rgb888Css = (rgb: RGB) => rgbCss(rgb.map(c => Math.round(clamp(c, 0, 255))) as unknown as RGB)
 export const rgbCss = (rgb: RGB) => `rgb(${rgb.join(' ')})`
 export const isRgb = (value: unknown): value is RGB => Array.isArray(value) && value.length === 3 && value.every(c => typeof c === 'number' && Number.isFinite(c) && c >= 0 && c <= 255)
 export const isRgb888 = (value: unknown): value is RGB => isRgb(value) && value.every(Number.isInteger)

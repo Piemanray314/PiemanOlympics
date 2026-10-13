@@ -27,8 +27,8 @@ export default function Game() {
         <ColorHud difficulty={state.difficulty} top={<strong>{pieman ? 'Match the gray lightness' : 'Guess the gray lightness'}</strong>} counter={`Round: ${round + 1}/5`} />
       </>}
       {state.phase === 'final' && <ColorResults score={score(state.attempts, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>
-        <table className="color-round-results"><thead><tr><th>Round</th><th>Target gray</th><th>Attempt</th><th>Points</th></tr></thead><tbody>{state.attempts.map((a, i) => <tr key={i}><td>{i + 1}</td>
-          <td><span className="color-swatch" style={{ background: grayCss(grayFor(a.reference)) }} /></td><td><span className="color-swatch" style={{ background: typeof a.guess === 'number' ? grayCss(a.guess) : rgbCss(a.guess) }} /></td><td>{roundScore(a, state.difficulty).toFixed(1)}</td></tr>)}</tbody></table>
+        <table className="color-round-results"><thead><tr><th>Round</th><th>Target gray</th><th colSpan={pieman ? 2 : 1}>Attempt</th><th>Points</th></tr></thead><tbody>{state.attempts.map((a, i) => <tr key={i}><td>{i + 1}</td>
+          <td><span className="color-swatch" style={{ background: grayCss(grayFor(a.reference)) }} /></td>{typeof a.guess !== 'number' && <td><span className="color-swatch" aria-label="Attempt gray" style={{ background: grayCss(grayFor(a.guess)) }} /></td>}<td><span className="color-swatch" aria-label={pieman ? 'Attempt color' : 'Attempt gray'} style={{ background: typeof a.guess === 'number' ? grayCss(a.guess) : rgbCss(a.guess) }} /></td><td>{roundScore(a, state.difficulty).toFixed(1)}</td></tr>)}</tbody></table>
       </ColorResults>}
     </ColorSurface>
   </ColorShell>

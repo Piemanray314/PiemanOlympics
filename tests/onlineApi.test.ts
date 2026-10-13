@@ -57,7 +57,7 @@ test('all Color difficulties submit validated runs once and strip extra raw fiel
   const f = await fixture()
   t.after(() => f.db.close())
   const user = await f.player()
-  for (const name of ['imposter', 'replicate', 'lightness']) {
+  for (const name of ['imposter', 'replicate', 'lightness', 'mixing']) {
     const logic = await import(new URL(`../src/games/color/${name}/logic.ts`, import.meta.url).href)
     const records = await import(new URL(`../src/games/color/${name}/records.ts`, import.meta.url).href)
     for (const difficulty of ['normal', 'hard', 'pieman']) {
@@ -68,6 +68,7 @@ test('all Color difficulties submit validated runs once and strip extra raw fiel
         for (let round = 0; round < 5; round++) {
           now += name === 'replicate' ? difficulty === 'normal' ? 3000 : 4000 : 1
           state = logic.transition(state, { type: 'submit', round, now }, () => 0.5)
+          state = logic.transition(state, { type: 'continue', round, now }, () => 0.5)
         }
       }
       assert.equal(state.phase, 'final')
@@ -78,10 +79,10 @@ test('all Color difficulties submit validated runs once and strip extra raw fiel
       const submitted = await f.submit(record, user)
       assert.equal(submitted.response.status, 201)
       assert.equal((await f.request('/api/v1/submissions', 'POST', submitted.input, user)).response.status, 200)
-      assert.equal((await f.request('/api/v1/leaderboards?' + new URLSearchParams({ gameId: record.gameId, difficultyId: difficulty, scoringVersion: '1', period: 'all-time' }))).response.status, 200)
+      assert.equal((await f.request('/api/v1/leaderboards?' + new URLSearchParams({ gameId: record.gameId, difficultyId: difficulty, scoringVersion: String(record.scoringVersion), period: 'all-time' }))).response.status, 200)
     }
   }
-  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 9)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 12)
 })
 
 test('all Focus modes accept complete runs once and expose only their public result fields', async t => {

@@ -37,3 +37,13 @@ test('hard references cover lightness uniformly and remain valid RGB888 colors',
   for (const count of buckets) assert(count > 850 && count < 1150, String(buckets))
   assert.deepEqual(uniformLightnessRgb(() => 0), [0, 0, 0])
 })
+
+test('Lightness neutral conversion equals encoded cube of OKLab L for chromatic and gray colors', () => {
+  for (let r = 0; r <= 255; r += 17) for (let g = 0; g <= 255; g += 51) for (let b = 0; b <= 255; b += 17) {
+    const rgb: RGB = [r, g, b]
+    const L = rgbToOklab(rgb)[0]
+    const analyticGray = 255 * linearToSrgb(L ** 3)
+    near(grayFor(rgb), analyticGray, 1e-7)
+    near(rgbToOklab([analyticGray, analyticGray, analyticGray])[0], L, 1e-7)
+  }
+})

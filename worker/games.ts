@@ -6,6 +6,8 @@ import { metadata as imposter } from '../src/games/color/imposter/metadata.ts'
 import { validateRecord as imposterValidate } from '../src/games/color/imposter/records.ts'
 import { metadata as replicate } from '../src/games/color/replicate/metadata.ts'
 import { validateRecord as replicateValidate } from '../src/games/color/replicate/records.ts'
+import { metadata as mixing } from '../src/games/color/mixing/metadata.ts'
+import { validateRecord as mixingValidate } from '../src/games/color/mixing/records.ts'
 import { metadata as lightness } from '../src/games/color/lightness/metadata.ts'
 import { validateRecord as lightnessValidate } from '../src/games/color/lightness/records.ts'
 import { metadata as jumble } from '../src/games/focus/jumble/metadata.ts'
@@ -62,6 +64,7 @@ import { metadata as metronome } from '../src/games/timing/metronome/metadata.ts
 import { validateRecord as metronomeValidate } from '../src/games/timing/metronome/records.ts'
 
 export const onlineGames = [
+  { metadata: mixing, validate: mixingValidate, maxPoints: [75,125,175] },
   { metadata: imposter, validate: imposterValidate, maxPoints: null },
   { metadata: replicate, validate: replicateValidate, maxPoints: [75,125,175] },
   { metadata: lightness, validate: lightnessValidate, maxPoints: [75,125,160] },

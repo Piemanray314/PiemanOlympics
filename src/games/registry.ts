@@ -24,6 +24,7 @@ import { metadata as cups } from './focus/cups/metadata.ts'
 import { metadata as counting } from './focus/counting/metadata.ts'
 import { metadata as imposter } from './color/imposter/metadata.ts'
 import { metadata as replicate } from './color/replicate/metadata.ts'
+import { metadata as mixing } from './color/mixing/metadata.ts'
 import { metadata as lightness } from './color/lightness/metadata.ts'
 import { metadata as basic } from './timing/basic/metadata.ts'
 import { metadata as stopwatch } from './timing/stopwatch/metadata.ts'
@@ -59,6 +60,7 @@ export const gameRegistry: readonly GameMetadata[] = [
   imposter,
   replicate,
   lightness,
+  mixing,
   basic,
   stopwatch,
   metronome,

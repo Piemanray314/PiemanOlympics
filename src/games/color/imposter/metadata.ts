@@ -8,7 +8,7 @@ export const metadata = {
   icon: categoryAppearance.color.icon,
   description: 'Find the color that\'s different from the rest. Stop. Don\'t be racist.',
   status: 'available',
-  scoringVersion: 1,
+  scoringVersion: 2,
   scoreHighlight: [50, 80, 100],
   scorePrecision: 1,
 } as const satisfies GameMetadata

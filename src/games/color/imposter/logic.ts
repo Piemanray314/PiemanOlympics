@@ -14,12 +14,16 @@ export const descriptions = {
   hard: 'Bigger grid! Smaller difference!',
   pieman: 'Hey, there\'s more now!',
 }
-export function difference(mode: Difficulty, cleared: number) {
-  return Math.max(1, mode === 'normal' ? cleared <= 30 ? 50 - cleared : cleared <= 50 ? 20 - Math.floor((cleared - 30) / 2) : 10 - Math.floor((cleared - 50) / 5)
-    : mode === 'hard' ? cleared <= 20 ? 30 - cleared : 10 - Math.floor((cleared - 20) / 2) : 20 - cleared)
+export function difference(mode: Difficulty, cleared: number, version = SCORING_VERSION) {
+  const offset = version === 1 ? 0 : 10
+  const first = 30 + offset
+  const second = 50 + offset
+  const hard = 20 + offset
+  return Math.max(1, mode === 'normal' ? cleared <= first ? 50 + offset - cleared : cleared <= second ? 20 - Math.floor((cleared - first) / 2) : 10 - Math.floor((cleared - second) / 5)
+    : mode === 'hard' ? cleared <= hard ? 30 + offset - cleared : 10 - Math.floor((cleared - hard) / 2) : 20 - cleared)
 }
 export function partition(D: number, random = Math.random): RGB {
-  if (!Number.isInteger(D) || D < 1 || D > 50) throw new Error('Invalid RGB difference')
+  if (!Number.isInteger(D) || D < 1 || D > 60) throw new Error('Invalid RGB difference')
   if (D < 3) return shuffled(D === 1 ? [1, 0, 0] : [1, 1, 0], random) as unknown as RGB
   const first = 1 + Math.floor(random() * (D - 1))
   let second = 1 + Math.floor(random() * (D - 2))
@@ -43,15 +47,15 @@ export function generateBoard(mode: Difficulty, cleared: number, number: number,
   const cells = shuffled(Array.from({ length: sizes[mode] ** 2 }, (_, i) => i), random).slice(0, count)
   return { number, base, targets: cells.map(cell => ({ cell, rgb: imposterColor(base, difference(mode, cleared), random) })) }
 }
-export function score(cleared: number, mode: Difficulty) {
-  const earned = cleared * points[mode]
+export function score(cleared: number, mode: Difficulty, identified = cleared, version = SCORING_VERSION) {
+  const earned = mode === 'pieman' && version >= 2 ? identified + cleared * 3 : cleared * points[mode]
   return roundPoints(Math.min(earned, softcaps[mode]) + Math.max(0, earned - softcaps[mode]) / 10)
 }
 export interface State extends RunState {
-  cleared: number; wrong: number; board: Board | null; selected: number[]; wrongCell: number | null; frozenUntil: number | null
+  cleared: number; identified: number; wrong: number; board: Board | null; selected: number[]; wrongCell: number | null; frozenUntil: number | null
 }
 export function initialState(difficulty: Difficulty = 'normal'): State {
-  return { phase: 'title', difficulty, startedAt: 0, elapsedMs: 0, cleared: 0, wrong: 0, board: null, selected: [], wrongCell: null, frozenUntil: null }
+  return { phase: 'title', difficulty, startedAt: 0, elapsedMs: 0, cleared: 0, identified: 0, wrong: 0, board: null, selected: [], wrongCell: null, frozenUntil: null }
 }
 export type Action = { type: 'menu' } | { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'tick'; now: number }
   | { type: 'input'; cell: number; board: number; now: number }
@@ -72,7 +76,7 @@ export function transition(state: State, action: Action, random = Math.random): 
   if (action.board !== state.board.number || !Number.isInteger(action.cell) || action.cell < 0 || action.cell >= sizes[state.difficulty] ** 2 || state.selected.includes(action.cell)) return state
   if (!state.board.targets.some(t => t.cell === action.cell)) return { ...state, elapsedMs, wrong: state.wrong + 1, wrongCell: action.cell, frozenUntil: action.now + 1000 }
   const selected = [...state.selected, action.cell]
-  if (selected.length < state.board.targets.length) return { ...state, elapsedMs, selected }
+  if (selected.length < state.board.targets.length) return { ...state, elapsedMs, identified: state.identified + 1, selected }
   const cleared = state.cleared + 1
-  return { ...state, elapsedMs, cleared, selected: [], board: generateBoard(state.difficulty, cleared, state.board.number + 1, random) }
+  return { ...state, elapsedMs, cleared, identified: state.identified + 1, selected: [], board: generateBoard(state.difficulty, cleared, state.board.number + 1, random) }
 }

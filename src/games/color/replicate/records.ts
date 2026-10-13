@@ -18,6 +18,7 @@ export function validateRecord(value: unknown): value is GameRecord {
     if (!a || !Array.isArray(a.references) || a.references.length !== (mode === 'normal' ? 1 : 2) || !a.references.every(isRgb888)
       || !Number.isInteger(a.asked) || a.asked < 0 || a.asked >= a.references.length || !isRgb888(a.initial) || !isRgb(a.guess)
       || !finiteNonnegative(a.elapsedMs) || a.elapsedMs < exposureMs(mode) || !Array.isArray(a.edits)) return false
+    if (a.reviewMs !== undefined && !finiteNonnegative(a.reviewMs)) return false
     if (a.initial.every((c, i) => c === a.references[a.asked][i])) return false
     if (mode !== 'pieman') { if (a.edits.length !== 0) return false }
     else {
@@ -34,7 +35,7 @@ export function validateRecord(value: unknown): value is GameRecord {
       if (controls.rgb.some((c, i) => Math.abs(c - a.guess[i]) > 1e-7)) return false
     }
   }
-  return Math.abs(d.attempts.reduce((sum, a) => sum + a.elapsedMs, 0) - d.elapsedMs) < 1e-5 && r.score === score(d.attempts, mode)
+  return Math.abs(d.attempts.reduce((sum, a) => sum + a.elapsedMs + (a.reviewMs ?? 0), 0) - d.elapsedMs) < 1e-5 && r.score === score(d.attempts, mode)
 }
 export function result(state: State): Omit<GameRecord, 'runId' | 'completedAt'> {
   return { gameId: metadata.id, difficultyId: state.difficulty, scoringVersion: metadata.scoringVersion, score: score(state.attempts, state.difficulty), details: { attempts: state.attempts, elapsedMs: state.elapsedMs } }

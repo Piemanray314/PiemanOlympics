@@ -2,8 +2,8 @@ import { isRunRecord } from '../../../types/records.ts'
 import type { RunRecord } from '../../../types/records.ts'
 import { difficulties } from './run.ts'
 
-export function validEnvelope(value: unknown, gameId: string): value is RunRecord {
-  return isRunRecord(value) && value.gameId === gameId && value.scoringVersion === 1
+export function validEnvelope(value: unknown, gameId: string, versions: readonly number[] = [1]): value is RunRecord {
+  return isRunRecord(value) && value.gameId === gameId && versions.includes(value.scoringVersion)
     && difficulties.includes(value.difficultyId as 'normal') && value.score >= 0 && !!value.details && typeof value.details === 'object'
 }
 export const finiteNonnegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0

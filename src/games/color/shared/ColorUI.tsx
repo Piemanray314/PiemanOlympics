@@ -22,13 +22,13 @@ export function ColorSurface({ phase, children }: { phase: string; children: Rea
   const gesture = useRef(false)
   return <div className="color-surface" data-phase={phase} onKeyDownCapture={event => {
     if (phase === 'active' && ['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)
-      && (event.target as Element).closest('[data-grid-input], .color-slider, .color-actions button')) {
+      && (event.target as Element).closest('[data-grid-input], .color-slider, .color-sv, .color-actions button')) {
       event.preventDefault()
       event.stopPropagation()
     }
   }} onPointerDownCapture={event => {
-    gesture.current = event.isPrimary && event.button === 0 && !!(event.target as Element).closest('[data-grid-input]')
-    if (gesture.current) event.currentTarget.setPointerCapture(event.pointerId)
+    gesture.current = event.isPrimary && event.button === 0 && !!(event.target as Element).closest('[data-grid-input], .color-slider, .color-sv')
+    if (gesture.current && (event.target as Element).closest('[data-grid-input]')) event.currentTarget.setPointerCapture(event.pointerId)
   }} onClickCapture={event => {
     if (!gesture.current) return
     gesture.current = false

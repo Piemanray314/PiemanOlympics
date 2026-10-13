@@ -16,7 +16,7 @@ test('all entries have valid display metadata and no playable placeholders', () 
     assert.ok(game.description.trim())
     assert.ok(game.icon.trim())
     assert.ok(Object.hasOwn(gameCategories, game.category))
-    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting', 'color-imposter', 'color-replicate', 'color-lightness'].includes(game.id) ? 'available' : 'coming-soon')
+    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'].includes(game.id) ? 'available' : 'coming-soon')
   }
 })
 
@@ -81,9 +81,9 @@ test('Timing exposes three independently loaded games with shared icons and tent
   assert.ok(timing.every(game => game.status === 'available' && game.scoringVersion === (game.id === 'timing-stopwatch' ? 1 : 2) && game.scorePrecision === 1 && game.icon === categoryAppearance.timing.icon))
 })
 
-test('Color exposes the three approved games with their caps or softcaps', () => {
+test('Color exposes the four approved games with their caps or softcaps', () => {
   const color = gameRegistry.filter(game => game.category === 'color')
-  assert.deepEqual(color.map(game => game.id), ['color-imposter', 'color-replicate', 'color-lightness'])
-  assert.ok(color.every(game => game.status === 'available' && game.scoringVersion === 1 && game.scorePrecision === 1 && game.icon === categoryAppearance.color.icon))
-  assert.deepEqual(color.map(game => game.scoreHighlight), [[50, 80, 100], [75, 125, 175], [75, 125, 160]])
+  assert.deepEqual(color.map(game => game.id), ['color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'])
+  assert.ok(color.every(game => game.status === 'available' && game.scoringVersion === (game.id === 'color-imposter' ? 2 : 1) && game.scorePrecision === 1 && game.icon === categoryAppearance.color.icon))
+  assert.deepEqual(color.map(game => game.scoreHighlight), [[50, 80, 100], [75, 125, 175], [75, 125, 160], [75, 125, 175]])
 })

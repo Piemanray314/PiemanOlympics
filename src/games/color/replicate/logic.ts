@@ -15,9 +15,9 @@ export const descriptions = {
 }
 export const exposureMs = (mode: Difficulty) => mode === 'normal' ? 3000 : 4000
 export interface Edit { index: number; mode: ColorMode; value: number }
-export interface Attempt { references: RGB[]; asked: number; initial: RGB; guess: RGB; edits: Edit[]; elapsedMs: number }
+export interface Attempt { references: RGB[]; asked: number; initial: RGB; guess: RGB; edits: Edit[]; elapsedMs: number; reviewMs?: number }
 export interface State extends RunState {
-  stage: 'show' | 'fade' | 'guess'; roundStartedAt: number; references: RGB[]; asked: number; initial: RGB; controls: Controls
+  stage: 'show' | 'fade' | 'guess' | 'review'; roundStartedAt: number; references: RGB[]; asked: number; initial: RGB; controls: Controls
   locks: boolean[]; edit: { index: number; changed: boolean } | null; edits: Edit[]; attempts: Attempt[]
 }
 export function initialState(difficulty: Difficulty = 'normal'): State {
@@ -44,7 +44,7 @@ export function fadingColor(reference: RGB, progress: number): RGB {
   return oklabToRgb([lab[0] * (1 - t) + destination * t, lab[1] * (1 - t), lab[2] * (1 - t)]).map(c => clamp(c, 0, 255)) as unknown as RGB
 }
 export type Action = { type: 'menu' } | { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'tick'; now: number }
-  | { type: 'submit'; round: number; now: number } | { type: 'toggle'; round: number; now: number }
+  | { type: 'continue'; round: number; now: number } | { type: 'submit'; round: number; now: number } | { type: 'toggle'; round: number; now: number }
   | { type: 'begin'; index: number; round: number; now: number } | { type: 'commit'; index: number; round: number; now: number }
   | { type: 'adjust'; index: number; value: number; round: number; now: number }
 export function transition(state: State, action: Action, random = Math.random): State {
@@ -54,6 +54,13 @@ export function transition(state: State, action: Action, random = Math.random): 
   if (action.type === 'start') return state.phase === 'title' || state.phase === 'final'
     ? newRound({ ...initialState(state.difficulty), phase: 'active', startedAt: action.now }, action.now, random) : state
   if (state.phase !== 'active') return state
+  if (state.stage === 'review') {
+    if (action.type !== 'continue' || action.round !== state.attempts.length - 1) return state
+    const attempts = state.attempts.map((a, i) => i === state.attempts.length - 1 ? { ...a, reviewMs: action.now - state.roundStartedAt } : a)
+    const next = { ...state, elapsedMs: action.now - state.startedAt, attempts }
+    return attempts.length === 5 ? { ...next, phase: 'final' } : newRound(next, action.now, random)
+  }
+  if (action.type === 'continue') return state
   const elapsedMs = action.now - state.startedAt
   const inRound = action.now - state.roundStartedAt
   const stage = inRound >= exposureMs(state.difficulty) ? 'guess' : inRound >= 3000 ? 'fade' : 'show'
@@ -65,7 +72,7 @@ export function transition(state: State, action: Action, random = Math.random): 
     if (state.edit) return state
     const attempt: Attempt = { references: state.references, asked: state.asked, initial: state.initial, guess: state.controls.rgb, edits: state.edits, elapsedMs: inRound }
     const attempts = [...state.attempts, attempt]
-    return attempts.length === 5 ? { ...current, phase: 'final', attempts } : newRound({ ...current, attempts }, action.now, random)
+    return { ...current, stage: 'review', roundStartedAt: action.now, attempts }
   }
   if (!Number.isInteger(action.index) || action.index < 0 || action.index > 2 || state.locks[action.index]) return state
   if (action.type === 'begin') return state.edit ? state : { ...current, edit: { index: action.index, changed: false } }

@@ -4,6 +4,7 @@ import { lazy } from 'react'
 export const gameLoaders = {
   'color-imposter': lazy(() => import('./color/imposter/Game.tsx')),
   'color-replicate': lazy(() => import('./color/replicate/Game.tsx')),
+  'color-mixing': lazy(() => import('./color/mixing/Game.tsx')),
   'color-lightness': lazy(() => import('./color/lightness/Game.tsx')),
   'focus-jumble': lazy(() => import('./focus/jumble/Game.tsx')),
   'focus-cups': lazy(() => import('./focus/cups/Game.tsx')),

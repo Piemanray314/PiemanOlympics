@@ -49,3 +49,9 @@
   .color-slider-row { gap: 8px; }
   .color-slider-label { min-width: 28px; }
 }
+
+.color-review { width: min(560px, calc(100% - 32px)); }
+.color-comparison { display: flex; gap: 16px; margin-bottom: 24px; }
+.color-comparison > div { flex: 1; min-width: 0; }
+.color-comparison strong { display: block; margin-bottom: 8px; }
+.color-comparison > div > div { height: 170px; border: var(--border); }

@@ -6,7 +6,7 @@ import { isRgb888 } from '../shared/colors.ts'
 
 test('RGB partitions preserve exact L1 differences at every channel boundary', () => {
   const bases: RGB[] = [[0, 0, 0], [255, 255, 255], [0, 255, 0], [127, 128, 129]]
-  for (let D = 1; D <= 50; D++) for (const random of [() => 0, () => 0.5, () => 1 - Number.EPSILON]) {
+  for (let D = 1; D <= 60; D++) for (const random of [() => 0, () => 0.5, () => 1 - Number.EPSILON]) {
     const parts = partition(D, random)
     assert.equal(parts.reduce((sum, d) => sum + d, 0), D)
     assert.equal(parts.filter(d => d > 0).length, Math.min(D, 3))
@@ -19,10 +19,10 @@ test('RGB partitions preserve exact L1 differences at every channel boundary', (
   assert.throws(() => partition(0))
 })
 test('difficulty milestones, softcaps and Pieman target counts match the design', () => {
-  for (const [wins, expected] of [[0, 50], [30, 20], [31, 20], [32, 19], [50, 10], [54, 10], [55, 9], [95, 1], [1000, 1]]) assert.equal(difference('normal', wins), expected)
-  assert.equal(difference('hard', 20), 10)
-  assert.equal(difference('hard', 21), 10)
-  assert.equal(difference('hard', 38), 1)
+  for (const [wins, expected] of [[0, 60], [40, 20], [41, 20], [42, 19], [60, 10], [64, 10], [65, 9], [105, 1], [1000, 1]]) assert.equal(difference('normal', wins), expected)
+  assert.equal(difference('hard', 30), 10)
+  assert.equal(difference('hard', 31), 10)
+  assert.equal(difference('hard', 48), 1)
   assert.equal(difference('pieman', 19), 1)
   assert.deepEqual([score(50, 'normal'), score(51, 'normal'), score(40, 'hard'), score(41, 'hard'), score(25, 'pieman'), score(26, 'pieman')], [50, 50.1, 80, 80.2, 100, 100.4])
   assert.equal(generateBoard('pieman', 0, 1, () => 0).targets.length, 1)

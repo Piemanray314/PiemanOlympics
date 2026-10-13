@@ -2,6 +2,7 @@
 const fields: Record<string, string[]> = {
   'color-imposter': ['cleared', 'wrong', 'elapsedMs', 'board', 'selected', 'wrongCell'],
   'color-replicate': ['attempts', 'elapsedMs'],
+  'color-mixing': ['attempts', 'elapsedMs'],
   'color-lightness': ['attempts', 'elapsedMs'],
   'focus-jumble': ['cleared', 'tiles', 'selected', 'wrong', 'elapsedMs'],
   'focus-cups': ['wins', 'swaps', 'gray', 'red', 'asked', 'selected', 'elapsedMs'],
@@ -38,13 +39,20 @@ export function resultDetails(gameId: string, value: unknown) {
   }
   const result = pick(value, fields[gameId])
   if (gameId === 'color-imposter') {
+    if (Object.hasOwn(source, 'identified')) result.identified = source.identified
     const board = pick(source.board, ['number', 'base', 'targets'])
     board.targets = (board.targets as unknown[]).map(target => pick(target, ['cell', 'rgb']))
     result.board = board
   }
   if (gameId === 'color-replicate') result.attempts = (source.attempts as unknown[]).map(attempt => {
     const clean = pick(attempt, ['references', 'asked', 'initial', 'guess', 'edits', 'elapsedMs'])
+    if (Object.hasOwn(attempt as object, 'reviewMs')) clean.reviewMs = (attempt as Record<string, unknown>).reviewMs
     clean.edits = (clean.edits as unknown[]).map(edit => pick(edit, ['index', 'mode', 'value']))
+    return clean
+  })
+  if (gameId === 'color-mixing') result.attempts = (source.attempts as unknown[]).map(attempt => {
+    const clean = pick(attempt, ['puzzle', 'guesses', 'elapsedMs', 'reviewMs'])
+    clean.puzzle = pick(clean.puzzle, ['originals', 'colors'])
     return clean
   })
   if (gameId === 'color-lightness') result.attempts = (source.attempts as unknown[]).map(attempt => pick(attempt, ['reference', 'lockedChannel', 'guess', 'elapsedMs']))

@@ -23,6 +23,8 @@ test('five-round envelopes recompute scores and Pieman edits rather than trustin
       state = transition(state, { type: 'adjust', index: 0, value: 210, round, now })
       state = transition(state, { type: 'commit', index: 0, round, now })
       state = transition(state, { type: 'submit', round, now }, () => 0.5)
+      now += 100
+      state = transition(state, { type: 'continue', round, now }, () => 0.5)
     }
     assert.equal(state.phase, 'final')
     const record = { ...result(state), runId: 'replicate-final-record', completedAt: '2026-10-13T00:00:00.000Z' }
@@ -40,4 +42,18 @@ test('five-round envelopes recompute scores and Pieman edits rather than trustin
     }
   }
   assert(!validateRecord(null))
+})
+
+test('historical results without review times and results with reviews remain valid', () => {
+  let state = transition(initialState(), { type: 'start', now: 0 }, () => 0.5)
+  for (let round = 0; round < 5; round++) {
+    state = transition(state, { type: 'submit', round, now: (round + 1) * 3000 }, () => 0.5)
+    assert.equal(state.stage, 'review')
+    assert.equal(state.phase, 'active')
+    assert.equal(transition(state, { type: 'tick', now: (round + 1) * 3000 + 1 }), state)
+    state = transition(state, { type: 'continue', round, now: (round + 1) * 3000 }, () => 0.5)
+  }
+  const r = { ...result(state), runId: 'replicate-historical-record', completedAt: '2026-10-13T00:00:00.000Z' }
+  for (const a of r.details.attempts) delete a.reviewMs
+  assert(validateRecord(r))
 })
