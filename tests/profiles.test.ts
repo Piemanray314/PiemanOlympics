@@ -85,6 +85,71 @@ test('Library percentiles aggregate one current best per active player across di
   assert.equal((await f.request('/api/v1/game-percentiles?scores=invalid')).status, 400)
 })
 
+test('Library merges session-owned current online bests with locals and compares the winning score', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const [owner, other, leader] = await Promise.all([f.player(), f.player(), f.player()])
+  await f.seed(owner, 10)
+  await f.seed(owner, 20, 'speed-unity', 'hard')
+  await f.seed(owner, 20, 'speed-unity', 'pieman')
+  await f.seed(owner, 1000, 'speed-unity', 'normal', 1)
+  await f.seed(owner, 500, 'speed-unity', 'normal', 2, Date.now(), 'rejected')
+  await f.seed(owner, 400, 'speed-unity', 'normal', 2, Date.now(), 'hidden')
+  await f.seed(other, 5)
+  await f.seed(leader, 40)
+  const query = (best: unknown) => '/api/v1/library?games=' + encodeURIComponent(JSON.stringify([
+    { gameId: 'speed-unity', scoringVersion: 2, best },
+    { gameId: 'color-lightness', scoringVersion: 1, best: null },
+  ]))
+  const online = await f.request(query(null), 'GET', undefined, owner)
+  assert.equal(online.status, 200)
+  assert.deepEqual(online.data, { playerId: owner.id, bests: [
+    { gameId: 'speed-unity', best: { score: 20, difficultyId: 'hard' } },
+    { gameId: 'color-lightness', best: null },
+  ], percentiles: [{ gameId: 'speed-unity', total: 3, above: 1, tied: 1 }] })
+  const local = await f.request(query({ score: 50, difficultyId: 'normal' }), 'GET', undefined, owner)
+  assert.deepEqual(local.data.bests, [
+    { gameId: 'speed-unity', best: { score: 50, difficultyId: 'normal' } },
+    { gameId: 'color-lightness', best: null },
+  ])
+  assert.deepEqual(local.data.percentiles, [{ gameId: 'speed-unity', total: 3, above: 0, tied: 0 }])
+  const tied = await f.request(query({ score: 20, difficultyId: 'normal' }), 'GET', undefined, owner)
+  assert.deepEqual((tied.data.bests as { best: unknown }[])[0].best, { score: 20, difficultyId: 'normal' })
+  assert.deepEqual((await f.request(query(null))).data, { playerId: null, bests: [
+    { gameId: 'speed-unity', best: null }, { gameId: 'color-lightness', best: null },
+  ], percentiles: [] })
+  const privateAttempt = await f.request(query(null) + '&playerId=' + owner.id, 'GET', undefined, other)
+  assert.equal(privateAttempt.data.playerId, other.id)
+  assert.deepEqual((privateAttempt.data.bests as { best: unknown }[])[0].best, { score: 5, difficultyId: 'normal' })
+  const guest = await f.request(query({ score: 0, difficultyId: 'normal' }))
+  assert.equal(guest.data.playerId, null)
+  assert.deepEqual(guest.data.percentiles, [{ gameId: 'speed-unity', total: 3, above: 3, tied: 0 }])
+})
+
+test('Library summary validates bounded current-game requests and reflects moderation reversals', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const owner = await f.player()
+  await f.seed(owner, 10)
+  const best = await f.seed(owner, 80, 'speed-unity', 'hard')
+  const request = { gameId: 'speed-unity', scoringVersion: 2, best: null }
+  const query = (games: unknown) => '/api/v1/library?games=' + encodeURIComponent(JSON.stringify(games))
+  await f.db.prepare("UPDATE submissions SET review_status = 'rejected' WHERE id = ?").bind(best).run()
+  assert.deepEqual(((await f.request(query([request]), 'GET', undefined, owner)).data.bests as { best: unknown }[])[0].best, { score: 10, difficultyId: 'normal' })
+  const games = onlineGames.map(({ metadata }) => ({ gameId: metadata.id, scoringVersion: metadata.scoringVersion, best: null }))
+  assert.equal(((await f.request(query(games), 'GET', undefined, owner)).data.bests as unknown[]).length, games.length)
+  for (const invalid of [[{ ...request, scoringVersion: 1 }], [{ ...request, gameId: 'missing' }], [request, request],
+    Array(31).fill(request), [{ ...request, best: { score: -1, difficultyId: 'normal' } }],
+    [{ ...request, best: { score: 1e10, difficultyId: 'normal' } }], [{ ...request, best: { score: 1, difficultyId: 'other' } }]]) {
+    assert.equal((await f.request(query(invalid), 'GET', undefined, owner)).status, 400)
+  }
+  assert.equal((await f.request('/api/v1/library?games=invalid')).status, 400)
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(owner.id).run()
+  const suspended = await f.request(query([request]), 'GET', undefined, owner)
+  assert.deepEqual((suspended.data.bests as { best: unknown }[])[0].best, { score: 10, difficultyId: 'normal' })
+  assert.deepEqual(suspended.data.percentiles, [{ gameId: 'speed-unity', total: 0, above: 0, tied: 0 }])
+})
+
 test('focused windows select first/last ten or place a middle target fifth, with safe page parameters', () => {
   for (const [rank, total, offset] of [[1,40,0],[10,40,0],[11,40,6],[20,40,15],[30,40,25],[31,40,30],[40,40,30],[5,5,0],[11,15,5]]) {
     assert.equal(focusedOffset(rank,total,10),offset)

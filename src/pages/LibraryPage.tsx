@@ -1,27 +1,49 @@
 import { CategoryFilter, type CategorySelection } from '../components/CategoryFilter'
 import { GameCard } from '../components/GameCard'
 import { gameRegistry } from '../games/registry'
-import { useEffect, useState } from 'react'
-import { bestGameScore } from '../data/gameRecords.ts'
-import { api } from '../data/account.ts'
-import type { GamePercentile } from '../types/percentiles.ts'
+import { useEffect, useMemo, useState } from 'react'
+import { bestGameRecord } from '../data/gameRecords.ts'
+import { useAccount } from '../components/accountContext.ts'
+import { loadLibrarySummary } from '../data/librarySummary.ts'
+import type { LibrarySummary } from '../types/library.ts'
 
 export interface LibraryView { category: CategorySelection; search: string }
 
 export function LibraryPage({ view, onChange }: { view: LibraryView; onChange: (view: LibraryView) => void }) {
-  const [percentiles, setPercentiles] = useState<GamePercentile[]>([])
-  useEffect(() => {
-    const scores = gameRegistry.flatMap(game => {
-      const score = game.scoringVersion === undefined ? null : bestGameScore(game.id, game.scoringVersion)
-      return score === null || game.status !== 'available' ? [] : [{ gameId: game.id, score }]
+  const { account } = useAccount()
+  const [storageRevision, setStorageRevision] = useState(0)
+  const [online, setOnline] = useState<{ key: string; value: LibrarySummary } | null>(null)
+  const gamesForSummary = useMemo(() => {
+    // A revision changes when records are written in another browser tab.
+    void storageRevision
+    return gameRegistry.flatMap(game => {
+      if (game.status !== 'available' || game.scoringVersion === undefined) return []
+      const local = bestGameRecord(game.id, game.scoringVersion)
+      return [{ gameId: game.id, scoringVersion: game.scoringVersion, best: local ? { score: local.score, difficultyId: local.difficultyId } : null }]
     })
-    if (!scores.length) return
-    const controller = new AbortController()
-    void api<{ percentiles: GamePercentile[] }>(`/api/v1/game-percentiles?scores=${encodeURIComponent(JSON.stringify(scores))}`, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setPercentiles(value.percentiles) })
-      .catch(() => { /* Best scores remain usable when online comparisons are unavailable. */ })
-    return () => controller.abort()
+  }, [storageRevision])
+  const playerId = account.player?.id ?? null
+  const statistics = account.player?.statistics
+  const key = `${account.status}:${playerId}:${account.player?.status}:${statistics?.skillLevel}:${statistics?.extendedSkillLevel}:${statistics?.lifetimeGames}:${statistics?.lifetimePoints}:${JSON.stringify(gamesForSummary)}`
+  const summary = online?.key === key ? online.value : null
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key === null || event.key.startsWith('piemanolympics:records:')) setStorageRevision(value => value + 1)
+    }
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
   }, [])
+  useEffect(() => {
+    if (account.status !== 'ready') return
+    const controller = new AbortController()
+    void loadLibrarySummary(gamesForSummary, playerId, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setOnline({ key, value }) })
+      .catch(() => {
+        // Discard cached account comparisons on failures or a changed server session.
+        if (!controller.signal.aborted) setOnline(null)
+      })
+    return () => controller.abort()
+  }, [account.status, gamesForSummary, playerId, key])
   const { category, search } = view
   const setCategory = (category: CategorySelection) => onChange({ ...view, category })
   const setSearch = (search: string) => onChange({ ...view, search })
@@ -52,7 +74,9 @@ export function LibraryPage({ view, onChange }: { view: LibraryView; onChange: (
         <CategoryFilter value={category} onChange={setCategory} />
         <p className="result-count" role="status">{games.length} {games.length === 1 ? 'game' : 'games'}</p>
         <div className="game-grid">
-          {games.map((game) => <GameCard key={game.id} game={game} percentile={percentiles.find(value => value.gameId === game.id)} />)}
+          {games.map((game) => <GameCard key={game.id} game={game}
+            best={(summary?.bests ?? gamesForSummary).find(value => value.gameId === game.id)?.best ?? null}
+            percentile={summary?.percentiles.find(value => value.gameId === game.id)} />)}
         </div>
         {games.length === 0 && (
           <div className="empty-library">

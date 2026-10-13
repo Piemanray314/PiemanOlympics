@@ -26,6 +26,18 @@ for (const [boards, points, status] of [[10, 14, 'accepted'], [200, 280, 'pendin
 }
 await database.prepare("INSERT INTO moderation_actions(id,target_player_id,action,reason,created_at) VALUES (?,?,'likely-cheated-attempt',?,?)")
   .bind(crypto.randomUUID(), player, canonical({ gameId: 'memory-grid', difficultyId: 'normal', score: -1, flags: ['likely-cheated'] }), now).run()
+if (process.env.PO_TEST_LIBRARY === 'true') {
+  const other = crypto.randomUUID()
+  await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(other, 'Synthetic comparison player', now, now).run()
+  for (const [owner, gameId, points] of [[player, 'memory-position', 0], [other, 'memory-position', 25], [player, 'memory-absolution', 75]] as const) {
+    const id = crypto.randomUUID()
+    const record = { runId: crypto.randomUUID(), gameId, difficultyId: 'normal', scoringVersion: 3, completedAt: new Date(now).toISOString(), score: points }
+    const raw = canonical(record)
+    await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'accepted')`)
+      .bind(id, crypto.randomUUID(), owner, record.runId, record.gameId, 'normal', 3, points, now, raw, await hash(raw)).run()
+  }
+}
 // Optional population for pagination/search/layout checks, entirely synthetic.
 if (process.env.PO_TEST_RANKINGS === 'true') {
   for (let i = 1; i <= 40; i++) {

@@ -5,6 +5,38 @@ import { onlineGames } from '../worker/games.ts'
 import { bestGameRecord } from '../src/data/gameRecords.ts'
 import { percentileLabel } from '../src/types/percentiles.ts'
 import { usernameError } from '../src/types/username.ts'
+import { higherLibraryBest } from '../src/types/library.ts'
+import { loadLibrarySummary } from '../src/data/librarySummary.ts'
+
+test('Library chooses the higher account/local score and carries the winning difficulty into highlights', () => {
+  const local = { score: 75, difficultyId: 'normal' }
+  const account = { score: 100, difficultyId: 'hard' }
+  assert.deepEqual(higherLibraryBest(local, account), account)
+  assert.deepEqual(higherLibraryBest(account, local), account)
+  assert.deepEqual(higherLibraryBest(null, account), account)
+  assert.deepEqual(higherLibraryBest(local, null), local)
+  assert.equal(higherLibraryBest(null, null), null)
+  assert.deepEqual(higherLibraryBest({ ...account, difficultyId: 'pieman' }, account), account)
+  assert.deepEqual(higherLibraryBest({ ...local, score: 100 }, account), { score: 100, difficultyId: 'normal' })
+  assert.deepEqual(higherLibraryBest(null, { score: 0, difficultyId: 'normal' }), { score: 0, difficultyId: 'normal' })
+})
+
+test('Library never adopts a response for a switched account or an aborted navigation', async t => {
+  const original = globalThis.fetch
+  t.after(() => { globalThis.fetch = original })
+  const summary = { playerId: 'account-a', bests: [{ gameId: 'speed-unity', best: { score: 90, difficultyId: 'hard' } }], percentiles: [] }
+  globalThis.fetch = async () => Response.json(summary)
+  const controller = new AbortController()
+  await assert.rejects(loadLibrarySummary([], 'account-b', controller.signal), /account changed/)
+  await assert.rejects(loadLibrarySummary([], null, controller.signal), /account changed/)
+  assert.deepEqual(await loadLibrarySummary([], 'account-a', controller.signal), summary)
+  let resolve: (value: Response) => void = () => {}
+  globalThis.fetch = async () => new Promise<Response>(yes => { resolve = yes })
+  const pending = loadLibrarySummary([], 'account-a', controller.signal)
+  controller.abort()
+  resolve(Response.json(summary))
+  await assert.rejects(pending, { name: 'AbortError' })
+})
 
 test('Library labels use the best tied rank, handle missing populations and display whole percentages', () => {
   assert.equal(percentileLabel(undefined), 'N/A')
