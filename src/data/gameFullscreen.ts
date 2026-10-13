@@ -34,7 +34,7 @@ export class GameFullscreen {
     const unlisten = this.host.listen(() => {
       if (!this.host.isFullscreen() && !this.state.pending && !this.exitsPending) this.publish(false)
     })
-    return () => { unlisten(); this.leave() }
+    return () => { unlisten(); this.gameId = null; this.leave() }
   }
   navigate(gameId: string | null, library = false) {
     if (gameId === this.gameId && gameId !== null) return

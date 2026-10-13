@@ -28,6 +28,17 @@ function fixture() {
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
+test('reconnecting after effect cleanup reapplies the same game preference on refresh', () => {
+  const f = fixture()
+  f.settings.setGame('memory-numbers', true)
+  f.screen.navigate('memory-numbers')
+  f.dispose()
+  f.screen.connect()
+  f.screen.navigate('memory-numbers')
+  assert.equal(f.screen.snapshot().active, true)
+  assert.equal(f.requests(), 0)
+})
+
 test('unmount cancels pending fullscreen and cleans up a late native transition', async () => {
   const f = fixture()
   f.screen.toggle('memory-numbers')
