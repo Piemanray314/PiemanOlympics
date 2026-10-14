@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { api } from '../data/account.ts'
+import { startActivityRefresh } from '../data/activityRefresh.ts'
+import { useAccount } from './accountContext.ts'
 import { displayFlag } from '../data/runFlags.ts'
 import { gameRegistry } from '../games/registry.ts'
 import { categoryAppearance } from '../games/categories.ts'
@@ -32,30 +33,12 @@ function ActivityRow({ entry }: { entry: ActivityEntry }) {
 }
 
 export function HomeActivity() {
+  const { account } = useAccount()
   const [result, setResult] = useState<ActivityResponse | null>(null)
   const [unavailable, setUnavailable] = useState(false)
   useEffect(() => {
-    let disposed = false
-    let pending: AbortController | null = null
-    const refresh = () => {
-      if (pending || document.visibilityState === 'hidden') return
-      const controller = new AbortController()
-      pending = controller
-      void api<ActivityResponse>('/api/v1/activity', { signal: controller.signal })
-        .then(data => { if (!disposed) { setResult(data); setUnavailable(false) } })
-        .catch(() => { if (!disposed) setUnavailable(true) })
-        .finally(() => { if (pending === controller) pending = null })
-    }
-    refresh()
-    const interval = window.setInterval(refresh, 60000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      disposed = true
-      pending?.abort()
-      window.clearInterval(interval)
-      document.removeEventListener('visibilitychange', refresh)
-    }
-  }, [])
+    return startActivityRefresh(data => { setResult(data); setUnavailable(false) }, () => setUnavailable(true))
+  }, [account.player?.id, account.player?.statistics.lifetimeGames])
   const panel = (title: string, entries: ActivityEntry[] | undefined, empty: string) => <section className="leaderboard-panel" aria-label={title}>
     <h2>{title}</h2>
     {unavailable && <p className="muted" role="status">Recent activity is unavailable.</p>}
