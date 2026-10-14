@@ -9,6 +9,8 @@ import { periodBounds } from '../worker/leaderboards.ts'
 import type { Env } from '../worker/platform.ts'
 import type { RunRecord } from '../src/types/records.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
+import { AUTHORIZATION_VERSION, AUTHORIZATION_READY_MS } from '../src/data/rankedAuthorization.ts'
+import { minimumRunDuration } from '../worker/runDuration.ts'
 import { finalScore } from '../src/games/speed/unique/logic.ts'
 import { reactionAwardTenths, finalScore as reactionFinalScore } from '../src/games/reaction/simple/logic.ts'
 
@@ -35,6 +37,7 @@ async function fixture() {
     return { id, token, csrf }
   }
   async function request(path: string, method = 'GET', input?: unknown, user?: Awaited<ReturnType<typeof player>>, extra?: Record<string, string>) {
+    if (path === '/api/v1/runs') input = { authorizationVersion: AUTHORIZATION_VERSION, ...input as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
       headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
@@ -42,15 +45,88 @@ async function fixture() {
     const data = response.headers.get('Content-Type')?.includes('json') ? await response.json() as Record<string, unknown> : null
     return { response, data }
   }
+  async function authorize(ticketId: unknown, record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
+    assert.equal((await request('/api/v1/runs/claim', 'POST', { ticketId }, user)).response.status, 200)
+    // Disposable SQLite fixture advances ticket age without waiting through
+    // physical gameplay. Real elapsed validation is exercised separately below.
+    await db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
+  }
   async function submit(record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
     const issued = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
     assert.equal(issued.response.status, 201)
+    await authorize(issued.data!.ticketId, record, user)
     const input = { ticketId: issued.data!.ticketId, record }
     return { input, ...await request('/api/v1/submissions', 'POST', input, user) }
   }
-  return { db, env, app, player, request, submit }
+  return { db, env, app, player, request, submit, authorize }
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+
+test('ranked claims are atomic, idempotent, session-bound and cannot reset issuance time', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const other = await f.player()
+  const issued = await f.request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 }, user)
+  assert.equal(issued.data!.authorizationVersion, 1)
+  assert.ok(Number(issued.data!.readyForMs) <= AUTHORIZATION_READY_MS)
+  const input = { ticketId: issued.data!.ticketId }
+  const original = await f.db.prepare('SELECT issued_at FROM run_tickets WHERE id = ?').bind(input.ticketId).first<{ issued_at: number }>()
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, other)).response.status, 409)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, user, { 'X-CSRF-Token': 'bad' })).response.status, 403)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, user, { Origin: 'https://evil.example' })).response.status, 403)
+  const claims = await Promise.all(Array.from({ length: 8 }, () => f.request('/api/v1/runs/claim', 'POST', input, user)))
+  assert.ok(claims.every(r => r.response.status === 200))
+  assert.equal(new Set(claims.map(r => r.data!.claimedAt)).size, 1)
+  assert.equal((await f.db.prepare('SELECT issued_at FROM run_tickets WHERE id = ?').bind(input.ticketId).first<{ issued_at: number }>())!.issued_at, original!.issued_at)
+  await f.db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 10, input.ticketId).run()
+  const retry = await f.request('/api/v1/runs/claim', 'POST', input, user)
+  assert.equal(retry.response.status, 200)
+  assert.equal(retry.data!.claimedAt, claims[0].data!.claimedAt)
+  await f.db.prepare('UPDATE run_tickets SET expires_at = 0 WHERE id = ?').bind(input.ticketId).run()
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, user)).response.status, 409)
+})
+
+test('unclaimed and expired authorizations fail; premature submissions never consume a receipt', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const record = unity()
+  const issue = () => f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2 }, user)
+  assert.equal((await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2, authorizationVersion: 0 }, user)).response.status, 409)
+  const expired = await issue()
+  await f.db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 1, expired.data!.ticketId).run()
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId: expired.data!.ticketId }, user)).response.status, 409)
+  const issued = await issue()
+  const input = { ticketId: issued.data!.ticketId, record }
+  assert.equal((await f.request('/api/v1/submissions', 'POST', input, user)).response.status, 409)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId: input.ticketId }, user)).response.status, 200)
+  const premature = await f.request('/api/v1/submissions', 'POST', input, user)
+  assert.equal(premature.response.status, 400)
+  assert.match(String(premature.data!.error), /minimum possible duration/)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 0)
+  await f.db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - 40000, input.ticketId).run()
+  const valid = await f.request('/api/v1/submissions', 'POST', input, user)
+  assert.equal(valid.response.status, 201)
+  await f.db.prepare('DELETE FROM run_tickets WHERE id = ?').bind(input.ticketId).run()
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', input, user)).data, valid.data)
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ...input, record: unity(11) }, user)).response.status, 409)
+})
+
+test('legacy outstanding tickets retain compatibility but the API never issues new legacy tickets', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const ticketId = crypto.randomUUID()
+  const record = unity()
+  const now = Date.now()
+  await f.db.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(ticketId, user.id, await hash(user.token), record.gameId, record.difficultyId, record.scoringVersion, now, now + 86400000).run()
+  const row = await f.db.prepare('SELECT authorization_version, claimed_at FROM run_tickets WHERE id = ?').bind(ticketId).first()
+  assert.deepEqual({ ...row }, { authorization_version: 0, claimed_at: null })
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ticketId, record }, user)).response.status, 201)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId }, user)).response.status, 409)
+})
 
 test('all Color difficulties submit validated runs once and strip extra raw fields', async t => {
   const f = await fixture()
@@ -188,6 +264,7 @@ test('impossible score attempts are rejected, privately flagged once, ticket-bou
   const attempts = (await f.request('/api/v1/admin/run-attempts', 'GET', undefined, moderator)).data!.attempts as { reason: string }[]
   assert.equal(attempts.length, 1)
   assert.deepEqual(JSON.parse(attempts[0].reason).flags, ['likely-cheated', 'impure'])
+  await f.authorize(issued.data!.ticketId, record, user)
   const valid = await f.request('/api/v1/submissions', 'POST', { ...input, record }, user)
   assert.equal(valid.response.status, 201)
   const capped = { ...record, gameId: 'memory-grid', scoringVersion: 1, score: 97 }
@@ -279,6 +356,7 @@ test('flagged accepted receipts are idempotent, concurrent and conflict safe', a
   const user = await f.player()
   const record = unity(200)
   const ticket = await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2 }, user)
+  await f.authorize(ticket.data!.ticketId, record, user)
   const input = { ticketId: ticket.data!.ticketId, record }
   const requests = await Promise.all(Array.from({ length: 10 }, () => f.request('/api/v1/submissions', 'POST', input, user)))
   assert.ok(requests.every(value => [200, 201].includes(value.response.status)))

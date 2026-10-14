@@ -5,6 +5,9 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { hash, randomToken } from '../worker/security.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
+import { minimumRunDuration } from '../worker/runDuration.ts'
+import type { RunRecord } from '../src/types/records.ts'
+import { AUTHORIZATION_VERSION } from '../src/data/rankedAuthorization.ts'
 import type { Player } from '../src/types/online.ts'
 
 assert.match(readFileSync('wrangler.local.jsonc', 'utf8'), /00000000-0000-0000-0000-000000000000/)
@@ -40,12 +43,24 @@ try {
 } finally { unlinkSync(sqlPath) }
 
 async function request(path: string, method = 'GET', value?: unknown, user = users[0]) {
+  if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, ...value as object }
   const response = await fetch(`${base}${path}`, { method, headers: {
     Origin: origin, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json',
   }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
   const data = await response.json() as Record<string, unknown>
   assert.ok(response.ok, `Local API ${method} ${path}: ${response.status} ${JSON.stringify(data)}`)
   return data
+}
+function ageTicket(ticketId: unknown, elapsedMs: number) {
+  // Backdate only this isolated synthetic ticket, avoiding a 40-second wait
+  // for each integration fixture while preserving the production API rules.
+  assert.match(String(ticketId), /^[a-f0-9-]{36}$/)
+  writeFileSync(sqlPath, `UPDATE run_tickets SET issued_at = ${Date.now() - elapsedMs - 10} WHERE id = '${ticketId}';`)
+  try {
+    execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'pieman-olympics-local', '--local', '--config', 'wrangler.local.jsonc', '--file', sqlPath], {
+      stdio: 'pipe', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', XDG_CONFIG_HOME: resolve('.wrangler/config'), WRANGLER_LOG_PATH: resolve('.wrangler/logs') },
+    })
+  } finally { unlinkSync(sqlPath) }
 }
 const board = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 try {
@@ -61,7 +76,21 @@ try {
   assert.ok((await me()).usernameNextChangeAt! > Date.now())
   assert.ok(((await request(`/api/v1/players?query=${username.toUpperCase()}`)).players as { id: string }[]).some(player => player.id === users[0].id))
   async function input(boards: number) {
-    const ticket = await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 })
+    const ticket = await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, authorizationVersion: AUTHORIZATION_VERSION })
+    assert.equal(ticket.authorizationVersion, 1)
+    const claimInput = { ticketId: ticket.ticketId }
+    const claims = await Promise.all(Array.from({ length: 4 }, () => request('/api/v1/runs/claim', 'POST', claimInput)))
+    assert.equal(new Set(claims.map(c => c.claimedAt)).size, 1)
+    const premature = await fetch(`${base}/api/v1/submissions`, { method: 'POST', headers: {
+      Origin: origin, Cookie: `po_local_session=${users[0].token}`, 'X-CSRF-Token': users[0].csrf, 'Content-Type': 'application/json',
+    }, body: JSON.stringify({ ticketId: ticket.ticketId, record: {
+      runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2,
+      completedAt: new Date().toISOString(), score: unityScore(boards, 'normal', 2),
+      details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 },
+    } }) })
+    assert.equal(premature.status, 400)
+    assert.match(String((await premature.json() as { error: string }).error), /minimum possible duration/)
+    ageTicket(ticket.ticketId, 40000)
     return { ticketId: ticket.ticketId, record: {
       runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2,
       completedAt: new Date().toISOString(), score: unityScore(boards, 'normal', 2),
@@ -147,6 +176,8 @@ try {
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion })
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId })
+      ageTicket(ticket.ticketId, minimumRunDuration(record as RunRecord))
       const result = await request('/api/v1/submissions', 'POST', { ticketId: ticket.ticketId, record })
       assert.equal(result.status, 'accepted')
       const memoryBoard = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
@@ -177,6 +208,8 @@ try {
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[1])
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, users[1])
+      ageTicket(ticket.ticketId, minimumRunDuration(record as RunRecord))
       const input = { ticketId: ticket.ticketId, record }
       const saved = await request('/api/v1/submissions', 'POST', input, users[1])
       assert.equal(saved.status, 'accepted')
@@ -218,6 +251,8 @@ try {
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[2])
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, users[2])
+      ageTicket(ticket.ticketId, minimumRunDuration(record as RunRecord))
       const input = { ticketId: ticket.ticketId, record }
       const saved = await request('/api/v1/submissions', 'POST', input, users[2])
       assert.equal(saved.status, 'accepted')

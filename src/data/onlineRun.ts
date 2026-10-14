@@ -4,14 +4,16 @@ import type { RecordRules, RunRecord } from '../types/records.ts'
 import type { SubmissionReceipt } from '../types/online.ts'
 import { recordFlags } from './runFlags.ts'
 import type { RunFlag } from './runFlags.ts'
+import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION } from './rankedAuthorization.ts'
+import type { RankedAuthorization } from './rankedAuthorization.ts'
 
-interface Ticket { ticketId: string; expiresAt: number }
+interface Ticket extends RankedAuthorization { readyUntil: number }
 interface OnlineState { difficulty: string; phase: string; eligibility: string; eligible: boolean; receipt: SubmissionReceipt | null; submission: string; flags: RunFlag[] }
 const preRun = new Set(['title', 'final', 'invalid'])
 export class OnlineRun {
   private state: OnlineState = { difficulty: 'normal', phase: 'title', eligible: false, eligibility: 'Local only · Checking online availability.', receipt: null, submission: '', flags: [] }
   private ticket: Ticket | null = null
-  private active: { ticket: Ticket; playerId: string; csrf: string } | null = null
+  private active: { ticket: Ticket; playerId: string; csrf: string; claimed: Promise<boolean> } | null = null
   private listeners = new Set<() => void>()
   private controllers = new Set<AbortController>()
   private unsubscribe: (() => void) | null = null
@@ -51,8 +53,8 @@ export class OnlineRun {
     this.accountKey = key
     this.cancel()
     this.active = null
-    if (preRun.has(this.state.phase)) void this.prepare()
-    else this.publish({ eligible: false, eligibility: 'Local only · Account or submission settings changed.' })
+    if (!preRun.has(this.state.phase)) this.publish({ eligible: false, eligibility: 'Local only · Account or submission settings changed.' })
+    void this.prepare()
   }
   private cancel() {
     this.generation++
@@ -72,69 +74,117 @@ export class OnlineRun {
     this.active = null
   }
   private async prepare() {
-    this.ticketController?.abort()
+    if (this.ticketController || this.ticket && this.ticket.readyUntil > performance.now()) return
     if (this.expiryTimer) clearTimeout(this.expiryTimer)
     if (this.refreshTimer) clearTimeout(this.refreshTimer)
     this.expiryTimer = null
     this.refreshTimer = null
     this.ticket = null
+    // A ready slot acquired during play belongs only to the next attempt.
+    const menu = (change: Partial<OnlineState>) => { if (preRun.has(this.state.phase)) this.publish(change) }
     const account = this.account.snapshot()
     if (account.status !== 'ready') {
-      this.publish({ eligible: false, eligibility: 'Local only · Online services are unavailable.' })
+      menu({ eligible: false, eligibility: 'Local only · Online services are unavailable.' })
       return
     }
     if (!account.player) {
-      this.publish({ eligible: false, eligibility: 'Local only · Sign in to submit future runs.' })
+      menu({ eligible: false, eligibility: 'Local only · Sign in to submit future runs.' })
       return
     }
     if (!account.player.automaticSubmissionEnabled) {
-      this.publish({ eligible: false, eligibility: 'Local only · Automatic submission is off.' })
+      menu({ eligible: false, eligibility: 'Local only · Automatic submission is off.' })
       return
     }
     if (account.player.status !== 'active' || !account.submissionsEnabled) {
-      this.publish({ eligible: false, eligibility: 'Local only · Online submission is unavailable.' })
+      menu({ eligible: false, eligibility: 'Local only · Online submission is unavailable.' })
       return
     }
-    this.publish({ eligible: false, eligibility: 'Local only · Preparing an online ticket. Play is available now.' })
+    menu({ eligible: false, eligibility: 'Local only · Preparing ranked authorization. Play is available now.' })
     const controller = new AbortController()
     this.controllers.add(controller)
     this.ticketController = controller
     const generation = this.generation
     const difficulty = this.state.difficulty
+    const requestedAt = performance.now()
     const timeout = setTimeout(() => controller.abort(), 8000)
     const clearTimeoutOnAbort = () => clearTimeout(timeout)
     controller.signal.addEventListener('abort', clearTimeoutOnAbort, { once: true })
     try {
-      const ticket = await this.account.write<Ticket>('/api/v1/runs', 'POST', { gameId: this.gameId, difficultyId: difficulty, scoringVersion: this.version }, controller.signal)
-      if (controller.signal.aborted || generation !== this.generation || difficulty !== this.state.difficulty || !preRun.has(this.state.phase)) return
-      this.ticket = ticket
-      this.publish({ eligible: true, eligibility: this.state.phase === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
+      const ticket = await this.account.write<RankedAuthorization>('/api/v1/runs', 'POST', { gameId: this.gameId, difficultyId: difficulty, scoringVersion: this.version, authorizationVersion: AUTHORIZATION_VERSION }, controller.signal)
+      if (controller.signal.aborted || generation !== this.generation || difficulty !== this.state.difficulty) return
+      if (ticket.authorizationVersion !== AUTHORIZATION_VERSION || typeof ticket.ticketId !== 'string' || !Number.isFinite(ticket.readyForMs) || !Number.isFinite(ticket.expiresAt)) throw new Error('Unsupported authorization')
+      // Subtract the entire round trip conservatively. UTC/client clock skew
+      // cannot extend the authorization. Renew before the claim window closes.
+      const readyUntil = requestedAt + Math.min(ticket.readyForMs, AUTHORIZATION_READY_MS) - 1000
+      if (readyUntil <= performance.now()) throw new Error('Expired authorization')
+      this.ticket = { ...ticket, readyUntil }
+      menu({ eligible: true, eligibility: this.state.phase === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
       this.expiryTimer = setTimeout(() => {
         this.ticket = null
-        if (preRun.has(this.state.phase)) void this.prepare()
-      }, Math.max(0, ticket.expiresAt - Date.now() - 1000))
+        void this.prepare()
+      }, Math.max(0, readyUntil - performance.now()))
     } catch {
-      if (generation === this.generation && this.ticketController === controller && preRun.has(this.state.phase)) {
-        this.publish({ eligible: false, eligibility: 'Local only · No online ticket. Play is available now.' })
-        this.refreshTimer = setTimeout(() => { if (preRun.has(this.state.phase)) void this.prepare() }, 60000)
+      if (generation === this.generation && this.ticketController === controller) {
+        menu({ eligible: false, eligibility: 'Local only · No ranked authorization. Play is available now.' })
+        this.refreshTimer = setTimeout(() => { void this.prepare() }, 60000)
       }
     } finally {
       clearTimeout(timeout)
       controller.signal.removeEventListener('abort', clearTimeoutOnAbort)
       this.controllers.delete(controller)
+      if (this.ticketController === controller) this.ticketController = null
     }
+  }
+  private async claim(ticket: Ticket, epoch: number) {
+    const controller = new AbortController()
+    this.controllers.add(controller)
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const result = await this.account.write<{ ticketId: string; claimedAt: number }>('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
+          if (controller.signal.aborted) return false
+          if (result.ticketId !== ticket.ticketId || !Number.isFinite(result.claimedAt)) throw new ApiError(409, 'Invalid claim receipt')
+          return true
+        } catch (error) {
+          if (controller.signal.aborted) return false
+          if (attempt === 2 || error instanceof ApiError && error.status < 500) break
+          await this.retryDelay(controller, attempt)
+        }
+      }
+      if (epoch === this.submissionGeneration && !preRun.has(this.state.phase)) this.publish({ eligible: false, eligibility: 'Local-only run · Ranked authorization could not be confirmed.' })
+      return false
+    } finally { this.controllers.delete(controller) }
+  }
+  private retryDelay(controller: AbortController, attempt: number) {
+    return new Promise<void>(resolve => {
+      const finish = () => {
+        clearTimeout(timer)
+        controller.signal.removeEventListener('abort', finish)
+        resolve()
+      }
+      const timer = setTimeout(finish, 1000 * (attempt + 1))
+      controller.signal.addEventListener('abort', finish, { once: true })
+      if (controller.signal.aborted) finish()
+    })
   }
   advance(previous: string, next: string, difficulty: string) {
     const changedDifficulty = difficulty !== this.state.difficulty
     if (previous === next && !changedDifficulty) return
+    if (changedDifficulty) {
+      this.ticketController?.abort()
+      this.ticketController = null
+      this.ticket = null
+      if (this.expiryTimer) clearTimeout(this.expiryTimer)
+      if (this.refreshTimer) clearTimeout(this.refreshTimer)
+    }
     if (preRun.has(previous) && !preRun.has(next)) {
       this.submissionGeneration++
       const account = this.account.snapshot()
-      const ticket = !changedDifficulty && this.ticket && this.ticket.expiresAt > Date.now() ? this.ticket : null
-      this.active = ticket && account.player?.automaticSubmissionEnabled && account.csrfToken ? { ticket, playerId: account.player.id, csrf: account.csrfToken } : null
+      const ticket = !changedDifficulty && this.ticket && this.ticket.readyUntil > performance.now() ? this.ticket : null
+      this.active = ticket && account.status === 'ready' && account.submissionsEnabled && account.player?.status === 'active' && account.player.automaticSubmissionEnabled && account.csrfToken
+        ? { ticket, playerId: account.player.id, csrf: account.csrfToken, claimed: this.claim(ticket, this.submissionGeneration) } : null
       this.submitted = false
       this.ticket = null
-      this.ticketController?.abort()
       if (this.expiryTimer) clearTimeout(this.expiryTimer)
       if (this.refreshTimer) clearTimeout(this.refreshTimer)
       this.publish({ eligible: !!this.active, eligibility: this.active ? 'Online eligible · This run will submit automatically.' : 'Local-only run · No online submission.', receipt: null, submission: '', flags: [] })
@@ -142,13 +192,19 @@ export class OnlineRun {
     this.publish({ phase: next, difficulty })
     if (next === 'title') this.publish({ flags: [] })
     if (preRun.has(next) && (next !== previous || changedDifficulty)) {
-      if (next === 'title' && previous !== 'title') this.cancel()
       if (next !== 'final') {
         this.active = null
         this.submissionGeneration++
       }
-      void this.prepare()
+      if (this.ticket && this.ticket.readyUntil > performance.now()) this.publish({ eligible: true, eligibility: next === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
+      else this.publish({ eligible: false, eligibility: 'Local only · Preparing ranked authorization. Play is available now.' })
     }
+    if (next === 'title' && previous !== 'title') {
+      // Returning to a menu cancels unfinished claims/submissions, but keeps a
+      // prepared next ticket. It must not revive the discarded active attempt.
+      for (const controller of this.controllers) if (controller !== this.ticketController) controller.abort()
+    }
+    void this.prepare()
   }
   complete<R extends RunRecord>(record: R, rules: RecordRules<R>) {
     if (this.submitted) return
@@ -166,6 +222,10 @@ export class OnlineRun {
     const submissionGeneration = this.submissionGeneration
     this.publish({ submission: 'Online: Submitting…' })
     const submit = async () => {
+      if (!await active.claimed) {
+        if (!controller.signal.aborted && generation === this.generation && submissionGeneration === this.submissionGeneration) this.publish({ submission: 'Online: Local-only run. Ranked authorization could not be confirmed.' })
+        return
+      }
       for (let attempt = 0; attempt < 3; attempt++) {
         const account = this.account.snapshot()
         if (controller.signal.aborted || generation !== this.generation || account.player?.id !== active.playerId || account.csrfToken !== active.csrf || !account.player.automaticSubmissionEnabled) return
@@ -182,15 +242,7 @@ export class OnlineRun {
             if (submissionGeneration === this.submissionGeneration) this.publish({ submission: 'Online: Submission failed. Your local save status is separate.' })
             return
           }
-          await new Promise<void>(resolve => {
-            const finish = () => {
-              clearTimeout(timer)
-              controller.signal.removeEventListener('abort', finish)
-              resolve()
-            }
-            const timer = setTimeout(finish, 1000 * (attempt + 1))
-            controller.signal.addEventListener('abort', finish, { once: true })
-          })
+          await this.retryDelay(controller, attempt)
         }
       }
     }

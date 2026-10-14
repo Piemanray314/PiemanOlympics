@@ -17,12 +17,203 @@ function result(): UnityRecord {
 }
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
+test('opted-out and unavailable local play issue no authorization or claim and advance synchronously', async t => {
+  const original = globalThis.fetch
+  let writes = 0
+  let state = { ...signedIn, player: { ...signedIn.player!, automaticSubmissionEnabled: false } }
+  globalThis.fetch = (async (path: string) => {
+    if (path === '/api/v1/me') return Response.json(state)
+    writes++
+    throw new TypeError('Offline')
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('speed-unity', 2, account)
+  t.after(run.connect())
+  run.advance('title', 'active', 'normal')
+  assert.equal(run.snapshot().phase, 'active')
+  assert.equal(run.snapshot().eligible, false)
+  run.advance('active', 'final', 'normal')
+  run.complete(result(), recordRules)
+  await flush()
+  assert.equal(writes, 0)
+  state = { ...state, player: { ...state.player, automaticSubmissionEnabled: true } }
+  globalThis.fetch = (async () => { throw new TypeError('Service unavailable') }) as typeof fetch
+  await account.refresh()
+  run.advance('final', 'active', 'normal')
+  assert.equal(run.snapshot().phase, 'active')
+  assert.equal(run.snapshot().eligible, false)
+  assert.equal(writes, 0)
+})
+
+test('pending authorization is reserved for the next attempt, never promoting the active local run', async t => {
+  const original = globalThis.fetch
+  let resolveTicket: (value: Response) => void = () => {}
+  const claims: string[] = []
+  const submissions: string[] = []
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs') return new Promise(resolve => { resolveTicket = resolve })
+    const input = JSON.parse(String(options.body))
+    if (path === '/api/v1/runs/claim') {
+      claims.push(input.ticketId)
+      return Response.json({ ticketId: input.ticketId, claimedAt: Date.now() })
+    }
+    submissions.push(input.ticketId)
+    return Response.json({ submissionId: 'next-receipt', status: 'accepted', acceptedAt: new Date().toISOString() })
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('speed-unity', 2, account)
+  t.after(run.connect())
+  run.advance('title', 'active', 'normal')
+  resolveTicket(Response.json({ ticketId: 'prepared-next', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 }))
+  await flush()
+  assert.equal(run.snapshot().eligible, false)
+  run.advance('active', 'final', 'normal')
+  run.complete(result(), recordRules)
+  assert.deepEqual(claims, [])
+  assert.deepEqual(submissions, [])
+  run.advance('final', 'active', 'normal')
+  assert.equal(run.snapshot().eligible, true)
+  run.advance('active', 'final', 'normal')
+  run.complete(result(), recordRules)
+  await flush()
+  assert.deepEqual(claims, ['prepared-next'])
+  assert.deepEqual(submissions, ['prepared-next'])
+})
+
+test('ready authorization is consumed once and replenished during play for rapid consecutive attempts', async t => {
+  const original = globalThis.fetch
+  let issued = 0
+  const claims: string[] = []
+  const submissions: string[] = []
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs') return Response.json({ ticketId: `ticket-${++issued}`, authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    const input = JSON.parse(String(options.body))
+    if (path === '/api/v1/runs/claim') {
+      claims.push(input.ticketId)
+      return Response.json({ ticketId: input.ticketId, claimedAt: Date.now() })
+    }
+    submissions.push(input.ticketId)
+    return Response.json({ submissionId: input.ticketId, status: 'accepted', acceptedAt: new Date().toISOString() })
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('speed-unity', 2, account)
+  t.after(run.connect())
+  await flush()
+  for (let i = 0; i < 3; i++) {
+    run.advance(i === 0 ? 'title' : 'final', 'active', 'normal')
+    assert.equal(run.snapshot().phase, 'active')
+    assert.equal(run.snapshot().eligible, true)
+    await flush()
+    assert.equal(issued, i + 2)
+    run.advance('active', 'final', 'normal')
+    const record = result()
+    run.complete(record, recordRules)
+    run.complete(record, recordRules)
+    await flush()
+  }
+  assert.deepEqual(claims, ['ticket-1', 'ticket-2', 'ticket-3'])
+  assert.deepEqual(submissions, claims)
+})
+
+test('expiry and network/claim failures change eligibility without blocking gameplay', async t => {
+  const original = globalThis.fetch
+  let clock = 0
+  t.mock.method(performance, 'now', () => clock)
+  let mode: 'expired' | 'network' | 'claim-failed' = 'expired'
+  let claims = 0
+  let submissions = 0
+  globalThis.fetch = (async (path: string) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs') {
+      if (mode === 'network') throw new TypeError('Offline')
+      return Response.json({ ticketId: 'ticket', authorizationVersion: 1, readyForMs: mode === 'expired' ? 1500 : 120000, expiresAt: Date.now() + 86400000 })
+    }
+    if (path === '/api/v1/runs/claim') {
+      claims++
+      return Response.json({ error: 'Authorization expired in transit' }, { status: 409 })
+    }
+    submissions++
+    return Response.json({})
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('speed-unity', 2, account)
+  t.after(run.connect())
+  await flush()
+  clock = 1000
+  run.advance('title', 'active', 'normal')
+  assert.equal(run.snapshot().phase, 'active')
+  assert.equal(run.snapshot().eligible, false)
+  assert.equal(claims, 0)
+  mode = 'network'
+  run.advance('active', 'title', 'hard')
+  await flush()
+  run.advance('title', 'active', 'hard')
+  assert.equal(run.snapshot().phase, 'active')
+  assert.equal(run.snapshot().eligible, false)
+  mode = 'claim-failed'
+  run.advance('active', 'title', 'normal')
+  await flush()
+  run.advance('title', 'active', 'normal')
+  assert.equal(run.snapshot().phase, 'active')
+  await flush()
+  assert.equal(run.snapshot().eligible, false)
+  run.advance('active', 'final', 'normal')
+  run.complete(result(), recordRules)
+  await flush()
+  assert.equal(submissions, 0)
+})
+
+test('lost claim responses retry the same authorization after local completion, without blocking game state', async t => {
+  const original = globalThis.fetch
+  const claims: string[] = []
+  let submissions = 0
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs/claim') {
+      claims.push(String(options.body))
+      if (claims.length === 1) throw new TypeError('Server committed claim, response lost')
+      return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: 1234 })
+    }
+    submissions++
+    return Response.json({ submissionId: 'confirmed-retry', status: 'accepted', acceptedAt: new Date().toISOString() })
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('speed-unity', 2, account)
+  t.after(run.connect())
+  await flush()
+  run.advance('title', 'active', 'normal')
+  assert.equal(run.snapshot().phase, 'active')
+  run.advance('active', 'final', 'normal')
+  run.complete(result(), recordRules)
+  assert.equal(run.snapshot().phase, 'final')
+  assert.equal(submissions, 0)
+  await new Promise(resolve => setTimeout(resolve, 1100))
+  assert.equal(claims.length, 2)
+  assert.equal(claims[0], claims[1])
+  assert.equal(submissions, 1)
+  assert.equal(run.snapshot().receipt?.submissionId, 'confirmed-retry')
+})
+
 test('late tickets never make a local-only run eligible; navigation cancels ticket acquisition', async t => {
   let resolveTicket: (value: Response) => void = () => {}
   let submitted = 0
   const original = globalThis.fetch
-  globalThis.fetch = (async (path: string) => {
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
     if (path === '/api/v1/runs') return new Promise(resolve => { resolveTicket = resolve })
     submitted++
     return Response.json({})
@@ -36,7 +227,7 @@ test('late tickets never make a local-only run eligible; navigation cancels tick
   assert.match(run.snapshot().eligibility, /Local only/)
   assert.equal(run.snapshot().eligible, false)
   run.advance('title', 'active', 'normal')
-  resolveTicket(Response.json({ ticketId: 'late', expiresAt: Date.now() + 10000 }))
+  resolveTicket(Response.json({ ticketId: 'late', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 }))
   await flush()
   assert.equal(run.snapshot().eligible, false)
   run.advance('active', 'final', 'normal')
@@ -52,7 +243,8 @@ test('online runs submit once independently of local qualification and show pend
   const submissions: unknown[] = []
   globalThis.fetch = (async (path: string, options: RequestInit) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
-    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     submissions.push(JSON.parse(String(options.body)))
     return Response.json({ submissionId: 'receipt', status: 'pending-review', acceptedAt: new Date().toISOString() })
   }) as typeof fetch
@@ -79,9 +271,10 @@ test('opt-out, account switching and old responses cannot submit or update a dif
   const original = globalThis.fetch
   let current = structuredClone(signedIn)
   let submissions = 0
-  globalThis.fetch = (async (path: string) => {
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(current)
-    if (path === '/api/v1/runs') return Response.json({ ticketId: 'ticket', expiresAt: Date.now() + 10000 })
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: 'ticket', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 })
     submissions++
     return Response.json({})
   }) as typeof fetch
@@ -108,7 +301,11 @@ test('opt-out, account switching and old responses cannot submit or update a dif
 
 test('difficulty changes invalidate old tickets; round interruption retains run eligibility', async t => {
   const original = globalThis.fetch
-  globalThis.fetch = (async (path: string) => path === '/api/v1/me' ? Response.json(signedIn) : Response.json({ ticketId: 'ticket', expiresAt: Date.now() + 10000 })) as typeof fetch
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
+    return Response.json({ ticketId: 'ticket', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 })
+  }) as typeof fetch
   t.after(() => { globalThis.fetch = original })
   const account = new AccountStore()
   await account.refresh()
@@ -133,7 +330,8 @@ test('transient submission retries preserve the identical payload and pending-re
   const payloads: string[] = []
   globalThis.fetch = (async (path: string, options: RequestInit) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
-    if (path === '/api/v1/runs') return Response.json({ ticketId: 'stable-ticket', expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: 'stable-ticket', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     payloads.push(String(options.body))
     if (payloads.length === 1) throw new TypeError('Connection lost after server commit')
     return Response.json({ submissionId: 'original-receipt', status: 'pending-review', acceptedAt: '2026-10-11T00:00:00.000Z' })
@@ -157,9 +355,10 @@ test('transient submission retries preserve the identical payload and pending-re
 test('a previous run receipt arriving after restart never replaces the current run status', async t => {
   const original = globalThis.fetch
   let resolveSubmission: (response: Response) => void = () => {}
-  globalThis.fetch = (async (path: string) => {
+  globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
-    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     return new Promise(resolve => { resolveSubmission = resolve })
   }) as typeof fetch
   t.after(() => { globalThis.fetch = original })
@@ -185,7 +384,8 @@ test('returning to difficulty select cancels the active ticket and never submits
   const submissions: string[] = []
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
-    if (path === '/api/v1/runs') return Response.json({ticketId:crypto.randomUUID(),expiresAt:Date.now()+86400000})
+    if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
+    if (path === '/api/v1/runs') return Response.json({ticketId:crypto.randomUUID(),authorizationVersion: 1, readyForMs: 120000, expiresAt:Date.now()+86400000})
     submissions.push(String(options.body))
     return Response.json({submissionId:'unexpected',status:'accepted',acceptedAt:new Date().toISOString()})
   }) as typeof fetch

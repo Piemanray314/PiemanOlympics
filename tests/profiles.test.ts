@@ -10,6 +10,8 @@ import type { BoardResponse, PlayerRankingResponse } from '../src/types/online.t
 import { onlineGames } from '../worker/games.ts'
 import { canonical, hash, randomToken } from '../worker/security.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
+import { AUTHORIZATION_VERSION } from '../src/data/rankedAuthorization.ts'
+import { minimumRunDuration } from '../worker/runDuration.ts'
 import type { Env } from '../worker/platform.ts'
 import type { RunRecord } from '../src/types/records.ts'
 
@@ -30,15 +32,21 @@ async function fixture() {
   }
   type User = Awaited<ReturnType<typeof player>>
   async function request(path: string, method = 'GET', value?: unknown, user?: User, extra?: Record<string,string>) {
+    if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, ...value as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
       headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
       ...(value === undefined ? {} : { body: JSON.stringify(value) }),
     }), env)
     return { status: response.status, data: await response.json() as Record<string, unknown> }
   }
+  async function authorize(ticketId: unknown, record: RunRecord, user: User) {
+    assert.equal((await request('/api/v1/runs/claim', 'POST', { ticketId }, user)).status, 200)
+    await db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
+  }
   async function submit(user: User, record = unity()) {
     const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
     assert.equal(ticket.status, 201)
+    await authorize(ticket.data.ticketId, record, user)
     const input = { ticketId: ticket.data.ticketId, record }
     const saved = await request('/api/v1/submissions', 'POST', input, user)
     assert.equal(saved.status, 201)
@@ -52,7 +60,7 @@ async function fixture() {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`).bind(id, crypto.randomUUID(), user.id, record.runId, game, difficulty, version, points, acceptedAt, raw, await hash(raw), status, flag).run()
     return id
   }
-  return { db, env, app, player, request, submit, seed }
+  return { db, env, app, player, request, submit, seed, authorize }
 }
 function unity(boards = 10, difficulty = 'normal'): RunRecord {
   return { runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: difficulty, scoringVersion: 2, completedAt: new Date().toISOString(), score: unityScore(boards, difficulty as 'normal', 2), details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 } }
@@ -348,6 +356,7 @@ test('concurrent retries contribute once and failed database writes roll back le
   const user = await f.player()
   const record = unity()
   const ticket = await f.request('/api/v1/runs','POST',{gameId:record.gameId,difficultyId:'normal',scoringVersion:2},user)
+  await f.authorize(ticket.data.ticketId, record, user)
   const input = {ticketId:ticket.data.ticketId,record}
   f.db.database.exec("CREATE TRIGGER fail_statistics BEFORE UPDATE ON player_statistics WHEN NEW.lifetime_games = 1 BEGIN SELECT RAISE(ABORT, 'test counter failure'); END")
   assert.equal((await f.request('/api/v1/submissions','POST',input,user)).status,503)

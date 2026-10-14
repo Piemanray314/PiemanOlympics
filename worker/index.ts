@@ -9,6 +9,8 @@ import { librarySummary } from './library.ts'
 import { flagsClearedSql, flagStateActions } from './moderationFlags.ts'
 import { onlineGames } from './games.ts'
 import { moderatorWriteGuard } from './moderators.ts'
+import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
+import { minimumRunDuration } from './runDuration.ts'
 import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
@@ -117,7 +119,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(input.confirm === 'delete-account', 400, 'Confirm account deletion')
           await env.DB.batch([
             env.DB.prepare('INSERT INTO deletion_receipts(player_id, deleted_at, expires_at) VALUES (?, ?, ?)').bind(current.player_id, now, now + 31 * 86400000),
-            env.DB.prepare('DELETE FROM rate_counters WHERE bucket_key IN (?, ?, ?, ?, ?, ?)').bind(`runs:${current.player_id}`, `submit:${current.player_id}`, `auth:${current.player_id}`, `read:${current.player_id}`, `username:${current.player_id}`, `moderate:${current.player_id}`),
+            env.DB.prepare('DELETE FROM rate_counters WHERE bucket_key IN (?, ?, ?, ?, ?, ?, ?)').bind(`runs:${current.player_id}`, `claims:${current.player_id}`, `submit:${current.player_id}`, `auth:${current.player_id}`, `read:${current.player_id}`, `username:${current.player_id}`, `moderate:${current.player_id}`),
             env.DB.prepare('DELETE FROM moderation_actions WHERE actor_id = ?').bind(current.player_id),
             env.DB.prepare('DELETE FROM players WHERE id = ?').bind(current.player_id),
           ])
@@ -204,16 +206,37 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(current.automatic_submission, 403, 'Automatic submission is disabled')
           await rateLimit(env, `runs:${current.player_id}`, 30, now)
           const input = await body(request)
+          assert(input.authorizationVersion === AUTHORIZATION_VERSION, 409, 'Refresh the site to prepare ranked authorizations. Local play remains available.')
           gameConfig(input.gameId, input.difficultyId, input.scoringVersion, true)
           const id = crypto.randomUUID()
-          const expires = now + 86400000
-          await env.DB.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at)
-            SELECT ?, p.id, s.token_hash, ?, ?, ?, ?, ? FROM players p JOIN sessions s ON s.player_id = p.id
-            WHERE p.id = ? AND s.token_hash = ? AND p.status = 'active' AND p.automatic_submission = 1`)
-            .bind(id, input.gameId, input.difficultyId, input.scoringVersion, now, expires, current.player_id, current.token_hash).run()
+          const issuedAt = Date.now()
+          const expires = issuedAt + RUN_COMPLETION_MS
+          await env.DB.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at, authorization_version)
+            SELECT ?, p.id, s.token_hash, ?, ?, ?, ?, ?, ? FROM players p JOIN sessions s ON s.player_id = p.id
+            WHERE p.id = ? AND s.token_hash = ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1`)
+            .bind(id, input.gameId, input.difficultyId, input.scoringVersion, issuedAt, expires, AUTHORIZATION_VERSION, current.player_id, current.token_hash, issuedAt, issuedAt - 86400000).run()
           const issued = await env.DB.prepare('SELECT id FROM run_tickets WHERE id = ?').bind(id).first()
           assert(issued, 403, 'Account settings changed')
-          return json({ ticketId: id, expiresAt: expires }, 201)
+          return json({ ticketId: id, expiresAt: expires, authorizationVersion: AUTHORIZATION_VERSION, readyForMs: Math.max(0, issuedAt + AUTHORIZATION_READY_MS - Date.now()) }, 201)
+        }
+        if (url.pathname === '/api/v1/runs/claim' && request.method === 'POST') {
+          assert(current.automatic_submission, 403, 'Automatic submission is disabled')
+          await rateLimit(env, `claims:${current.player_id}`, 30, now)
+          const input = await body(request)
+          assert(typeof input.ticketId === 'string' && input.ticketId.length <= 80, 400, 'Missing run ticket')
+          const claimedAt = Date.now()
+          // A repeat notification cannot extend the ready window or reset age.
+          // This timestamp is receipt of a background notification, not Play.
+          const claimed = await env.DB.prepare(`UPDATE run_tickets SET claimed_at = COALESCE(claimed_at, ?)
+            WHERE id = ? AND player_id = ? AND session_hash = ? AND authorization_version = ? AND expires_at > ?
+              AND (claimed_at IS NOT NULL OR issued_at + ? > ?)
+              AND EXISTS (SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = run_tickets.session_hash
+                AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1)
+            RETURNING claimed_at`)
+            .bind(claimedAt, input.ticketId, current.player_id, current.token_hash, AUTHORIZATION_VERSION, claimedAt, AUTHORIZATION_READY_MS, claimedAt,
+              claimedAt, claimedAt - 86400000).first<{ claimed_at: number }>()
+          assert(claimed, 409, 'Ranked authorization expired or is no longer eligible. Local play remains available.')
+          return json({ ticketId: input.ticketId, claimedAt: claimed.claimed_at })
         }
         if (url.pathname === '/api/v1/submissions' && request.method === 'POST') {
           await rateLimit(env, `submit:${current.player_id}`, 30, now)
@@ -248,6 +271,15 @@ export function createWorker(providers?: Record<string, Provider>) {
           }
           const id = crypto.randomUUID()
           const acceptedAt = Date.now()
+          const minimumMs = minimumRunDuration(record)
+          const ticket = await env.DB.prepare(`SELECT issued_at, authorization_version, claimed_at FROM run_tickets
+            WHERE id = ? AND player_id = ? AND session_hash = ? AND game_id = ? AND difficulty_id = ? AND scoring_version = ? AND expires_at > ?`)
+            .bind(input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt)
+            .first<{ issued_at: number; authorization_version: number; claimed_at: number | null }>()
+          if (ticket?.authorization_version === AUTHORIZATION_VERSION) {
+            assert(ticket.claimed_at !== null, 409, 'Ranked authorization was not claimed')
+            assert(acceptedAt - ticket.issued_at >= minimumMs, 400, 'Run submitted before its minimum possible duration. This attempt was rejected.')
+          }
           const status = reviewStatus(record)
           try {
             await env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,
@@ -255,9 +287,10 @@ export function createWorker(providers?: Record<string, Provider>) {
               SELECT ?, t.id, t.player_id, ?, t.game_id, t.difficulty_id, t.scoring_version, ?, ?, ?, ?, ?, ?, ?, ?
               FROM run_tickets t JOIN players p ON p.id = t.player_id JOIN sessions s ON s.token_hash = t.session_hash
               WHERE t.id = ? AND t.player_id = ? AND t.session_hash = ? AND t.game_id = ? AND t.difficulty_id = ? AND t.scoring_version = ?
-                AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1`)
+                AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1
+                AND (t.authorization_version = 0 OR (t.claimed_at IS NOT NULL AND ? - t.issued_at >= ?))`)
               .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, null, JSON.stringify(submissionFlags(record)),
-                input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000).run()
+                input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000, acceptedAt, minimumMs).run()
           } catch {
             const duplicate = await lookup()
             assert(duplicate, 503, 'Submission could not be saved. Retry this run.')
