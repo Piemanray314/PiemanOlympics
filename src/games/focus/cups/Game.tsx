@@ -1,15 +1,16 @@
+import { observe } from './telemetry.ts'
 import { useCallback } from 'react'
 import { FocusShell, FocusSurface, FocusMenu, FocusResults, FocusHud } from '../shared/FocusUI'
 import { useRecordRun } from '../../../components/useGameRecordRun'
 import { useClock } from '../shared/useClock'
 import { colorHex } from '../../shared/colors.ts'
 import { metadata } from './metadata.ts'
-import { CUP_DIAMETER, cupPosition, descriptions, initialState, score, settings, softcapWins, transition } from './logic.ts'
+import { CUP_DIAMETER, cupPosition, descriptions, initialState, maxPoints, score, settings, softcapWins, transition } from './logic.ts'
 import { recordRules, result } from './records.ts'
 import './game.css'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useClock(state.phase === 'active', tick)
   const play = () => dispatch({ type: 'start', now: performance.now() })
@@ -22,7 +23,7 @@ export default function Game() {
   }
   return <FocusShell version={metadata.scoringVersion} title={metadata.name} precision={metadata.scorePrecision} difficulty={state.difficulty} rules={recordRules} stored={stored} onMenu={state.phase === 'active' ? () => dispatch({ type: 'menu' }) : undefined}>
     <FocusSurface phase={state.phase}>
-      {state.phase === 'title' && <FocusMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={null}
+      {state.phase === 'title' && <FocusMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
         onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play} instructions={<><p>Track the hidden marble and select its cup after the shuffle.</p>{state.difficulty === 'pieman' && <p>Select the requested gray or red marble.</p>}<p>Softcap: {score(softcapWins(state.difficulty), state.difficulty)} points. Further wins earn one tenth of the usual points.</p><p>One incorrect cup ends the run.</p></>} />}
       {state.phase === 'active' && <>
         <div className="focus-cups-region"><svg className="focus-cups" viewBox={`0 0 ${c.cups} 2.6`} preserveAspectRatio="xMidYMid meet" aria-label="Shuffling cups">

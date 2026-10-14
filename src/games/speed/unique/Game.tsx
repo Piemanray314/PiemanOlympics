@@ -40,7 +40,7 @@ export default function Game() {
     setState(next)
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
-      const record: UniqueRecord = {
+      const record: UniqueRecord = { antiCheatVersion: 1,
         runId: runId.current, impure: integrity.impure, gameId: metadata.id, difficultyId: next.difficulty,
         completedAt: completedAt.current, scoringVersion: SCORING_VERSION,
         score: finalScore(next.completedBoards, next.wrongAnswers, next.difficulty),

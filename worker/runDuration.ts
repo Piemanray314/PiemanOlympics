@@ -35,14 +35,14 @@ export function minimumRunDuration(record: RunRecord): number {
     // mandatory scheduled wait is used for that game's wall-clock floor.
     minimum = rounds.length * wait + (record.gameId === 'reaction-sound' ? 0 : rounds.reduce((sum, r) => sum + r.reactionMs, 0))
   } else if (record.gameId === 'memory-numbers') {
-    minimum = numbersMinimum(n('completedRounds'), mode, version) + n('automaticRounds') * 10000 + (d.reason === 'timeout' ? 10000 : 0)
+    minimum = numbersMinimum(n('completedRounds'), mode, version, d.reason === 'cap') + n('automaticRounds') * 10000 + (d.reason === 'timeout' ? 10000 : 0)
   } else if (record.gameId === 'memory-grid') {
     minimum = n('cleared') * 4000 + (d.reason === 'complete' ? 0 : 3000)
   } else if (record.gameId === 'focus-jumble') {
     const finished = n('cleared') === 25
     minimum = (n('cleared') + (finished ? 0 : 1)) * (mode === 'pieman' ? 4000 : 3500) + (finished ? 0 : 1000)
   } else if (record.gameId === 'focus-cups') {
-    minimum = cupsMinimum(n('wins'), mode, version)
+    minimum = cupsMinimum(n('wins'), mode, version, version >= 4 && n('wins') === (mode === 'normal' ? 75 : 70))
   } else if (record.gameId === 'focus-counting') {
     minimum = (n('cleared') + (d.reason === 'saturated' ? 0 : 1)) * 3000 + n('automaticRounds') * 5000 + (d.reason === 'timeout' ? 5000 : 0)
   } else if (record.gameId === 'color-replicate') {
@@ -54,9 +54,10 @@ export function minimumRunDuration(record: RunRecord): number {
   } else if (record.gameId === 'timing-metronome') {
     minimum = (d.clicks as number[]).at(-1)!
   }
+  if (record.gameId === 'aim-range' && record.antiCheatVersion === 1 && version >= 2) minimum = Math.max(minimum, Math.max(0, (d.hitTargets as unknown[]).length - 1) * 500 + ((d.hitTargets as unknown[]).length > 0 && record.telemetry?.earlyHits === 0 ? 500 : 0))
   // These fields measure physical elapsed time, including review/memorization,
   // but exclude virtual penalties. Range can legitimately finish before 30s.
-  minimum = Math.max(minimum, n('elapsedMs'), n('durationMs'))
+  minimum = Math.max(minimum, n('elapsedMs'), n('durationMs'), record.telemetry?.clicks?.at(-1) ?? 0)
   // Server timestamps have whole-millisecond resolution; do not round upward.
   return Math.floor(minimum)
 }

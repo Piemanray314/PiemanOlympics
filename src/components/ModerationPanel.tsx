@@ -6,7 +6,7 @@ import type { RunFlag } from '../data/runFlags.ts'
 import { gameRegistry } from '../games/registry.ts'
 import { formatScore } from '../types/records.ts'
 
-interface Review { id: string; player_id: string; display_name: string; points: number; accepted_at: number; game_id: string; difficulty_id: string; scoring_version: number; review_status: string; moderation_flag: string | null; run_flags: string; impure: number; flags_cleared: number; record_json: string; investigation_hold: number; details_pruned_at: number | null }
+interface Review { evidence_position_error?: number | null; evidence_perfect?: number | null; id: string; player_id: string; display_name: string; points: number; accepted_at: number; game_id: string; difficulty_id: string; scoring_version: number; review_status: string; moderation_flag: string | null; run_flags: string; impure: number; flags_cleared: number; record_json: string; investigation_hold: number; details_pruned_at: number | null }
 interface RejectedAttempt { id: string; target_player_id: string; display_name: string | null; reason: string; created_at: number }
 export function ModerationPanel() {
   const { store, account } = useAccount()
@@ -98,7 +98,7 @@ export function ModerationPanel() {
       return <article className="moderation-record" key={row.id}>
         <p><a href={`#profile/${row.player_id}`}><strong>{row.display_name}</strong></a> · <strong>{score} Points</strong><br />{game ? `${game.category} — ${game.name}` : row.game_id} · {row.difficulty_id} · Version {row.scoring_version}<br />{new Date(row.accepted_at).toLocaleString()} · {row.review_status}</p>
         <p className="moderation-tags">{row.flags_cleared ? 'Marked clean · tags removed' : originalFlags.length ? originalFlags.map(flag => flagNames[flag]).join(' · ') : 'No tags'}{!row.flags_cleared && row.moderation_flag && ` · Internal flag: ${row.moderation_flag}`}</p>
-        <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify({ submissionId: row.id, ...JSON.parse(row.record_json), originalFlags, internalFlag: row.moderation_flag, tagsCleared: !!row.flags_cleared }, null, 2)}</pre></details>
+        <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify({ submissionId: row.id, ...JSON.parse(row.record_json), originalFlags, retainedEvidence: { positionError: row.evidence_position_error, perfect: row.evidence_perfect }, internalFlag: row.moderation_flag, tagsCleared: !!row.flags_cleared }, null, 2)}</pre></details>
         {row.investigation_hold === 1 && <p>Investigation hold: details will not be pruned.</p>}
         <div className="online-actions">
           {row.review_status !== 'rejected' && <button type="button" className="game-button" disabled={busy} onClick={() => setConfirm(row.id)}>Delete score…</button>}

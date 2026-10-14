@@ -69,7 +69,7 @@ test('pending authorization is reserved for the next attempt, never promoting th
   const run = new OnlineRun('speed-unity', 2, account)
   t.after(run.connect())
   run.advance('title', 'active', 'normal')
-  resolveTicket(Response.json({ ticketId: 'prepared-next', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 }))
+  resolveTicket(Response.json({ ticketId: 'prepared-next', authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 }))
   await flush()
   assert.equal(run.snapshot().eligible, false)
   run.advance('active', 'final', 'normal')
@@ -92,7 +92,7 @@ test('ready authorization is consumed once and replenished during play for rapid
   const submissions: string[] = []
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
-    if (path === '/api/v1/runs') return Response.json({ ticketId: `ticket-${++issued}`, authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: `ticket-${++issued}`, authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     const input = JSON.parse(String(options.body))
     if (path === '/api/v1/runs/claim') {
       claims.push(input.ticketId)
@@ -134,7 +134,7 @@ test('expiry and network/claim failures change eligibility without blocking game
     if (path === '/api/v1/me') return Response.json(signedIn)
     if (path === '/api/v1/runs') {
       if (mode === 'network') throw new TypeError('Offline')
-      return Response.json({ ticketId: 'ticket', authorizationVersion: 1, readyForMs: mode === 'expired' ? 1500 : 120000, expiresAt: Date.now() + 86400000 })
+      return Response.json({ ticketId: 'ticket', authorizationVersion: 1, antiCheatVersion: 1, readyForMs: mode === 'expired' ? 1500 : 120000, expiresAt: Date.now() + 86400000 })
     }
     if (path === '/api/v1/runs/claim') {
       claims++
@@ -179,7 +179,7 @@ test('lost claim responses retry the same authorization after local completion, 
   let submissions = 0
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
-    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     if (path === '/api/v1/runs/claim') {
       claims.push(String(options.body))
       if (claims.length === 1) throw new TypeError('Server committed claim, response lost')
@@ -227,7 +227,7 @@ test('late tickets never make a local-only run eligible; navigation cancels tick
   assert.match(run.snapshot().eligibility, /Local only/)
   assert.equal(run.snapshot().eligible, false)
   run.advance('title', 'active', 'normal')
-  resolveTicket(Response.json({ ticketId: 'late', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 }))
+  resolveTicket(Response.json({ ticketId: 'late', authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 }))
   await flush()
   assert.equal(run.snapshot().eligible, false)
   run.advance('active', 'final', 'normal')
@@ -244,7 +244,7 @@ test('online runs submit once independently of local qualification and show pend
   globalThis.fetch = (async (path: string, options: RequestInit) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
     if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
-    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     submissions.push(JSON.parse(String(options.body)))
     return Response.json({ submissionId: 'receipt', status: 'pending-review', acceptedAt: new Date().toISOString() })
   }) as typeof fetch
@@ -274,7 +274,7 @@ test('opt-out, account switching and old responses cannot submit or update a dif
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(current)
     if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
-    if (path === '/api/v1/runs') return Response.json({ ticketId: 'ticket', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: 'ticket', authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 })
     submissions++
     return Response.json({})
   }) as typeof fetch
@@ -304,7 +304,7 @@ test('difficulty changes invalidate old tickets; round interruption retains run 
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
     if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
-    return Response.json({ ticketId: 'ticket', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 })
+    return Response.json({ ticketId: 'ticket', authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 10000 })
   }) as typeof fetch
   t.after(() => { globalThis.fetch = original })
   const account = new AccountStore()
@@ -331,7 +331,7 @@ test('transient submission retries preserve the identical payload and pending-re
   globalThis.fetch = (async (path: string, options: RequestInit) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
     if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
-    if (path === '/api/v1/runs') return Response.json({ ticketId: 'stable-ticket', authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: 'stable-ticket', authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     payloads.push(String(options.body))
     if (payloads.length === 1) throw new TypeError('Connection lost after server commit')
     return Response.json({ submissionId: 'original-receipt', status: 'pending-review', acceptedAt: '2026-10-11T00:00:00.000Z' })
@@ -358,7 +358,7 @@ test('a previous run receipt arriving after restart never replaces the current r
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
     if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
-    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
+    if (path === '/api/v1/runs') return Response.json({ ticketId: crypto.randomUUID(), authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt: Date.now() + 86400000 })
     return new Promise(resolve => { resolveSubmission = resolve })
   }) as typeof fetch
   t.after(() => { globalThis.fetch = original })
@@ -385,7 +385,7 @@ test('returning to difficulty select cancels the active ticket and never submits
   globalThis.fetch = (async (path: string, options: RequestInit = {}) => {
     if (path === '/api/v1/me') return Response.json(signedIn)
     if (path === '/api/v1/runs/claim') return Response.json({ ticketId: JSON.parse(String(options.body)).ticketId, claimedAt: Date.now() })
-    if (path === '/api/v1/runs') return Response.json({ticketId:crypto.randomUUID(),authorizationVersion: 1, readyForMs: 120000, expiresAt:Date.now()+86400000})
+    if (path === '/api/v1/runs') return Response.json({ticketId:crypto.randomUUID(),authorizationVersion: 1, antiCheatVersion: 1, readyForMs: 120000, expiresAt:Date.now()+86400000})
     submissions.push(String(options.body))
     return Response.json({submissionId:'unexpected',status:'accepted',acceptedAt:new Date().toISOString()})
   }) as typeof fetch

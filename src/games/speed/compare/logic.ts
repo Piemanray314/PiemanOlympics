@@ -7,7 +7,7 @@ export const maxPoints = { normal: 50, hard: 75, pieman: 100 } as const
 export const DURATION = 15_000
 export interface State extends RunState { numbers: number[]; correct: number; wrong: number }
 export const initialState: State = { ...emptyRun, numbers: [], correct: 0, wrong: 0 }
-export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number; random?: () => number } | { type: 'input'; zone: number; now: number; random?: () => number } | { type: 'tick'; now: number } | { type: 'menu' }
+export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number; random?: () => number } | { type: 'input'; point?: [number, number]; zone: number; now: number; random?: () => number } | { type: 'tick'; now: number } | { type: 'menu' }
 export function createNumbers(difficulty: Difficulty, random: () => number = Math.random) {
   const low = difficulty === 'pieman' ? -99 : 0
   const high = difficulty === 'normal' ? 9 : difficulty === 'hard' ? 19 : 99

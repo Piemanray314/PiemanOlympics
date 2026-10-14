@@ -110,9 +110,9 @@ export class OnlineRun {
     const clearTimeoutOnAbort = () => clearTimeout(timeout)
     controller.signal.addEventListener('abort', clearTimeoutOnAbort, { once: true })
     try {
-      const ticket = await this.account.write<RankedAuthorization>('/api/v1/runs', 'POST', { gameId: this.gameId, difficultyId: difficulty, scoringVersion: this.version, authorizationVersion: AUTHORIZATION_VERSION }, controller.signal)
+      const ticket = await this.account.write<RankedAuthorization>('/api/v1/runs', 'POST', { gameId: this.gameId, difficultyId: difficulty, scoringVersion: this.version, authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1 }, controller.signal)
       if (controller.signal.aborted || generation !== this.generation || difficulty !== this.state.difficulty) return
-      if (ticket.authorizationVersion !== AUTHORIZATION_VERSION || typeof ticket.ticketId !== 'string' || !Number.isFinite(ticket.readyForMs) || !Number.isFinite(ticket.expiresAt)) throw new Error('Unsupported authorization')
+      if (ticket.antiCheatVersion !== 1 || ticket.authorizationVersion !== AUTHORIZATION_VERSION || typeof ticket.ticketId !== 'string' || !Number.isFinite(ticket.readyForMs) || !Number.isFinite(ticket.expiresAt)) throw new Error('Unsupported authorization')
       // Subtract the entire round trip conservatively. UTC/client clock skew
       // cannot extend the authorization. Renew before the claim window closes.
       const readyUntil = requestedAt + Math.min(ticket.readyForMs, AUTHORIZATION_READY_MS) - 1000
@@ -208,11 +208,12 @@ export class OnlineRun {
   }
   complete<R extends RunRecord>(record: R, rules: RecordRules<R>) {
     if (this.submitted) return
+    record = { ...record, antiCheatVersion: 1 }
     this.publish({ flags: recordFlags(record) })
     this.submitted = true
     const active = this.active
     this.active = null
-    if (!active || !rules.validate(record) || record.gameId !== this.gameId) {
+    if (!active || record.telemetry?.overflow || !rules.validate(record) || record.gameId !== this.gameId) {
       this.publish({ submission: 'Online: Local-only run.' })
       return
     }

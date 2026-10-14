@@ -7,8 +7,8 @@ export const DURATION = 15_000
 export const config = { normal: { count: 3, divisor: 2.2, cap: 50 }, hard: { count: 2, divisor: 1.8, cap: 75 }, pieman: { count: 2, divisor: 1.2, cap: 100 } } as const
 export const descriptions = { normal: '3 circles will appear on screen. Clicking them will spawn new ones. Click as many as possible!', hard: 'Inventory runs low, so only 2 circles.', pieman: 'They\'re a little shy too :P' }
 export interface Target extends Circle { born: number }
-export interface State extends RunState { area: Area; targets: Target[]; hitCount: number; misses: number }
-export const initialState: State = { ...emptyRun, area: landscape, targets: [], hitCount: 0, misses: 0 }
+export interface State extends RunState { centerHits: number; area: Area; targets: Target[]; hitCount: number; misses: number }
+export const initialState: State = { ...emptyRun, centerHits: 0, area: landscape, targets: [], hitCount: 0, misses: 0 }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number; area: Area; random?: () => number }
   | { type: 'input'; now: number; point: Point; random?: () => number } | { type: 'tick'; now: number; random?: () => number } | { type: 'invalidate' } | { type: 'menu' }
 export function score(hitCount: number, misses: number, difficulty: Difficulty) { return roundScore(hitCount / config[difficulty].divisor, config[difficulty].cap, misses * 0.5) }
@@ -28,6 +28,6 @@ export function transition(state: State, action: Action): State {
   if (action.type === 'tick' || !contains(action.point, next.area)) return next
   const index = next.targets.findIndex(target => hits(action.point, visibleTarget(target, next.elapsedMs, next.difficulty)))
   if (index < 0) return { ...next, misses: next.misses + 1 }
-  return { ...next, hitCount: next.hitCount + 1, targets: next.targets.map((target, i) => i === index ? { ...spawn(1 / 6, next.area, action.random), born: next.elapsedMs } : target) }
+  return { ...next, hitCount: next.hitCount + 1, centerHits: next.centerHits + Number(Math.hypot(action.point.x - next.targets[index].x, action.point.y - next.targets[index].y) <= visibleTarget(next.targets[index], next.elapsedMs, next.difficulty).radius / 4), targets: next.targets.map((target, i) => i === index ? { ...spawn(1 / 6, next.area, action.random), born: next.elapsedMs } : target) }
 }
 

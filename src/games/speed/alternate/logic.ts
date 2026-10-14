@@ -9,7 +9,7 @@ export const maxPoints = { normal: 50, hard: 75, pieman: 100 } as const
 export const DURATION = 10_000
 export interface State extends RunState { red: number; progress: number; correct: number; wrong: number }
 export const initialState: State = { ...emptyRun, red: 0, progress: 0, correct: 0, wrong: 0 }
-export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'input'; zone: number; now: number } | { type: 'tick'; now: number } | { type: 'menu' }
+export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'input'; point?: [number, number]; zone: number; now: number } | { type: 'tick'; now: number } | { type: 'menu' }
 export function score(correct: number, wrong: number, difficulty: Difficulty) {
   return cappedScore(correct / ({ normal: 2, hard: 1.7, pieman: 1.4 }[difficulty]), maxPoints[difficulty], wrong * 0.5)
 }

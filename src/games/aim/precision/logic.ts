@@ -6,8 +6,8 @@ export const SCORING_VERSION: number = metadata.scoringVersion
 export const DURATION = 15_000
 export const config = { normal: { radius: 1 / 40, award: 2, penalty: 4, cap: 50 }, hard: { radius: 1 / 75, award: 3, penalty: 7, cap: 80 }, pieman: { radius: 1 / 125, award: 5, penalty: 10, cap: 120 } } as const
 export const descriptions = { normal: 'Click the tiny circle as much as possible before time runs out!', hard: 'Did I say tiny? I meant miniscule.', pieman: 'I can\'t even see it lol.' }
-export interface State extends RunState { area: Area; target: Circle; hitCount: number; misses: number }
-export const initialState: State = { ...emptyRun, area: landscape, target: { x: 0.75, y: 0.5, radius: 1 / 40 }, hitCount: 0, misses: 0 }
+export interface State extends RunState { centerHits: number; area: Area; target: Circle; hitCount: number; misses: number }
+export const initialState: State = { ...emptyRun, centerHits: 0, area: landscape, target: { x: 0.75, y: 0.5, radius: 1 / 40 }, hitCount: 0, misses: 0 }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number; area: Area; random?: () => number }
   | { type: 'input'; now: number; point: Point; random?: () => number } | { type: 'tick'; now: number } | { type: 'invalidate' } | { type: 'menu' }
 export function score(hitCount: number, misses: number, difficulty: Difficulty, version = SCORING_VERSION) {
@@ -24,6 +24,6 @@ export function transition(state: State, action: Action): State {
   if (next.phase !== 'active' || action.type === 'tick' || !contains(action.point, next.area)) return next
   const hit = hits(action.point, next.target)
   // Every valid play-area click relocates the target, including a miss.
-  return { ...next, hitCount: next.hitCount + Number(hit), misses: next.misses + Number(!hit), target: spawn(config[next.difficulty].radius, next.area, action.random) }
+  return { ...next, hitCount: next.hitCount + Number(hit), centerHits: next.centerHits + Number(Math.hypot(action.point.x - next.target.x, action.point.y - next.target.y) <= next.target.radius / 4), misses: next.misses + Number(!hit), target: spawn(config[next.difficulty].radius, next.area, action.random) }
 }
 

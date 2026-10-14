@@ -41,9 +41,9 @@ export async function leaderboard(env: Env, url: URL, now: number, ownId?: strin
   const request = boardRequest(url)
   const parameters = [id, difficulty, version, period, bounds.start]
   const filter = 'b.game_id = ? AND b.difficulty_id = ? AND b.scoring_version = ? AND b.period = ? AND b.period_start = ?'
-  const projection = `SELECT s.id, b.player_id, s.points, b.accepted_at, s.impure, s.run_flags, ${flagsClearedSql} AS flags_cleared, n.username AS display_name, p.avatar_url, p.profile_suppressed`
+  const projection = `SELECT s.id, b.player_id, s.points, b.accepted_at, s.impure, s.run_flags, s.behavior_flags, ${flagsClearedSql} AS flags_cleared, n.username AS display_name, p.avatar_url, p.profile_suppressed`
   const tables = 'FROM player_bests b JOIN submissions s ON s.id = b.submission_id JOIN players p ON p.id = b.player_id JOIN player_profiles n ON n.player_id = p.id'
-  type Row = { id: string; player_id: string; points: number; accepted_at: number; impure: number; run_flags: string; flags_cleared: number; display_name: string; avatar_url: string | null; profile_suppressed: number; rank?: number }
+  type Row = { id: string; player_id: string; points: number; accepted_at: number; impure: number; run_flags: string; behavior_flags: string; flags_cleared: number; display_name: string; avatar_url: string | null; profile_suppressed: number; rank?: number }
   const targets = new Map<string, Row | null>()
   // Rank counts use the same best-score projection and original acceptance tie rule.
   const rankRange = (comparison: string) => `(SELECT COUNT(*) FROM player_bests r JOIN players rp ON rp.id = r.player_id
@@ -69,7 +69,7 @@ export async function leaderboard(env: Env, url: URL, now: number, ownId?: strin
   const ranks = await skillRanks(env, [...new Set([...rows.map(row => row.player_id), ...(own ? [own.player_id] : [])])])
   const entry = (row: Row, rank: number) => ({ rank,
     player: { id: row.player_id, displayName: row.profile_suppressed ? 'Player' : row.display_name, avatarUrl: row.profile_suppressed ? null : row.avatar_url, skillRank: ranks.get(row.player_id) ?? null },
-    points: row.points, acceptedAt: new Date(row.accepted_at).toISOString(), tags: row.flags_cleared ? [] : [...new Set([...(JSON.parse(row.run_flags) as RunFlag[]), ...(row.impure ? ['impure' as const] : [])])] })
+    points: row.points, acceptedAt: new Date(row.accepted_at).toISOString(), tags: row.flags_cleared ? [] : [...new Set([...(JSON.parse(row.run_flags) as RunFlag[]), ...(JSON.parse(row.behavior_flags) as RunFlag[]), ...(row.impure ? ['impure' as const] : [])])] })
   return {
     precision: config.metadata.scorePrecision, period, start: bounds.start, end: bounds.end,
     entries: rows.map((row, index) => entry(row, offset + index + 1)),

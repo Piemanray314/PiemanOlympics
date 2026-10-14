@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback } from 'react'
 import { AimShell, AimMenu, AimHud, AimField, AimResults, AimInvalid } from '../shared/AimUI'
 import { screenArea } from '../shared/viewport'
@@ -10,7 +11,7 @@ import { recordRules, result } from './records.ts'
 import { contains, hits } from '../shared/geometry.ts'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   const clear = useCallback((now: number) => dispatch({ type: 'pointer', point: null, now }), [dispatch])
   const resize = useCallback(() => dispatch({ type: 'invalidate' }), [dispatch])

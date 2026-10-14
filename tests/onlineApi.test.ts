@@ -1,3 +1,4 @@
+import { evidenceFixture } from '../tooling/evidenceFixture.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyMigrations } from '../tooling/migrations.ts'
@@ -37,7 +38,7 @@ async function fixture() {
     return { id, token, csrf }
   }
   async function request(path: string, method = 'GET', input?: unknown, user?: Awaited<ReturnType<typeof player>>, extra?: Record<string, string>) {
-    if (path === '/api/v1/runs') input = { authorizationVersion: AUTHORIZATION_VERSION, ...input as object }
+    if (path === '/api/v1/runs') input = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...input as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
       headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
@@ -49,7 +50,7 @@ async function fixture() {
     assert.equal((await request('/api/v1/runs/claim', 'POST', { ticketId }, user)).response.status, 200)
     // Disposable SQLite fixture advances ticket age without waiting through
     // physical gameplay. Real elapsed validation is exercised separately below.
-    await db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
+    await db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
   }
   async function submit(record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
     const issued = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
@@ -58,9 +59,98 @@ async function fixture() {
     const input = { ticketId: issued.data!.ticketId, record }
     return { input, ...await request('/api/v1/submissions', 'POST', input, user) }
   }
-  return { db, env, app, player, request, submit, authorize }
+  async function submitCurrent(record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
+    const issued = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+    assert.equal(issued.response.status, 201)
+    await authorize(issued.data!.ticketId, record, user)
+    await db.prepare('UPDATE run_tickets SET anti_cheat_version = 1 WHERE id = ?').bind(issued.data!.ticketId).run()
+    const input = { ticketId: issued.data!.ticketId, record }
+    const saved = await request('/api/v1/submissions', 'POST', input, user)
+    return { input, ...saved }
+  }
+  return { db, env, app, player, request, submit, authorize, submitCurrent }
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+
+test('current tickets reject missing evidence and policy downgrade without consuming a valid retry', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const { record } = await evidenceFixture('speed/spam')
+  const issued = await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+  await f.authorize(issued.data!.ticketId, record, user)
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 1 WHERE id = ?').bind(issued.data!.ticketId).run()
+  for (const invalid of [{ ...record, telemetry: undefined }, { ...record, antiCheatVersion: undefined }]) {
+    assert.equal((await f.request('/api/v1/submissions', 'POST', { ticketId: issued.data!.ticketId, record: invalid }, user)).response.status, 400)
+    assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 0)
+  }
+  const input = { ticketId: issued.data!.ticketId, record }
+  const saved = await f.request('/api/v1/submissions', 'POST', input, user)
+  assert.equal(saved.response.status, 201)
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', input, user)).data, saved.data)
+})
+
+test('every new collector submits server-validated evidence in all difficulties, without trusting client flags', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  for (const game of ['speed/match-remove', 'speed/spam', 'speed/rotation', 'speed/alternate', 'speed/compare', 'aim/speed-aim', 'aim/precision', 'aim/range', 'aim/tracking', 'memory/numbers', 'memory/position', 'memory/grid', 'memory/absolution', 'focus/cups', 'color/imposter', 'timing/basic', 'timing/stopwatch', 'timing/metronome']) {
+    const user = await f.player()
+    for (const mode of ['normal', 'hard', 'pieman']) {
+      const { record } = await evidenceFixture(game, mode)
+      record.flags = ['likely-cheated']
+      const saved = await f.submitCurrent(record, user)
+      assert.equal(saved.response.status, 201, `${game}/${mode}: ${saved.data?.error}`)
+      assert.deepEqual((await f.request('/api/v1/submissions', 'POST', saved.input, user)).data, saved.data)
+      const row = await f.db.prepare('SELECT record_json FROM submissions WHERE id = ?').bind(saved.data!.submissionId).first<{ record_json: string }>()
+      assert.deepEqual(JSON.parse(row!.record_json).telemetry, record.telemetry)
+      assert.equal(JSON.parse(row!.record_json).flags, undefined)
+    }
+  }
+})
+
+test('Position triples retroactively flag all relevant runs, retain receipt hashes and honor moderator tag clearing', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  const inputs = []
+  for (let i = 0; i < 3; i++) {
+    const { record } = await evidenceFixture('memory/position')
+    const saved = await f.submitCurrent(record, user)
+    assert.equal(saved.response.status, 201)
+    inputs.push(saved)
+  }
+  assert.equal((await f.db.prepare('SELECT lifetime_games FROM player_statistics WHERE player_id = ?').bind(user.id).first<{ lifetime_games: number }>())!.lifetime_games, 3)
+  const rows = await f.db.prepare('SELECT behavior_flags FROM submissions WHERE player_id = ?').bind(user.id).all<{ behavior_flags: string }>()
+  assert.equal(rows.results.length, 3)
+  assert(rows.results.every(r => r.behavior_flags === '["suspicious"]'))
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', inputs[0].input, user)).data, inputs[0].data)
+  const queue = await f.request('/api/v1/admin/submissions?status=accepted&flag=suspicious', 'GET', undefined, moderator)
+  assert.equal((queue.data!.submissions as unknown[]).length, 3)
+  await f.request('/api/v1/admin/submissions', 'POST', { id: inputs[0].data!.submissionId, action: 'mark-clean', reason: 'Reviewed telemetry' }, moderator)
+  const cleaned = await f.request('/api/v1/admin/submissions?status=accepted&flag=suspicious', 'GET', undefined, moderator)
+  assert.equal((cleaned.data!.submissions as unknown[]).length, 2)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM run_evidence').first<{ n: number }>())!.n, 3)
+})
+
+test('concurrent perfect Timing runs flag both once; retries are stable and evidence failure rolls back the ledger', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const records = await Promise.all([evidenceFixture('timing/metronome'), evidenceFixture('timing/metronome')])
+  const saved = await Promise.all(records.map(({ record }) => f.submitCurrent(record, user)))
+  assert(saved.every(r => r.response.status === 201))
+  const rows = await f.db.prepare('SELECT behavior_flags FROM submissions WHERE player_id = ?').bind(user.id).all<{ behavior_flags: string }>()
+  assert(rows.results.every(r => r.behavior_flags === '["suspicious"]'))
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM run_evidence').first<{ n: number }>())!.n, 2)
+  const retries = await Promise.all(Array.from({ length: 6 }, () => f.request('/api/v1/submissions', 'POST', saved[0].input, user)))
+  assert(retries.every(r => r.response.status === 200))
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM run_evidence').first<{ n: number }>())!.n, 2)
+  f.db.database.exec(`CREATE TRIGGER fail_evidence BEFORE INSERT ON run_evidence BEGIN SELECT RAISE(ABORT, 'test evidence failure'); END;`)
+  const failed = await f.submitCurrent((await evidenceFixture('timing/metronome')).record, user)
+  assert.equal(failed.response.status, 503)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 2)
+})
 
 test('ranked claims are atomic, idempotent, session-bound and cannot reset issuance time', async t => {
   const f = await fixture()
@@ -79,7 +169,7 @@ test('ranked claims are atomic, idempotent, session-bound and cannot reset issua
   assert.ok(claims.every(r => r.response.status === 200))
   assert.equal(new Set(claims.map(r => r.data!.claimedAt)).size, 1)
   assert.equal((await f.db.prepare('SELECT issued_at FROM run_tickets WHERE id = ?').bind(input.ticketId).first<{ issued_at: number }>())!.issued_at, original!.issued_at)
-  await f.db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 10, input.ticketId).run()
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 10, input.ticketId).run()
   const retry = await f.request('/api/v1/runs/claim', 'POST', input, user)
   assert.equal(retry.response.status, 200)
   assert.equal(retry.data!.claimedAt, claims[0].data!.claimedAt)
@@ -95,7 +185,7 @@ test('unclaimed and expired authorizations fail; premature submissions never con
   const issue = () => f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2 }, user)
   assert.equal((await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2, authorizationVersion: 0 }, user)).response.status, 409)
   const expired = await issue()
-  await f.db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 1, expired.data!.ticketId).run()
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 1, expired.data!.ticketId).run()
   assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId: expired.data!.ticketId }, user)).response.status, 409)
   const issued = await issue()
   const input = { ticketId: issued.data!.ticketId, record }
@@ -105,7 +195,7 @@ test('unclaimed and expired authorizations fail; premature submissions never con
   assert.equal(premature.response.status, 400)
   assert.match(String(premature.data!.error), /minimum possible duration/)
   assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 0)
-  await f.db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - 40000, input.ticketId).run()
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - 40000, input.ticketId).run()
   const valid = await f.request('/api/v1/submissions', 'POST', input, user)
   assert.equal(valid.response.status, 201)
   await f.db.prepare('DELETE FROM run_tickets WHERE id = ?').bind(input.ticketId).run()

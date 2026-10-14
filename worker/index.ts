@@ -1,3 +1,5 @@
+import { validateRunEvidence } from './evidence.ts'
+import { evidenceStatements } from './evidenceHistory.ts'
 import type { Env } from './platform.ts'
 import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
@@ -87,15 +89,15 @@ export function createWorker(providers?: Record<string, Provider>) {
             assert(!gameId || onlineGames.some(game => game.metadata.id === gameId), 400, 'Invalid game')
             assert(Number.isSafeInteger(offset) && offset >= 0 && offset <= 10000, 400, 'Invalid cursor')
             const flagFilter = flag === 'all' ? '1' : `${flagsClearedSql} = 0 AND ${flag === 'any'
-              ? "(s.run_flags != '[]' OR s.impure = 1 OR s.moderation_flag IS NOT NULL)"
+              ? "(s.run_flags != '[]' OR s.behavior_flags != '[]' OR s.impure = 1 OR s.moderation_flag IS NOT NULL)"
               : flag === 'impure' ? "(s.impure = 1 OR EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = 'impure'))"
-                : 'EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = ?)'} `
-            const rows = await env.DB.prepare(`SELECT s.*, n.username AS display_name, ${flagsClearedSql} AS flags_cleared
-              FROM submissions s JOIN player_profiles n ON n.player_id = s.player_id
+                : '(EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = ?) OR EXISTS(SELECT 1 FROM json_each(s.behavior_flags) WHERE value = ?))'} `
+            const rows = await env.DB.prepare(`SELECT s.*, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
+              FROM submissions s JOIN player_profiles n ON n.player_id = s.player_id LEFT JOIN run_evidence ev ON ev.submission_id = s.id
               WHERE (? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})
               ORDER BY s.accepted_at DESC, s.id DESC LIMIT 51 OFFSET ?`)
-              .bind(status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag] : []), offset).all()
-            return json({ submissions: rows.results.slice(0, 50), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
+              .bind(status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset).all()
+            return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
           }
           if (url.pathname === '/api/v1/admin/run-attempts') {
             requireSession(current)
@@ -206,18 +208,18 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(current.automatic_submission, 403, 'Automatic submission is disabled')
           await rateLimit(env, `runs:${current.player_id}`, 30, now)
           const input = await body(request)
-          assert(input.authorizationVersion === AUTHORIZATION_VERSION, 409, 'Refresh the site to prepare ranked authorizations. Local play remains available.')
+          assert(input.authorizationVersion === AUTHORIZATION_VERSION && input.antiCheatVersion === 1, 409, 'Refresh the site to prepare ranked authorizations. Local play remains available.')
           gameConfig(input.gameId, input.difficultyId, input.scoringVersion, true)
           const id = crypto.randomUUID()
           const issuedAt = Date.now()
           const expires = issuedAt + RUN_COMPLETION_MS
-          await env.DB.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at, authorization_version)
-            SELECT ?, p.id, s.token_hash, ?, ?, ?, ?, ?, ? FROM players p JOIN sessions s ON s.player_id = p.id
+          await env.DB.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at, authorization_version, anti_cheat_version)
+            SELECT ?, p.id, s.token_hash, ?, ?, ?, ?, ?, ?, 1 FROM players p JOIN sessions s ON s.player_id = p.id
             WHERE p.id = ? AND s.token_hash = ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1`)
             .bind(id, input.gameId, input.difficultyId, input.scoringVersion, issuedAt, expires, AUTHORIZATION_VERSION, current.player_id, current.token_hash, issuedAt, issuedAt - 86400000).run()
           const issued = await env.DB.prepare('SELECT id FROM run_tickets WHERE id = ?').bind(id).first()
           assert(issued, 403, 'Account settings changed')
-          return json({ ticketId: id, expiresAt: expires, authorizationVersion: AUTHORIZATION_VERSION, readyForMs: Math.max(0, issuedAt + AUTHORIZATION_READY_MS - Date.now()) }, 201)
+          return json({ ticketId: id, expiresAt: expires, authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, readyForMs: Math.max(0, issuedAt + AUTHORIZATION_READY_MS - Date.now()) }, 201)
         }
         if (url.pathname === '/api/v1/runs/claim' && request.method === 'POST') {
           assert(current.automatic_submission, 403, 'Automatic submission is disabled')
@@ -272,25 +274,28 @@ export function createWorker(providers?: Record<string, Provider>) {
           const id = crypto.randomUUID()
           const acceptedAt = Date.now()
           const minimumMs = minimumRunDuration(record)
-          const ticket = await env.DB.prepare(`SELECT issued_at, authorization_version, claimed_at FROM run_tickets
+          const ticket = await env.DB.prepare(`SELECT issued_at, authorization_version, claimed_at, anti_cheat_version FROM run_tickets
             WHERE id = ? AND player_id = ? AND session_hash = ? AND game_id = ? AND difficulty_id = ? AND scoring_version = ? AND expires_at > ?`)
             .bind(input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt)
-            .first<{ issued_at: number; authorization_version: number; claimed_at: number | null }>()
+            .first<{ issued_at: number; authorization_version: number; claimed_at: number | null; anti_cheat_version: number }>()
           if (ticket?.authorization_version === AUTHORIZATION_VERSION) {
             assert(ticket.claimed_at !== null, 409, 'Ranked authorization was not claimed')
             assert(acceptedAt - ticket.issued_at >= minimumMs, 400, 'Run submitted before its minimum possible duration. This attempt was rejected.')
           }
+          if (ticket?.anti_cheat_version === 1) validateRunEvidence(record)
           const status = reviewStatus(record)
           try {
-            await env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,
+            const insert = env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,
               record_json, payload_hash, impure, review_status, moderation_flag, run_flags)
               SELECT ?, t.id, t.player_id, ?, t.game_id, t.difficulty_id, t.scoring_version, ?, ?, ?, ?, ?, ?, ?, ?
               FROM run_tickets t JOIN players p ON p.id = t.player_id JOIN sessions s ON s.token_hash = t.session_hash
               WHERE t.id = ? AND t.player_id = ? AND t.session_hash = ? AND t.game_id = ? AND t.difficulty_id = ? AND t.scoring_version = ?
                 AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1
-                AND (t.authorization_version = 0 OR (t.claimed_at IS NOT NULL AND ? - t.issued_at >= ?))`)
+                AND (t.authorization_version = 0 OR (t.claimed_at IS NOT NULL AND ? - t.issued_at >= ?))
+                AND (t.anti_cheat_version = 0 OR ? = 1)`)
               .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, null, JSON.stringify(submissionFlags(record)),
-                input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000, acceptedAt, minimumMs).run()
+                input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000, acceptedAt, minimumMs, record.antiCheatVersion ?? 0)
+            await env.DB.batch([insert, ...await evidenceStatements(env, id, current.player_id, record)])
           } catch {
             const duplicate = await lookup()
             assert(duplicate, 503, 'Submission could not be saved. Retry this run.')

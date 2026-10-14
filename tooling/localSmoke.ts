@@ -1,3 +1,4 @@
+import { evidenceFixture } from './evidenceFixture.ts'
 // Exercises workerd and local D1 only, using disposable synthetic players.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -21,7 +22,7 @@ const asset = /src="([^"]+\.js)"/.exec(html)?.[1]
 assert.ok(asset, 'Site HTML must retain its built frontend entry')
 assert.equal((await fetch(new URL(asset, base))).status, 200)
 const now = Date.now()
-const users = await Promise.all([false, true, false].map(async moderator => {
+const users = await Promise.all([false, true, false, false, false, false, false].map(async moderator => {
   const id = crypto.randomUUID()
   const token = randomToken()
   const csrf = randomToken()
@@ -43,7 +44,7 @@ try {
 } finally { unlinkSync(sqlPath) }
 
 async function request(path: string, method = 'GET', value?: unknown, user = users[0]) {
-  if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, ...value as object }
+  if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...value as object }
   const response = await fetch(`${base}${path}`, { method, headers: {
     Origin: origin, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json',
   }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
@@ -51,11 +52,11 @@ async function request(path: string, method = 'GET', value?: unknown, user = use
   assert.ok(response.ok, `Local API ${method} ${path}: ${response.status} ${JSON.stringify(data)}`)
   return data
 }
-function ageTicket(ticketId: unknown, elapsedMs: number) {
+function ageTicket(ticketId: unknown, elapsedMs: number, policy = 0) {
   // Backdate only this isolated synthetic ticket, avoiding a 40-second wait
   // for each integration fixture while preserving the production API rules.
   assert.match(String(ticketId), /^[a-f0-9-]{36}$/)
-  writeFileSync(sqlPath, `UPDATE run_tickets SET issued_at = ${Date.now() - elapsedMs - 10} WHERE id = '${ticketId}';`)
+  writeFileSync(sqlPath, `UPDATE run_tickets SET anti_cheat_version = ${policy}, issued_at = ${Date.now() - elapsedMs - 10} WHERE id = '${ticketId}';`)
   try {
     execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'pieman-olympics-local', '--local', '--config', 'wrangler.local.jsonc', '--file', sqlPath], {
       stdio: 'pipe', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', XDG_CONFIG_HOME: resolve('.wrangler/config'), WRANGLER_LOG_PATH: resolve('.wrangler/logs') },
@@ -267,6 +268,21 @@ try {
   process.stdout.write('All twelve Memory game/difficulty submissions, flags, boards and lifetime aggregates passed against native local D1.\n')
   process.stdout.write('All nine Focus game/difficulty submissions, idempotent retries and public boards passed against native local D1.\n')
   process.stdout.write('All twelve Color game/difficulty submissions, informational flags, idempotent retries and public boards passed against native local D1.\n')
+  const evidenceGames = ['speed/match-remove', 'speed/spam', 'speed/rotation', 'speed/alternate', 'speed/compare', 'aim/speed-aim', 'aim/precision', 'aim/range', 'aim/tracking', 'memory/numbers', 'memory/position', 'memory/grid', 'memory/absolution', 'focus/cups', 'color/imposter', 'timing/basic', 'timing/stopwatch', 'timing/metronome']
+  for (const [i, game] of evidenceGames.entries()) {
+    const user = users[3 + i % 4]
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      const { record } = await evidenceFixture(game, difficulty)
+      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, user)
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, user)
+      ageTicket(ticket.ticketId, minimumRunDuration(record), 1)
+      const input = { ticketId: ticket.ticketId, record }
+      const receipt = await request('/api/v1/submissions', 'POST', input, user)
+      assert.equal(receipt.status, 'accepted')
+      assert.deepEqual(await request('/api/v1/submissions', 'POST', input, user), receipt)
+    }
+  }
+  process.stdout.write('All 54 current-policy evidence submissions and receipt retries passed against native workerd/D1.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
   for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)

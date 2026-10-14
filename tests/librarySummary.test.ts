@@ -53,7 +53,7 @@ test('Library labels use the best tied rank, handle missing populations and disp
 
 test('Library highlight thresholds match game caps or approved softcaps without loading gameplay into metadata', () => {
   for (const game of onlineGames) {
-    const expected = game.metadata.id === 'focus-counting' ? [60, 80, 120] : game.metadata.id === 'focus-cups' ? [50, 80, 120] : game.metadata.id === 'color-imposter' ? [50, 80, 100] : game.maxPoints
+    const expected = game.metadata.id === 'memory-numbers' ? [90, 120, 150] : game.metadata.id === 'focus-counting' ? [60, 80, 120] : game.metadata.id === 'focus-cups' ? [50, 80, 120] : game.metadata.id === 'color-imposter' ? [50, 80, 100] : game.maxPoints
     assert.deepEqual(gameRegistry.find(value => value.id === game.metadata.id)!.scoreHighlight ?? null, expected)
   }
 })

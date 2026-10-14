@@ -7,4 +7,5 @@ export interface RankedAuthorization {
   expiresAt: number
   authorizationVersion: number
   readyForMs: number
+  antiCheatVersion?: number
 }

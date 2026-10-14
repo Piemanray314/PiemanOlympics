@@ -6,8 +6,8 @@ export const SCORING_VERSION: number = metadata.scoringVersion
 export const DURATION = 15_000
 export const maxPoints = { normal: 45, hard: 65, pieman: 85 } as const
 export const descriptions = { normal: 'Keep your cursor over the red ball. It will speed up over time.', hard: 'The path is no longer linear.', pieman: 'And now it\'s lost. Great.' }
-export interface State extends RunState { area: Area; target: Circle; heading: number; pointer: Point | null; onTargetMs: number; nextFlip: number }
-export const initialState: State = { ...emptyRun, area: landscape, target: { x: 0.75, y: 0.5, radius: 1 / 8 }, heading: Math.PI / 4, pointer: null, onTargetMs: 0, nextFlip: Infinity }
+export interface State extends RunState { distanceIntegral: number; trackedMs: number; area: Area; target: Circle; heading: number; pointer: Point | null; onTargetMs: number; nextFlip: number }
+export const initialState: State = { ...emptyRun, distanceIntegral: 0, trackedMs: 0, area: landscape, target: { x: 0.75, y: 0.5, radius: 1 / 8 }, heading: Math.PI / 4, pointer: null, onTargetMs: 0, nextFlip: Infinity }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; area: Area; random?: () => number }
   | { type: 'input'; now: number; point: Point; random?: () => number } | { type: 'pointer'; now: number; point: Point | null; random?: () => number }
   | { type: 'tick'; now: number; random?: () => number } | { type: 'invalidate' } | { type: 'menu' }
@@ -23,6 +23,8 @@ export function advance(state: State, now: number, random: () => number = Math.r
   let nextFlip = state.nextFlip
   let target = { ...state.target }
   let onTargetMs = state.onTargetMs
+  let distanceIntegral = state.distanceIntegral
+  let trackedMs = state.trackedMs
   while (at < end) {
     if (at >= nextFlip) { heading += Math.PI; nextFlip = at + 500 + random() * 2000 }
     const step = Math.min(5 - at % 5, end - at, nextFlip - at)
@@ -32,6 +34,10 @@ export function advance(state: State, now: number, random: () => number = Math.r
     const distance = step / 1000 * (1 + mid / DURATION)
     const dx = Math.cos(direction) * distance
     const dy = Math.sin(direction) * distance
+    if (state.pointer) {
+      distanceIntegral += step * Math.hypot(state.pointer.x - target.x - dx / 2, state.pointer.y - target.y - dy / 2) / target.radius
+      trackedMs += step
+    }
     if (state.pointer && hits(state.pointer, { ...target, x: target.x + dx / 2, y: target.y + dy / 2 })) onTargetMs += step
     let x = target.x + dx
     let y = target.y + dy
@@ -50,7 +56,7 @@ export function advance(state: State, now: number, random: () => number = Math.r
     target = { ...target, x, y }
     at += step
   }
-  return { ...state, target, heading, nextFlip, onTargetMs, elapsedMs: end, phase: end >= DURATION ? 'final' : 'active' }
+  return { ...state, target, heading, nextFlip, onTargetMs, distanceIntegral, trackedMs, elapsedMs: end, phase: end >= DURATION ? 'final' : 'active' }
 }
 export function transition(state: State, action: Action): State {
   if (action.type === 'menu') return { ...initialState, difficulty: state.difficulty }

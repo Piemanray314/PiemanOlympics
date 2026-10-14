@@ -32,7 +32,7 @@ async function fixture() {
   }
   type User = Awaited<ReturnType<typeof player>>
   async function request(path: string, method = 'GET', value?: unknown, user?: User, extra?: Record<string,string>) {
-    if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, ...value as object }
+    if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...value as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
       headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
       ...(value === undefined ? {} : { body: JSON.stringify(value) }),
@@ -41,7 +41,7 @@ async function fixture() {
   }
   async function authorize(ticketId: unknown, record: RunRecord, user: User) {
     assert.equal((await request('/api/v1/runs/claim', 'POST', { ticketId }, user)).status, 200)
-    await db.prepare('UPDATE run_tickets SET issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
+    await db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
   }
   async function submit(user: User, record = unity()) {
     const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
