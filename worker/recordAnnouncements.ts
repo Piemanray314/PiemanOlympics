@@ -63,8 +63,12 @@ export function announcementConfiguration(env: Env) {
     // Only the explicitly pinned incoming webhook; no redirects or arbitrary hosts.
     const match = /^\/api(?:\/v10)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
     status.webhookId = match?.[1] ?? null
-    if (url.protocol !== 'https:' || url.hostname !== 'discord.com' || url.port || url.username || url.password || url.hash
-      || !match || url.search) return { ...status, issue: 'invalid-webhook-url' }
+    if (url.protocol !== 'https:') return { ...status, issue: 'webhook-requires-https' }
+    if (url.hostname !== 'discord.com') return { ...status, issue: 'unsupported-webhook-host' }
+    if (url.port || url.username || url.password) return { ...status, issue: 'invalid-webhook-authority' }
+    if (!match) return { ...status, issue: 'invalid-webhook-path' }
+    if (url.hash) return { ...status, issue: 'webhook-fragment-not-supported' }
+    if (url.search) return { ...status, issue: 'webhook-query-not-supported' }
     if (match[1] !== env.DISCORD_RECORD_WEBHOOK_ID) return { ...status, issue: 'webhook-id-mismatch' }
     return status
   } catch { return { ...status, issue: 'invalid-webhook-url' } }

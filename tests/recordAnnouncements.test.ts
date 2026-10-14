@@ -275,7 +275,9 @@ test('configuration diagnostics explain rejection without revealing webhook toke
     [{ DISCORD_RECORD_WEBHOOK_URL: '' }, 'missing-webhook-url'],
     [{ DISCORD_RECORD_WEBHOOK_ID: '' }, 'missing-webhook-id'],
     [{ DISCORD_RECORD_WEBHOOK_URL: 'invalid-secret-value' }, 'invalid-webhook-url'],
-    [{ DISCORD_RECORD_WEBHOOK_URL: f.env.DISCORD_RECORD_WEBHOOK_URL + '?wait=true' }, 'invalid-webhook-url'],
+    [{ DISCORD_RECORD_WEBHOOK_URL: f.env.DISCORD_RECORD_WEBHOOK_URL + '?wait=true' }, 'webhook-query-not-supported'],
+    [{ DISCORD_RECORD_WEBHOOK_URL: f.env.DISCORD_RECORD_WEBHOOK_URL!.replace('discord.com', 'example.com') }, 'unsupported-webhook-host'],
+    [{ DISCORD_RECORD_WEBHOOK_URL: f.env.DISCORD_RECORD_WEBHOOK_URL + '#fragment' }, 'webhook-fragment-not-supported'],
   ] as const) assert.equal(announcementConfiguration({ ...f.env, ...change }).issue, reason)
   const serialized = JSON.stringify([announcementConfiguration(f.env), wrongPin])
   assert(!serialized.includes('synthetic-test-token') && !serialized.includes('https:'))
