@@ -5,12 +5,15 @@
 .home-activity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-5); }
 .home-activity .leaderboard-panel { min-width: 0; }
 .home-activity h2 { margin-bottom: 16px; }
-.home-activity .board-row { grid-template-columns: 44px minmax(0, 1fr); min-height: 112px; }
+.home-activity .board-row { grid-template-columns: 44px minmax(0, 1fr) minmax(90px, 35%); gap: 10px; min-height: 88px; }
+.home-activity .board-row-content { align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; }
 .home-activity .leaderboard-player { font-weight: 600; flex-wrap: nowrap; }
 .home-activity .leaderboard-player > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-activity .overall-skill-rank { flex-shrink: 0; }
 .home-activity .activity-game-rank { margin-left: 6px; font-size: 0.75rem; font-weight: 400; color: var(--color-muted); }
-.home-activity .activity-game { display: inline-block; margin-top: 3px; font-size: 0.85rem; }
+.home-activity .activity-game-summary { align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 4px; min-width: 0; }
+.home-activity .activity-game { font-size: 0.8rem; line-height: 1.2; text-align: right; }
+.home-activity .activity-category-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border: var(--border); font-size: 2.25rem; line-height: 1; }
 @media (max-width: 760px) {
   .home-activity { grid-template-columns: 1fr; }
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../data/account.ts'
 import { displayFlag } from '../data/runFlags.ts'
 import { gameRegistry } from '../games/registry.ts'
+import { categoryAppearance } from '../games/categories.ts'
 import { formatScore } from '../types/records.ts'
 import type { ActivityEntry, ActivityResponse } from '../types/online.ts'
 
@@ -21,8 +22,11 @@ function ActivityRow({ entry }: { entry: ActivityEntry }) {
         {entry.gameRank !== null && <span className="activity-game-rank" aria-label={`Game leaderboard position ${entry.gameRank} when accepted`}>#{entry.gameRank}</span>}
         {flag && <span className="run-integrity-label"> · {flag}</span>}
       </strong>
-      <a className="activity-game" href={`#game/${game.id}`}>{game.name} · {difficulty}</a>
       <time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>
+    </div>
+    <div className="activity-game-summary">
+      <a className="activity-game" href={`#game/${game.id}`}>{game.name} · {difficulty}</a>
+      <span className="activity-category-icon text-ornament" aria-hidden="true" style={{ background: categoryAppearance[game.category].color, color: categoryAppearance[game.category].ink }}>{game.icon}{'\uFE0E'}</span>
     </div>
   </li>
 }
