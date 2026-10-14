@@ -28,6 +28,7 @@ export function minimumRunDuration(record: RunRecord): number {
   const n = (key: string) => typeof d[key] === 'number' ? d[key] as number : 0
   let minimum = fixed[record.gameId] ?? 0
   if (record.gameId === 'aim-shot') minimum = (d.shots as { flightMs: number }[]).reduce((sum, s) => sum + s.flightMs, 0)
+  if (record.gameId === 'physics-shot-advanced') minimum = n('elapsedMs')
   if (record.gameId.startsWith('reaction-')) {
     const rounds = d.rounds as { reactionMs: number }[]
     const wait = record.gameId === 'reaction-circles' ? { normal: 2000, hard: 1000, pieman: 500 }[mode]

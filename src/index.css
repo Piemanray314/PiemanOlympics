@@ -36,7 +36,7 @@
   --skill-puzzle: #f8c594;
   --skill-calculation: #327634;
   --skill-estimate: #bce878;
-  --skill-random: #c29fee;
+  --skill-physics: #c29fee;
   --font-ui: 'Outfit', 'Century Gothic', 'Avenir Next', system-ui, sans-serif;
   --font-symbols: 'Segoe UI Symbol', 'Noto Sans Symbols 2', sans-serif;
   --color-text: #173b59;
@@ -339,9 +339,9 @@ p { line-height: 1.65; margin: 0 0 var(--space-3); }
 .skill-symbol[data-category='audio'] { --symbol-scale: 1.29; --symbol-shift: -0.068em; }
 .skill-symbol[data-category='multitask'] { --symbol-scale: 1.29; }
 .skill-symbol[data-category='typing'] { --symbol-scale: 0.875; }
-.skill-symbol[data-category='focus'] { --symbol-scale: 1.375; }
+.skill-symbol[data-category='focus'] { --symbol-scale: 1; }
 .skill-symbol[data-category='calculation'] { --symbol-scale: 1.83; --symbol-shift: -0.136em; }
 .skill-symbol[data-category='estimate'] { --symbol-scale: 1.83; --symbol-shift: -0.114em; }
-.skill-symbol[data-category='random'] { --symbol-scale: 1.57; --symbol-shift: -0.068em; }
+.skill-symbol[data-category='physics'] { --symbol-scale: 1; --symbol-shift: 0; }
 .category-filter button[data-category] { border-bottom: 3px solid var(--skill-accent); }
 .category-filter button[data-category][aria-pressed='true'] { background: var(--skill-accent); color: var(--skill-ink); border-color: var(--skill-accent); }

@@ -1,3 +1,5 @@
+import { BALL_RADIUS, clampDrag, motion } from '../shared/shotControl.ts'
+export { BALL_RADIUS, clampDrag, maxCharge, motion } from '../shared/shotControl.ts'
 import { metadata } from './metadata.ts'
 import { emptyRun, roundScore } from '../shared/run.ts'
 import type { Difficulty, RunState } from '../shared/run.ts'
@@ -6,7 +8,6 @@ import type { Area, Point } from '../shared/geometry.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
 export const ROUNDS = 8
-export const BALL_RADIUS = 0.025
 export const GOAL_RADIUS = 0.01
 export const descriptions = {
   normal: 'Aim the ball by clicking and dragging anywhere on the screen. Get as close to the goal as possible.',
@@ -18,12 +19,6 @@ export type Wall = 'left' | 'right' | 'top' | 'bottom'
 export interface Shot { start: Point; goal: Point; drag: Point; stop: Point; walls: Wall[]; flightMs: number }
 export interface State extends RunState { area: Area; ball: Point; goal: Point; stage: 'aim' | 'moving'; charge: Point | null; shotAt: number; shots: Shot[]; moving: Shot | null }
 export const initialState: State = { ...emptyRun, area: landscape, ball: { x: 0.75, y: 0.5 }, goal: { x: 0.125, y: 0.125 }, stage: 'aim', charge: null, shotAt: 0, shots: [], moving: null }
-export function maxCharge(area: Area) { return Math.max(area.width, area.height) / 2 }
-export function clampDrag(drag: Point, area: Area): Point {
-  const length = Math.hypot(drag.x, drag.y)
-  const scale = length > 0 ? Math.min(1, maxCharge(area) / length) : 0
-  return { x: drag.x * scale, y: drag.y * scale }
-}
 export function spawnGoal(ball: Point, area: Area, random = Math.random): Point {
   const margin = Math.min(area.width, area.height) / 8
   for (let i = 0; i < 128; i++) {
@@ -33,12 +28,6 @@ export function spawnGoal(ball: Point, area: Area, random = Math.random): Point 
   // Even a pathological RNG cannot hang gameplay.
   return [{ x: margin, y: margin }, { x: area.width - margin, y: margin }, { x: margin, y: area.height - margin }, { x: area.width - margin, y: area.height - margin }]
     .sort((a, b) => Math.hypot(b.x - ball.x, b.y - ball.y) - Math.hypot(a.x - ball.x, a.y - ball.y))[0]
-}
-export function motion(drag: Point, area: Area) {
-  const span = Math.max(area.width, area.height) - 2 * BALL_RADIUS
-  const speed = 4 * span * Math.hypot(drag.x, drag.y) / maxCharge(area)
-  const deceleration = 2 * span
-  return { speed, deceleration, flightMs: speed / deceleration * 1000 }
 }
 // Trace by distance, splitting exactly at each wall, independent of RAF cadence.
 export function trace(start: Point, drag: Point, area: Area, elapsedMs = Infinity): { point: Point; walls: Wall[] } {

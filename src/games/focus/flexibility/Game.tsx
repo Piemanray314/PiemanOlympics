@@ -8,6 +8,8 @@ import { colors, words, config, descriptions, DURATION, initialState, matches, s
 import { recordRules, result } from './records.ts'
 import './game.css'
 
+const ink = (index: number) => gameColors[colors[index]][index >= 8 ? 'secondary' : 'primary']
+
 export default function Game() {
   const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
@@ -22,8 +24,8 @@ export default function Game() {
       {state.phase === 'active' && <>
         <FocusHud difficulty={state.difficulty} top={<><strong>Points: {points.toFixed(1)}</strong><span>Time left: {((DURATION - state.elapsedMs) / 1000).toFixed(1)}s</span></>} counter={`Round: ${state.attempts.length + 1}`} />
         <div className="flexibility-card" key={state.cardId}>
-          <span style={{ color: gameColors[colors[state.card.topColor]].secondary }}>{words[state.card.topWord]}</span>
-          {state.difficulty !== 'normal' && <span style={{ color: gameColors[colors[state.card.bottomColor]].secondary }}>{words[state.card.bottomWord]}</span>}
+          <span style={{ color: ink(state.card.topColor) }}>{words[state.card.topWord]}</span>
+          {state.difficulty !== 'normal' && <span style={{ color: ink(state.card.bottomColor) }}>{words[state.card.bottomWord]}</span>}
         </div>
         <div className="flexibility-answers">{[true, false].map(answer => <button key={String(answer)} type="button" data-focus-input className="game-button flexibility-answer" aria-label={answer ? 'True' : 'False'} data-error={state.wrongButton === answer} disabled={state.wrongButton !== null}
           onPointerDown={event => {

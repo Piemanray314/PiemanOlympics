@@ -5,8 +5,8 @@ import { categoryAppearance } from '../../categories.ts'
 export const metadata = {
   id: 'experimental-placeholder',
   name: 'Experimental game',
-  category: 'random',
-  icon: categoryAppearance.random.icon,
+  category: 'physics',
+  icon: categoryAppearance.physics.icon,
   description: 'A future experimental minigame.',
   status: 'coming-soon',
 } as const satisfies GameMetadata

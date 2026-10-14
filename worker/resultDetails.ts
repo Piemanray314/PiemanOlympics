@@ -2,6 +2,7 @@
 const fields: Record<string, string[]> = {
   'focus-flexibility': ['attempts', 'elapsedMs'],
   'aim-shot': ['area', 'shots', 'elapsedMs'],
+  'physics-shot-advanced': ['area', 'initialBalls', 'shots', 'wins', 'lives', 'reason', 'elapsedMs'],
   'color-imposter': ['cleared', 'wrong', 'elapsedMs', 'board', 'selected', 'wrongCell'],
   'color-replicate': ['attempts', 'elapsedMs'],
   'color-mixing': ['attempts', 'elapsedMs'],
@@ -50,6 +51,15 @@ export function resultDetails(gameId: string, value: unknown) {
     result.shots = (source.shots as unknown[]).map(shot => {
       const clean = pick(shot, ['start', 'goal', 'drag', 'stop', 'walls', 'flightMs'])
       for (const key of ['start', 'goal', 'drag', 'stop']) clean[key] = pick(clean[key], ['x', 'y'])
+      return clean
+    })
+  }
+  if (gameId === 'physics-shot-advanced') {
+    result.area = pick(source.area, ['width', 'height'])
+    result.initialBalls = (source.initialBalls as unknown[]).map(ball => pick(ball, ['x', 'y']))
+    result.shots = (source.shots as unknown[]).map(shot => {
+      const clean = pick(shot, ['drag', 'atMs'])
+      clean.drag = pick(clean.drag, ['x', 'y'])
       return clean
     })
   }

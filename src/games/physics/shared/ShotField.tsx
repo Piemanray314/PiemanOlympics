@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { fitArea } from '../shared/geometry.ts'
-import type { Area, Point } from '../shared/geometry.ts'
+import { fitArea } from './geometry.ts'
+import type { Area, Point } from './geometry.ts'
 
 export function ShotField({ area, children, enabled, onCharge, onShoot, onCancel, onResize }: {
   area: Area; children: ReactNode; enabled: boolean; onCharge: (drag: Point) => void; onShoot: (drag: Point) => void; onCancel: () => void; onResize: () => void
@@ -51,8 +51,8 @@ export function ShotField({ area, children, enabled, onCharge, onShoot, onCancel
     const p = locate(x, y)
     return { x: p.x - gesture.current!.origin.x, y: p.y - gesture.current!.origin.y }
   }
-  return <div className="aim-field-region" ref={region}>
-    <svg ref={field} className="aim-field" role="img" aria-label="Shot play area" viewBox={`0 0 ${area.width} ${area.height}`} style={size}
+  return <div className="physics-field-region" ref={region}>
+    <svg ref={field} className="physics-field" role="img" aria-label="Shot play area" viewBox={`0 0 ${area.width} ${area.height}`} style={size}
       onContextMenu={event => event.preventDefault()}
       onPointerDown={event => {
         if (!enabled || !event.isPrimary || event.button !== 0 || gesture.current) return
@@ -76,7 +76,7 @@ export function ShotField({ area, children, enabled, onCharge, onShoot, onCancel
       }}
       onPointerCancel={() => { gesture.current = null; onCancel() }}
       onLostPointerCapture={() => { if (gesture.current) { gesture.current = null; onCancel() } }}>
-      <rect className="aim-field-background" width={area.width} height={area.height} />
+      <rect className="physics-field-background" width={area.width} height={area.height} />
       {children}
     </svg>
   </div>

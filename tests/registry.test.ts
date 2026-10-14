@@ -16,7 +16,7 @@ test('all entries have valid display metadata and no playable placeholders', () 
     assert.ok(game.description.trim())
     assert.ok(game.icon.trim())
     assert.ok(Object.hasOwn(gameCategories, game.category))
-    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'].includes(game.id) ? 'available' : 'coming-soon')
+    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot', 'physics-shot-advanced', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'].includes(game.id) ? 'available' : 'coming-soon')
   }
 })
 
@@ -59,8 +59,8 @@ test('Speed exposes all eight approved games with a shared icon and game-specifi
 
 
 test('the thirteen skill types have the approved names and category-wide icons', () => {
- assert.deepEqual(Object.values(gameCategories), ['Reaction', 'Speed', 'Aim', 'Memory', 'Timing', 'Color', 'Audio', 'Multitask', 'Typing', 'Focus', 'Calculation', 'Estimate', 'Random'])
- assert.deepEqual(Object.values(categoryAppearance).map((type) => type.icon), ['↯', '»', '⌖', '🂡', '⛣', '❀', '♬', '☷', 'Aa', '⚖', '±', '≈', '⚄'])
+ assert.deepEqual(Object.values(gameCategories), ['Reaction', 'Speed', 'Aim', 'Memory', 'Timing', 'Color', 'Audio', 'Multitask', 'Typing', 'Focus', 'Calculation', 'Estimate', 'Physics'])
+ assert.deepEqual(Object.values(categoryAppearance).map((type) => type.icon), ['↯', '»', '⌖', '🂡', '⛣', '❀', '♬', '☷', 'Aa', '🞛', '±', '≈', '⚖︎'])
  for (const game of gameRegistry) {
   assert.equal(game.icon, categoryAppearance[game.category].icon)
   assert.ok(!/^(Reaction|Speed) - /.test(game.name))
@@ -69,9 +69,9 @@ test('the thirteen skill types have the approved names and category-wide icons',
  assert.match(alternate.flashingWarning ?? '', /Flashing screen warning/)
 })
 
-test('Aim exposes five independent games with category icons and tenths precision', () => {
+test('Aim exposes four independent games with category icons and tenths precision', () => {
   const aim = gameRegistry.filter(game => game.category === 'aim')
-  assert.deepEqual(aim.map(game => game.id), ['aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot'])
+  assert.deepEqual(aim.map(game => game.id), ['aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range'])
   assert.ok(aim.every(game => game.status === 'available' && game.scoringVersion === (['aim-precision', 'aim-range', 'timing-basic', 'timing-stopwatch', 'timing-metronome'].includes(game.id) ? 2 : 1) && game.scorePrecision === 1 && game.icon === categoryAppearance.aim.icon))
 })
 
@@ -86,4 +86,13 @@ test('Color exposes the four approved games with their caps or softcaps', () => 
   assert.deepEqual(color.map(game => game.id), ['color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'])
   assert.ok(color.every(game => game.status === 'available' && game.scoringVersion === (game.id === 'color-imposter' ? 2 : 1) && game.scorePrecision === 1 && game.icon === categoryAppearance.color.icon))
   assert.deepEqual(color.map(game => game.scoreHighlight), [[50, 80, 100], [75, 125, 175], [75, 125, 160], [75, 125, 175]])
+})
+
+test('Physics owns both Shot games while Shot Basic retains its original ID and scoring version', () => {
+  const games = gameRegistry.filter(game => game.category === 'physics')
+  assert.deepEqual(games.map(game => game.id), ['aim-shot', 'physics-shot-advanced', 'experimental-placeholder'])
+  assert.equal(games[0].name, 'Shot Basic')
+  assert.equal(games[0].scoringVersion, 1)
+  assert.equal(categoryAppearance.physics.icon, '⚖︎')
+  assert.equal(categoryAppearance.focus.icon, '🞛')
 })

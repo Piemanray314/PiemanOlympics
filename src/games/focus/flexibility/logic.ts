@@ -8,7 +8,7 @@ export const words = ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Purple', 'Pin
 export const colors = ['light-red', 'orange', 'yellow', 'lime', 'sky-blue', 'purple', 'pink', 'white', 'light-gray', 'dark-gray'] as const
 export const descriptions = {
   normal: 'Click the checkmark if the text aligns with the color.',
-  hard: 'Checkmark if the bottom word is the color if what the top word says.',
+  hard: 'Checkmark if the top word describes the color of the bottom',
   pieman: "Perfect synergy! Text must match the other's color",
 }
 export const config = { normal: { award: 0.6, cap: 50 }, hard: { award: 0.9, cap: 75 }, pieman: { award: 1.2, cap: 120 } }

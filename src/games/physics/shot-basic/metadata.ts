@@ -3,9 +3,9 @@ import type { GameMetadata } from '../../../types/game.ts'
 
 export const metadata = {
   id: 'aim-shot',
-  name: 'Shot',
-  category: 'aim',
-  icon: categoryAppearance.aim.icon,
+  name: 'Shot Basic',
+  category: 'physics',
+  icon: categoryAppearance.physics.icon,
   description: "Can you shoot the ball to the target? Just like you do in billiards (if you're good)",
   status: 'available',
   scoringVersion: 1,
