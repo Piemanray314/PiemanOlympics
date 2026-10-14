@@ -90,8 +90,31 @@ test('public activity uses accepted ledger events, strips private fields and rem
   assert(!JSON.stringify(feed.data).includes('payload_hash'))
   assert(!JSON.stringify(feed.data).includes('record_json'))
   assert(!JSON.stringify(feed.data).includes('session_hash'))
+  for (const user of [undefined, first]) {
+    const recent = await f.request('/api/v1/recent-runs', 'GET', undefined, user)
+    assert.equal(recent.response.status, 200)
+    assert.equal(recent.response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(recent.response.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(recent.data, feed.data)
+  }
   assert.deepEqual((await f.request('/api/v1/submissions', 'POST', c.input, first)).data, c.data)
   assert.deepEqual((await f.request('/api/v1/activity')).data, feed.data)
+})
+
+test('both Home feed routes preserve host, preview, read-rate and anonymous write protections', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const paths = ['/api/v1/recent-runs', '/api/v1/activity']
+  for (const path of paths) {
+    assert.equal((await f.request(path, 'POST', {})).response.status, 401)
+    assert.equal((await f.app.fetch(new Request('https://unexpected.example' + path), {
+      ...f.env, APP_ENV: 'staging', PUBLIC_ORIGIN: 'https://stage.example', LOCAL_DEVELOPMENT: 'false',
+    })).status, 403)
+    assert.equal((await f.app.fetch(new Request(f.env.PUBLIC_ORIGIN + path), { ...f.env, APP_ENV: 'preview' })).status, 503)
+  }
+  await f.db.prepare('INSERT INTO rate_counters(bucket_key, window_start, count) VALUES (?, ?, 180)')
+    .bind('read:' + await hash('local'), Math.floor(Date.now() / 60000) * 60000).run()
+  for (const path of paths) assert.equal((await f.request(path)).response.status, 429)
 })
 
 test('current tickets reject missing evidence and policy downgrade without consuming a valid retry', async t => {

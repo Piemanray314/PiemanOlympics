@@ -49,7 +49,7 @@ test('Home reads uncached activity immediately and refreshes on page resume and 
   const f = fixture(t)
   f.start()
   assert.equal(f.requests.length, 1)
-  assert.equal(f.requests[0].path, '/api/v1/activity')
+  assert.equal(f.requests[0].path, '/api/v1/recent-runs')
   assert.equal(f.requests[0].options.cache, 'no-store')
   for (const event of ['focus', 'pageshow']) f.window.dispatchEvent(new Event(event))
   f.poll()
@@ -96,6 +96,23 @@ test('network failures recover on the next refresh', async t => {
   f.requests[1].resolve(Response.json(empty))
   await flush()
   assert.deepEqual(f.values, [empty])
+})
+
+test('an unexpected empty response is unavailable rather than erasing runs and can recover', async t => {
+  const f = fixture(t)
+  f.start()
+  f.requests[0].resolve(Response.json(empty))
+  await flush()
+  f.poll()
+  f.requests[1].resolve(new Response(null, { status: 204 }))
+  await flush()
+  assert.equal(f.errors(), 1)
+  assert.deepEqual(f.values, [empty])
+  f.poll()
+  assert.equal(f.requests[2].path, '/api/v1/recent-runs')
+  f.requests[2].resolve(Response.json(empty))
+  await flush()
+  assert.deepEqual(f.values, [empty, empty])
 })
 
 test('navigation or changed account statistics abort old reads and remove every refresh resource', async t => {

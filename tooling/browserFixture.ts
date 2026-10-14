@@ -86,6 +86,12 @@ const worker = createWorker({ discord: {
 const server = createServer(async (request, response) => {
   try {
     if (process.env.PO_TEST_REQUEST_LOG === 'true' && request.url?.startsWith('/api/')) process.stdout.write(`Fixture request: ${request.method} ${request.url.split('?')[0]}\n`)
+    // Reproduce an empty/intercepted legacy feed without changing real Worker responses.
+    if (process.env.PO_TEST_EMPTY_ACTIVITY === 'true' && request.method === 'GET' && request.url === '/api/v1/activity') {
+      response.writeHead(204)
+      response.end()
+      return
+    }
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
     const input = new Request(`${env.PUBLIC_ORIGIN}${request.url}`, {

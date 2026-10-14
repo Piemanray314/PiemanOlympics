@@ -9,7 +9,7 @@ export function startActivityRefresh(onResult: (result: ActivityResponse) => voi
     if (disposed || pending || document.visibilityState === 'hidden') return
     const controller = new AbortController()
     pending = controller
-    void api<ActivityResponse>('/api/v1/activity', { signal: controller.signal, cache: 'no-store' })
+    void api<ActivityResponse>('/api/v1/recent-runs', { signal: controller.signal, cache: 'no-store' })
       .then(data => { if (!disposed) onResult(data) })
       .catch(() => { if (!disposed) onError() })
       .finally(() => { if (pending === controller) pending = null })
