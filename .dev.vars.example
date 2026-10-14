@@ -1,3 +1,6 @@
 # Copy to .dev.vars for local OAuth testing. Never commit real secrets.
 DISCORD_CLIENT_ID=""
 DISCORD_CLIENT_SECRET=""
+# Optional local-only test channel webhook. Never reuse staging/production values.
+# Also pin its non-secret ID and opt in via wrangler.local.jsonc after db:local.
+DISCORD_RECORD_WEBHOOK_URL=""

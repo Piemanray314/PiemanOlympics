@@ -1,6 +1,7 @@
 import { validateRunEvidence } from './evidence.ts'
 import { evidenceStatements } from './evidenceHistory.ts'
-import type { Env } from './platform.ts'
+import type { Env, ExecutionContext } from './platform.ts'
+import { announcementStatements, dispatchAnnouncements, deliverAnnouncements, verificationStatement } from './recordAnnouncements.ts'
 import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
 import { gameConfig, reviewStatus, submissionFlags, validateSubmission } from './games.ts'
@@ -25,7 +26,7 @@ function writable(current: Session | null, request: Request) {
 
 export function createWorker(providers?: Record<string, Provider>) {
   return {
-    async fetch(request: Request, env: Env): Promise<Response> {
+    async fetch(request: Request, env: Env, context?: ExecutionContext): Promise<Response> {
       const url = new URL(request.url)
       if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/')) {
         return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 })
@@ -183,6 +184,7 @@ export function createWorker(providers?: Record<string, Provider>) {
               .bind(crypto.randomUUID(), action === 'mark-clean' ? 'clear-tags-state' : 'restore-tags-state', writtenAt, writtenAt, target, ...guard.bindings))
             if (!flags) statements.push(env.DB.prepare(`UPDATE submissions SET ${hold ? 'investigation_hold' : 'review_status'} = ? WHERE id = ? AND ${guard.sql}`)
               .bind(hold ? (action === 'hold-details' ? 1 : 0) : status, target, ...guard.bindings))
+            if (status === 'accepted') statements.push(...announcementStatements(env, target, writtenAt, guard))
             const [recorded] = await env.DB.batch(statements) as { meta: { changes: number } }[]
             assert(recorded.meta.changes === 1, 403, 'Moderator authorization changed. Reauthenticate and refresh.')
           } else if (url.pathname === '/api/v1/admin/players') {
@@ -202,6 +204,7 @@ export function createWorker(providers?: Record<string, Provider>) {
             ]) as { meta: { changes: number } }[]
             assert(recorded.meta.changes === 1, 403, 'Moderator authorization changed. Reauthenticate and refresh.')
           } else throw new HttpError(404, 'Endpoint unavailable')
+          dispatchAnnouncements(env, context)
           return json({ updated: true })
         }
         assert(current.status === 'active', 403, 'Account is suspended')
@@ -297,7 +300,9 @@ export function createWorker(providers?: Record<string, Provider>) {
                 AND (t.anti_cheat_version = 0 OR ? = 1)`)
               .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, null, JSON.stringify(submissionFlags(record)),
                 input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000, acceptedAt, minimumMs, record.antiCheatVersion ?? 0)
-            await env.DB.batch([insert, ...await evidenceStatements(env, id, current.player_id, record)])
+            await env.DB.batch([insert, ...await evidenceStatements(env, id, current.player_id, record),
+              ...verificationStatement(env, id, ticket?.anti_cheat_version === 1 && record.antiCheatVersion === 1),
+              ...announcementStatements(env, id, acceptedAt)])
           } catch {
             const duplicate = await lookup()
             assert(duplicate, 503, 'Submission could not be saved. Retry this run.')
@@ -305,6 +310,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           const saved = await lookup()
           assert(saved, 409, 'Ticket expired or is no longer eligible')
           assert(saved.payload_hash === payloadHash && saved.ticket_id === input.ticketId && saved.client_run_id === record.runId, 409, 'Ticket or run was submitted with a different result')
+          dispatchAnnouncements(env, context)
           return json(receipt(saved), saved.id === id ? 201 : 200)
         }
         throw new HttpError(404, 'Endpoint unavailable')
@@ -327,6 +333,7 @@ export function createWorker(providers?: Record<string, Provider>) {
         env.DB.prepare('DELETE FROM deletion_receipts WHERE expires_at <= ?').bind(now),
       ])
       await pruneDetails(env, now)
+      await deliverAnnouncements(env)
     },
   }
 }

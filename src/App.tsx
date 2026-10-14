@@ -14,7 +14,7 @@ import { ModerationPage } from './pages/ModerationPage.tsx'
 function currentPage() {
   if (window.location.hash.startsWith('#game/')) return 'game'
   if (window.location.hash.startsWith('#profile/')) return 'profile'
-  switch (window.location.hash) {
+  switch (window.location.hash.split('?')[0]) {
     case '#library': return 'library'
     case '#profile': return 'profile'
     case '#leaderboards': return 'leaderboards'
@@ -96,7 +96,7 @@ export default function App() {
         {page === 'home' && <HomePage />}
         {page === 'library' && <LibraryPage view={libraryView} onChange={setLibraryView} />}
         {page === 'profile' && <ProfilePage />}
-        {page === 'leaderboards' && <LeaderboardsPage />}
+        {page === 'leaderboards' && <LeaderboardsPage key={window.location.hash} />}
         {page === 'moderation' && <ModerationPage />}
         {page === 'privacy' && <PrivacyPage />}
         {page === 'terms' && <TermsPage />}
