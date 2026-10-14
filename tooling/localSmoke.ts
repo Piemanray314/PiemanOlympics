@@ -283,6 +283,12 @@ try {
     }
   }
   process.stdout.write('All 54 current-policy evidence submissions and receipt retries passed against native workerd/D1.\n')
+  const activity = await request('/api/v1/activity') as { runs: { id: string; gameRank: number }[]; records: { id: string; gameRank: number }[] }
+  assert.equal(activity.runs.length, 10)
+  assert.equal(activity.records.length, 10)
+  assert(activity.records.every(row => row.gameRank === 1))
+  assert.equal(new Set(activity.runs.map(row => row.id)).size, 10)
+  process.stdout.write('Home activity feeds, achievement snapshots and ten-row limits passed against native local D1.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
   for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)

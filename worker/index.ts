@@ -8,6 +8,7 @@ import type { RunRecord } from '../src/types/records.ts'
 import { leaderboard } from './leaderboards.ts'
 import { gamePercentiles } from './percentiles.ts'
 import { librarySummary } from './library.ts'
+import { activity } from './activity.ts'
 import { flagsClearedSql, flagStateActions } from './moderationFlags.ts'
 import { onlineGames } from './games.ts'
 import { moderatorWriteGuard } from './moderators.ts'
@@ -70,6 +71,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
           if (url.pathname === '/api/v1/game-percentiles') return json(await gamePercentiles(env, url))
           if (url.pathname === '/api/v1/library') return json(await librarySummary(env, url, current?.player_id ?? null))
+          if (url.pathname === '/api/v1/activity') return json(await activity(env))
           if (url.pathname === '/api/v1/player-rankings') return json(await playerRankings(env, url, current?.player_id))
           if (url.pathname === '/api/v1/players') return json(await searchPlayers(env, url.searchParams.get('query') ?? '', url.searchParams.get('exact') === 'true'))
           const profile = /^\/api\/v1\/players\/([a-f0-9-]{36})$/.exec(url.pathname)

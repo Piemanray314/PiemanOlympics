@@ -72,6 +72,28 @@ async function fixture() {
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 
+test('public activity uses accepted ledger events, strips private fields and remains stable on duplicate submissions', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const first = await f.player()
+  const second = await f.player()
+  const a = await f.submit(unity(10), first)
+  const b = await f.submit(unity(12), second)
+  const c = await f.submit(unity(5), first)
+  assert.equal(c.response.status, 201)
+  const feed = await f.request('/api/v1/activity')
+  assert.equal(feed.response.status, 200)
+  assert.equal(feed.response.headers.get('Cache-Control'), 'no-store')
+  const records = feed.data!.records as { id: string; gameRank: number }[]
+  assert.deepEqual(new Set(records.map(r => r.id)), new Set([a.data!.submissionId, b.data!.submissionId]))
+  assert(records.every(r => r.gameRank === 1))
+  assert(!JSON.stringify(feed.data).includes('payload_hash'))
+  assert(!JSON.stringify(feed.data).includes('record_json'))
+  assert(!JSON.stringify(feed.data).includes('session_hash'))
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', c.input, first)).data, c.data)
+  assert.deepEqual((await f.request('/api/v1/activity')).data, feed.data)
+})
+
 test('current tickets reject missing evidence and policy downgrade without consuming a valid retry', async t => {
   const f = await fixture()
   t.after(() => f.db.close())

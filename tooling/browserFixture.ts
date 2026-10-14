@@ -56,6 +56,17 @@ if (process.env.PO_TEST_RANKINGS === 'true') {
   }
 }
 const root = resolve('dist')
+if (process.env.PO_TEST_ACTIVITY === 'true') {
+  for (let i = 0; i < 13; i++) {
+    const id = crypto.randomUUID()
+    const record = { runId: crypto.randomUUID(), gameId: 'speed-unique', difficultyId: i % 2 ? 'hard' : 'normal', scoringVersion: 2, score: i, completedAt: new Date(now + i).toISOString() }
+    const raw = canonical(record)
+    await database.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at, record_json, payload_hash, impure, review_status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'accepted')`)
+      .bind(id, crypto.randomUUID(), player, record.runId, record.gameId, record.difficultyId, 2, i, now + i, raw, await hash(raw)).run()
+  }
+  await database.prepare('UPDATE player_profiles SET username = ? WHERE player_id = ?').bind('Recent_RecordsPlayer', player).run()
+}
 const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav' }
 const port = Number(process.env.PO_TEST_PORT ?? 8790)
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Invalid browser fixture port')

@@ -2,6 +2,19 @@
   max-width: 760px;
 }
 
+.home-activity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-5); }
+.home-activity .leaderboard-panel { min-width: 0; }
+.home-activity h2 { margin-bottom: 16px; }
+.home-activity .board-row { grid-template-columns: 44px minmax(0, 1fr); min-height: 112px; }
+.home-activity .leaderboard-player { font-weight: 600; flex-wrap: nowrap; }
+.home-activity .leaderboard-player > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-activity .overall-skill-rank { flex-shrink: 0; }
+.home-activity .activity-game-rank { margin-left: 6px; font-size: 0.75rem; font-weight: 400; color: var(--color-muted); }
+.home-activity .activity-game { display: inline-block; margin-top: 3px; font-size: 0.85rem; }
+@media (max-width: 760px) {
+  .home-activity { grid-template-columns: 1fr; }
+}
+
 .online-page label, .moderation-panel label {
   display: flex;
   flex-direction: column;

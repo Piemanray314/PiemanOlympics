@@ -93,7 +93,7 @@ nav a:hover { background: var(--color-hover-surface); border-color: var(--color-
 nav a[aria-current='page'] { background: var(--color-surface-blue); border-color: var(--color-blue-soft); }
 main { flex: 1; padding-block: var(--space-4) var(--space-8); }
 main:focus { outline: none; }
-.main-home { display: flex; align-items: center; padding-block: var(--space-6); }
+.main-home { display: flex; align-items: flex-start; padding-block: var(--space-4) var(--space-6); }
 .home-page { width: 100%; }
 .home-destinations { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .destination-card { display: block; min-width: 0; padding: var(--space-5); background: var(--color-surface); border: var(--border); border-top: 3px solid var(--color-blue-soft); border-radius: var(--radius-panel); text-decoration: none; }
