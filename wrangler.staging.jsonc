@@ -17,8 +17,8 @@
     "PUBLIC_ORIGIN": "https://piemanolympics-staging.piemanray.workers.dev",
     "LOCAL_DEVELOPMENT": "false",
     "SUBMISSIONS_ENABLED": "true",
-    "RECORD_ANNOUNCEMENTS_ENABLED": "false",
-    "DISCORD_RECORD_WEBHOOK_ID": ""
+    "RECORD_ANNOUNCEMENTS_ENABLED": "true",
+    "DISCORD_RECORD_WEBHOOK_ID": "1560048385879310479"
   },
   "d1_databases": [{
     "binding": "DB",

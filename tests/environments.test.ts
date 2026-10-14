@@ -12,6 +12,7 @@ function readyConfigs() {
 test('Discord announcement configs require distinct environment pins and never inline webhook secrets', () => {
   const configs = loadConfigs()
   configs.staging.vars!.RECORD_ANNOUNCEMENTS_ENABLED = 'true'
+  configs.staging.vars!.DISCORD_RECORD_WEBHOOK_ID = ''
   assert.throws(() => validateConfigs(configs), /pin the approved/)
   configs.staging.vars!.DISCORD_RECORD_WEBHOOK_ID = '111111111111111111'
   validateConfigs(configs)
