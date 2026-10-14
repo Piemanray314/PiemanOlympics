@@ -11,9 +11,9 @@ const record = (gameId: string, details: object = {}, difficultyId = 'normal', s
 test('every registered game has an explicitly audited duration policy', () => {
   const ids = [
     'speed-unity', 'speed-unique', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'speed-match-pairs', 'speed-match-remove',
-    'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound',
+    'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot', 'reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound',
     'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution',
-    'focus-jumble', 'focus-cups', 'focus-counting', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing',
+    'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing',
   ]
   assert.deepEqual(onlineGames.map(g => g.metadata.id).sort(), ids.sort())
 })

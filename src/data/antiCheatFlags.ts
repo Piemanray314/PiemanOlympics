@@ -102,7 +102,7 @@ export function behavioralFlags(r: RunRecord): RunFlag[] {
       flag(count(10, true) >= 40 || dt.length >= 1 && quartile(dt, 0.75) - quartile(dt, 0.25) < 40, 'likely-cheated')
     }
   }
-  if (r.gameId.startsWith('aim-') && r.gameId !== 'aim-tracking') {
+  if (r.gameId.startsWith('aim-') && !['aim-tracking', 'aim-shot'].includes(r.gameId)) {
     flag(clicks.length >= 10 && range(dt) < 25, 'suspicious')
     flag(clicks.length >= 10 && range(dt) < 15, 'likely-cheated')
     if (e.center && e.center[1] > 0) {
@@ -139,6 +139,16 @@ export function behavioralFlags(r: RunRecord): RunFlag[] {
   if (r.gameId === 'focus-cups') {
     const answers = e.answers ?? []
     flag(answers.some((row, i) => i >= 2 && row[0] > 17 && answers.slice(i - 2, i + 1).every(a => a[0] > 15 && a[1] > 10000)), 'suspicious')
+  }
+  if (r.gameId === 'focus-flexibility' && r.score >= 20) {
+    const attempts = d.attempts as { responseMs: number; position: [number, number] }[]
+    const positions = new Set(attempts.map(a => JSON.stringify(a.position)))
+    flag(positions.size <= 4, 'likely-cheated')
+    for (let i = 9; i < attempts.length; i++) {
+      const average = attempts.slice(i - 9, i + 1).reduce((sum, a) => sum + a.responseMs, 0) / 10
+      flag(average < 120, 'likely-cheated')
+      flag(average < 150, 'suspicious')
+    }
   }
   if (r.gameId === 'color-imposter') {
     flag(mode === 'pieman' && r.score >= 40 && range(dt) < 200, 'likely-cheated')

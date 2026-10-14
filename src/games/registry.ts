@@ -1,4 +1,6 @@
 import type { GameMetadata } from '../types/game.ts'
+import { metadata as flexibility } from './focus/flexibility/metadata.ts'
+import { metadata as shot } from './aim/shot/metadata.ts'
 import { metadata as simple } from './reaction/simple/metadata.ts'
 import { metadata as quadrant } from './reaction/quadrant/metadata.ts'
 import { metadata as circles } from './reaction/circles/metadata.ts'
@@ -50,6 +52,7 @@ export const gameRegistry: readonly GameMetadata[] = [
   tracking,
   precision,
   range,
+  shot,
   numbers,
   position,
   grid,
@@ -57,6 +60,7 @@ export const gameRegistry: readonly GameMetadata[] = [
   jumble,
   cups,
   counting,
+  flexibility,
   imposter,
   replicate,
   lightness,
