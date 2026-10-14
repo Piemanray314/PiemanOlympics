@@ -2,3 +2,4 @@
 .advanced-ball-white { fill: #ffffff; }
 .advanced-ball-red { fill: #d1263a; }
 .advanced-ball-orange { fill: #f8c594; }
+.advanced-guide { stroke: #173b59; stroke-width: 0.003; opacity: 0.6; pointer-events: none; }

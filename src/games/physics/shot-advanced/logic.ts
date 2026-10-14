@@ -3,8 +3,8 @@ import type { Area, Point } from '../shared/geometry.ts'
 import { landscape } from '../shared/geometry.ts'
 import { emptyRun, roundScore } from '../shared/run.ts'
 import type { Difficulty, RunState } from '../shared/run.ts'
-import { BALL_RADIUS, clampDrag, motion } from '../shared/shotControl.ts'
-import { positionsAt, simulate } from './physics.ts'
+import { clampDrag, motion } from '../shared/shotControl.ts'
+import { ballRadius, positionsAt, simulate } from './physics.ts'
 import type { Simulation } from './physics.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
@@ -24,23 +24,25 @@ export function score(wins: number, difficulty: Difficulty) {
   const raw = wins * award
   return roundScore(Math.min(raw, soft) + Math.max(0, raw - soft) / 10, cap)
 }
-export function outcome(simulation: Pick<Simulation, 'reds' | 'orangeHit' | 'cushionsBeforeSecond'>, difficulty: Difficulty, lives: number) {
-  if (simulation.orangeHit) return { win: false, lives, reason: 'orange' as Reason }
-  if (simulation.reds.length === 0) return { win: false, lives, reason: 'miss' as Reason }
-  const nextLives = lives - (simulation.reds.length === 1 && difficulty !== 'normal' ? 1 : 0)
-  const win = simulation.reds.length === 2 && (difficulty !== 'pieman' || simulation.cushionsBeforeSecond >= 3)
+export function outcome(simulation: Pick<Simulation, 'reds' | 'orangeHit' | 'cushionsBeforeSecond'>, difficulty: Difficulty, lives: number, version: number = metadata.scoringVersion) {
+  if (version === 1 && simulation.orangeHit) return { win: false, lives, reason: 'orange' as Reason }
+  if (version === 1 && simulation.reds.length === 0) return { win: false, lives, reason: 'miss' as Reason }
+  const lostLife = simulation.orangeHit || simulation.reds.length === 0 || simulation.reds.length === 1 && difficulty !== 'normal'
+  const nextLives = lives - Number(lostLife)
+  const win = !simulation.orangeHit && simulation.reds.length === 2 && (difficulty !== 'pieman' || simulation.cushionsBeforeSecond >= 3)
   return { win, lives: nextLives, reason: nextLives === 0 ? 'lives' as Reason : null }
 }
 export function spawnBalls(area: Area, random = Math.random): Point[] {
+  const radius = ballRadius()
   const white = { x: area.width * (0.25 + random() / 2), y: area.height * (0.25 + random() / 2) }
   const balls = [white]
   for (let i = 1; i < 4; i++) {
     let chosen: Point | undefined
     for (let n = 0; n < 128; n++) {
       const p = { x: 0.125 + random() * (area.width - 0.25), y: 0.125 + random() * (area.height - 0.25) }
-      if (balls.every(b => Math.hypot(p.x - b.x, p.y - b.y) >= 4 * BALL_RADIUS)) { chosen = p; break }
+      if (balls.every(b => Math.hypot(p.x - b.x, p.y - b.y) >= 4 * radius)) { chosen = p; break }
     }
-    chosen ??= [{ x: 0.125, y: 0.125 }, { x: area.width - 0.125, y: 0.125 }, { x: 0.125, y: area.height - 0.125 }, { x: area.width - 0.125, y: area.height - 0.125 }].find(p => balls.every(b => Math.hypot(p.x - b.x, p.y - b.y) >= 4 * BALL_RADIUS))!
+    chosen ??= [{ x: 0.125, y: 0.125 }, { x: area.width - 0.125, y: 0.125 }, { x: 0.125, y: area.height - 0.125 }, { x: area.width - 0.125, y: area.height - 0.125 }].find(p => balls.every(b => Math.hypot(p.x - b.x, p.y - b.y) >= 4 * radius))!
     balls.push(chosen)
   }
   return balls

@@ -83,12 +83,16 @@ test('Shot Advanced validates raw collisions in every mode, preserves points, st
   t.after(() => f.db.close())
   const user = await f.player()
   for (const difficulty of ['normal', 'hard', 'pieman'] as const) {
-    const initialBalls = [{ x: 0.6, y: 0.5 }, { x: 0.9, y: 0.53 }, { x: 1.076, y: 0.212 }, { x: 0.3, y: 0.8 }]
+    const initialBalls = [{ x: 0.64332, y: 0.629775 }, { x: 1.147414, y: 0.343254 }, { x: 0.943103, y: 0.427265 }, { x: 0.430412, y: 0.590468 }]
     let s = { ...advancedTransition({ ...advancedInitial, difficulty }, { type: 'start', now: 0, area: { width: 1.5, height: 1 } }), balls: initialBalls, initialBalls }
-    s = advancedTransition(s, { type: 'shoot', now: 100, drag: { x: -0.5, y: 0 } })
+    s = advancedTransition(s, { type: 'shoot', now: 100, drag: { x: -0.350131, y: 0.40288 } })
     s = advancedTransition(s, { type: 'tick', now: 3000 })
-    s = advancedTransition(s, { type: 'shoot', now: 3500, drag: { x: 0.001, y: 0 } })
-    s = advancedTransition(s, { type: 'tick', now: 6000 })
+    for (const now of [3500, 6500, 9500]) {
+      s = advancedTransition(s, { type: 'shoot', now, drag: { x: 0.001, y: 0 } })
+      s = advancedTransition(s, { type: 'tick', now: now + 2500 })
+    }
+    assert.equal(s.phase, 'final')
+    assert.equal(s.lives, 0)
     const raw = advancedResult(s)
     const record = { ...raw, runId: crypto.randomUUID(), completedAt: new Date().toISOString(), antiCheatVersion: 1 as const }
     const submitted = await f.submitCurrent(record, user)
@@ -103,7 +107,7 @@ test('Shot Advanced validates raw collisions in every mode, preserves points, st
     const forged = structuredClone(record)
     forged.details.shots[1].atMs = 101
     assert.throws(() => validateSubmission(forged))
-    assert.equal((await f.request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=1&period=all-time`)).response.status, 200)
+    assert.equal((await f.request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}&period=all-time`)).response.status, 200)
   }
 })
 

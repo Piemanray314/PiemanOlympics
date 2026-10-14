@@ -8,7 +8,7 @@ export const metadata = {
   icon: categoryAppearance.physics.icon,
   description: 'Can you shoot the ball beyond a simple target? Calculated. No spins though :(',
   status: 'available',
-  scoringVersion: 1,
+  scoringVersion: 2,
   scorePrecision: 1,
   scoreHighlight: [48, 75, 100],
 } as const satisfies GameMetadata
