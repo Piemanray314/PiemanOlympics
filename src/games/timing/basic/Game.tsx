@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TimingShell, TimingMenu, TimingHud, TimingResults, TimingInterrupted, TimingSurface } from '../shared/TimingUI'
 import { useTimingClock, useTimingInterruption } from '../shared/useTimingClock'
@@ -8,7 +9,7 @@ import { averageError, descriptions, duration, initialState, MARKER_POSITION, ma
 import { recordRules, result } from './records.ts'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useTimingRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useTimingRun(initialState, transition, recordRules, result, observe)
   const lane = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 1000, height: 300 })
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])

@@ -72,7 +72,7 @@ export function saveGameRecord<R extends RunRecord>(
 ): SaveOutcome {
   if (!isRunRecord(record) || !rules.validate(record) || record.gameId !== rules.gameId || !storage) return 'failed'
   const flags = recordFlags(record)
-  if (flags.length) record = { ...record, flags }
+  if (flags.length || record.antiCheatVersion === 1) record = { ...record, flags }
   const { records, available } = loadGameRecords(rules, storage)
   if (!available) return 'failed'
   if (records.some((r) => r.runId === record.runId)) return 'duplicate'

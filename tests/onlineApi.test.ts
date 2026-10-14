@@ -1,3 +1,4 @@
+import { evidenceFixture } from '../tooling/evidenceFixture.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyMigrations } from '../tooling/migrations.ts'
@@ -9,6 +10,8 @@ import { periodBounds } from '../worker/leaderboards.ts'
 import type { Env } from '../worker/platform.ts'
 import type { RunRecord } from '../src/types/records.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
+import { AUTHORIZATION_VERSION, AUTHORIZATION_READY_MS } from '../src/data/rankedAuthorization.ts'
+import { minimumRunDuration } from '../worker/runDuration.ts'
 import { finalScore } from '../src/games/speed/unique/logic.ts'
 import { reactionAwardTenths, finalScore as reactionFinalScore } from '../src/games/reaction/simple/logic.ts'
 
@@ -18,7 +21,7 @@ function unity(boards = 10, mode = 'normal'): RunRecord {
 async function fixture() {
   const db = new LocalDatabase()
   applyMigrations(db.database)
-  const env: Env = { DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
+  const env: Env = { APP_ENV: 'local', DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
   const app = createWorker({ discord: {
     authorizationUrl: (state, callback) => `${callback}?state=${state}&code=identity-a`,
     identify: async code => ({ subject: code, displayName: `Player ${code}`, avatarUrl: null }),
@@ -29,13 +32,13 @@ async function fixture() {
     const csrf = randomToken()
     const now = Date.now()
     await db.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(id, 'Test player', now, now).run()
-    await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', id, now).run()
+    await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : id, now).run()
     await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
-    if (moderator) await db.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(id).run()
     return { id, token, csrf }
   }
   async function request(path: string, method = 'GET', input?: unknown, user?: Awaited<ReturnType<typeof player>>, extra?: Record<string, string>) {
+    if (path === '/api/v1/runs') input = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...input as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
       headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
@@ -43,15 +46,222 @@ async function fixture() {
     const data = response.headers.get('Content-Type')?.includes('json') ? await response.json() as Record<string, unknown> : null
     return { response, data }
   }
+  async function authorize(ticketId: unknown, record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
+    assert.equal((await request('/api/v1/runs/claim', 'POST', { ticketId }, user)).response.status, 200)
+    // Disposable SQLite fixture advances ticket age without waiting through
+    // physical gameplay. Real elapsed validation is exercised separately below.
+    await db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - minimumRunDuration(record) - 10, ticketId).run()
+  }
   async function submit(record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
     const issued = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
     assert.equal(issued.response.status, 201)
+    await authorize(issued.data!.ticketId, record, user)
     const input = { ticketId: issued.data!.ticketId, record }
     return { input, ...await request('/api/v1/submissions', 'POST', input, user) }
   }
-  return { db, env, app, player, request, submit }
+  async function submitCurrent(record: RunRecord, user: Awaited<ReturnType<typeof player>>) {
+    const issued = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+    assert.equal(issued.response.status, 201)
+    await authorize(issued.data!.ticketId, record, user)
+    await db.prepare('UPDATE run_tickets SET anti_cheat_version = 1 WHERE id = ?').bind(issued.data!.ticketId).run()
+    const input = { ticketId: issued.data!.ticketId, record }
+    const saved = await request('/api/v1/submissions', 'POST', input, user)
+    return { input, ...saved }
+  }
+  return { db, env, app, player, request, submit, authorize, submitCurrent }
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+
+test('public activity uses accepted ledger events, strips private fields and remains stable on duplicate submissions', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const first = await f.player()
+  const second = await f.player()
+  const a = await f.submit(unity(10), first)
+  const b = await f.submit(unity(12), second)
+  const c = await f.submit(unity(5), first)
+  assert.equal(c.response.status, 201)
+  const feed = await f.request('/api/v1/activity')
+  assert.equal(feed.response.status, 200)
+  assert.equal(feed.response.headers.get('Cache-Control'), 'no-store')
+  const records = feed.data!.records as { id: string; gameRank: number }[]
+  assert.deepEqual(new Set(records.map(r => r.id)), new Set([a.data!.submissionId, b.data!.submissionId]))
+  assert(records.every(r => r.gameRank === 1))
+  assert(!JSON.stringify(feed.data).includes('payload_hash'))
+  assert(!JSON.stringify(feed.data).includes('record_json'))
+  assert(!JSON.stringify(feed.data).includes('session_hash'))
+  for (const user of [undefined, first]) {
+    const recent = await f.request('/api/v1/recent-runs', 'GET', undefined, user)
+    assert.equal(recent.response.status, 200)
+    assert.equal(recent.response.headers.get('Cache-Control'), 'no-store')
+    assert.equal(recent.response.headers.get('Content-Type'), 'application/json')
+    assert.deepEqual(recent.data, feed.data)
+  }
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', c.input, first)).data, c.data)
+  assert.deepEqual((await f.request('/api/v1/activity')).data, feed.data)
+})
+
+test('both Home feed routes preserve host, preview, read-rate and anonymous write protections', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const paths = ['/api/v1/recent-runs', '/api/v1/activity']
+  for (const path of paths) {
+    assert.equal((await f.request(path, 'POST', {})).response.status, 401)
+    assert.equal((await f.app.fetch(new Request('https://unexpected.example' + path), {
+      ...f.env, APP_ENV: 'staging', PUBLIC_ORIGIN: 'https://stage.example', LOCAL_DEVELOPMENT: 'false',
+    })).status, 403)
+    assert.equal((await f.app.fetch(new Request(f.env.PUBLIC_ORIGIN + path), { ...f.env, APP_ENV: 'preview' })).status, 503)
+  }
+  await f.db.prepare('INSERT INTO rate_counters(bucket_key, window_start, count) VALUES (?, ?, 180)')
+    .bind('read:' + await hash('local'), Math.floor(Date.now() / 60000) * 60000).run()
+  for (const path of paths) assert.equal((await f.request(path)).response.status, 429)
+})
+
+test('current tickets reject missing evidence and policy downgrade without consuming a valid retry', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const { record } = await evidenceFixture('speed/spam')
+  const issued = await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: record.difficultyId, scoringVersion: record.scoringVersion }, user)
+  await f.authorize(issued.data!.ticketId, record, user)
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 1 WHERE id = ?').bind(issued.data!.ticketId).run()
+  for (const invalid of [{ ...record, telemetry: undefined }, { ...record, antiCheatVersion: undefined }]) {
+    assert.equal((await f.request('/api/v1/submissions', 'POST', { ticketId: issued.data!.ticketId, record: invalid }, user)).response.status, 400)
+    assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 0)
+  }
+  const input = { ticketId: issued.data!.ticketId, record }
+  const saved = await f.request('/api/v1/submissions', 'POST', input, user)
+  assert.equal(saved.response.status, 201)
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', input, user)).data, saved.data)
+})
+
+test('every new collector submits server-validated evidence in all difficulties, without trusting client flags', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  for (const game of ['speed/match-remove', 'speed/spam', 'speed/rotation', 'speed/alternate', 'speed/compare', 'aim/speed-aim', 'aim/precision', 'aim/range', 'aim/tracking', 'memory/numbers', 'memory/position', 'memory/grid', 'memory/absolution', 'focus/cups', 'color/imposter', 'timing/basic', 'timing/stopwatch', 'timing/metronome']) {
+    const user = await f.player()
+    for (const mode of ['normal', 'hard', 'pieman']) {
+      const { record } = await evidenceFixture(game, mode)
+      record.flags = ['likely-cheated']
+      const saved = await f.submitCurrent(record, user)
+      assert.equal(saved.response.status, 201, `${game}/${mode}: ${saved.data?.error}`)
+      assert.deepEqual((await f.request('/api/v1/submissions', 'POST', saved.input, user)).data, saved.data)
+      const row = await f.db.prepare('SELECT record_json FROM submissions WHERE id = ?').bind(saved.data!.submissionId).first<{ record_json: string }>()
+      assert.deepEqual(JSON.parse(row!.record_json).telemetry, record.telemetry)
+      assert.equal(JSON.parse(row!.record_json).flags, undefined)
+    }
+  }
+})
+
+test('Position triples retroactively flag all relevant runs, retain receipt hashes and honor moderator tag clearing', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const moderator = await f.player(true)
+  const inputs = []
+  for (let i = 0; i < 3; i++) {
+    const { record } = await evidenceFixture('memory/position')
+    const saved = await f.submitCurrent(record, user)
+    assert.equal(saved.response.status, 201)
+    inputs.push(saved)
+  }
+  assert.equal((await f.db.prepare('SELECT lifetime_games FROM player_statistics WHERE player_id = ?').bind(user.id).first<{ lifetime_games: number }>())!.lifetime_games, 3)
+  const rows = await f.db.prepare('SELECT behavior_flags FROM submissions WHERE player_id = ?').bind(user.id).all<{ behavior_flags: string }>()
+  assert.equal(rows.results.length, 3)
+  assert(rows.results.every(r => r.behavior_flags === '["suspicious"]'))
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', inputs[0].input, user)).data, inputs[0].data)
+  const queue = await f.request('/api/v1/admin/submissions?status=accepted&flag=suspicious', 'GET', undefined, moderator)
+  assert.equal((queue.data!.submissions as unknown[]).length, 3)
+  await f.request('/api/v1/admin/submissions', 'POST', { id: inputs[0].data!.submissionId, action: 'mark-clean', reason: 'Reviewed telemetry' }, moderator)
+  const cleaned = await f.request('/api/v1/admin/submissions?status=accepted&flag=suspicious', 'GET', undefined, moderator)
+  assert.equal((cleaned.data!.submissions as unknown[]).length, 2)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM run_evidence').first<{ n: number }>())!.n, 3)
+})
+
+test('concurrent perfect Timing runs flag both once; retries are stable and evidence failure rolls back the ledger', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const records = await Promise.all([evidenceFixture('timing/metronome'), evidenceFixture('timing/metronome')])
+  const saved = await Promise.all(records.map(({ record }) => f.submitCurrent(record, user)))
+  assert(saved.every(r => r.response.status === 201))
+  const rows = await f.db.prepare('SELECT behavior_flags FROM submissions WHERE player_id = ?').bind(user.id).all<{ behavior_flags: string }>()
+  assert(rows.results.every(r => r.behavior_flags === '["suspicious"]'))
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM run_evidence').first<{ n: number }>())!.n, 2)
+  const retries = await Promise.all(Array.from({ length: 6 }, () => f.request('/api/v1/submissions', 'POST', saved[0].input, user)))
+  assert(retries.every(r => r.response.status === 200))
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM run_evidence').first<{ n: number }>())!.n, 2)
+  f.db.database.exec(`CREATE TRIGGER fail_evidence BEFORE INSERT ON run_evidence BEGIN SELECT RAISE(ABORT, 'test evidence failure'); END;`)
+  const failed = await f.submitCurrent((await evidenceFixture('timing/metronome')).record, user)
+  assert.equal(failed.response.status, 503)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 2)
+})
+
+test('ranked claims are atomic, idempotent, session-bound and cannot reset issuance time', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const other = await f.player()
+  const issued = await f.request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 }, user)
+  assert.equal(issued.data!.authorizationVersion, 1)
+  assert.ok(Number(issued.data!.readyForMs) <= AUTHORIZATION_READY_MS)
+  const input = { ticketId: issued.data!.ticketId }
+  const original = await f.db.prepare('SELECT issued_at FROM run_tickets WHERE id = ?').bind(input.ticketId).first<{ issued_at: number }>()
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, other)).response.status, 409)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, user, { 'X-CSRF-Token': 'bad' })).response.status, 403)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, user, { Origin: 'https://evil.example' })).response.status, 403)
+  const claims = await Promise.all(Array.from({ length: 8 }, () => f.request('/api/v1/runs/claim', 'POST', input, user)))
+  assert.ok(claims.every(r => r.response.status === 200))
+  assert.equal(new Set(claims.map(r => r.data!.claimedAt)).size, 1)
+  assert.equal((await f.db.prepare('SELECT issued_at FROM run_tickets WHERE id = ?').bind(input.ticketId).first<{ issued_at: number }>())!.issued_at, original!.issued_at)
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 10, input.ticketId).run()
+  const retry = await f.request('/api/v1/runs/claim', 'POST', input, user)
+  assert.equal(retry.response.status, 200)
+  assert.equal(retry.data!.claimedAt, claims[0].data!.claimedAt)
+  await f.db.prepare('UPDATE run_tickets SET expires_at = 0 WHERE id = ?').bind(input.ticketId).run()
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', input, user)).response.status, 409)
+})
+
+test('unclaimed and expired authorizations fail; premature submissions never consume a receipt', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const record = unity()
+  const issue = () => f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2 }, user)
+  assert.equal((await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2, authorizationVersion: 0 }, user)).response.status, 409)
+  const expired = await issue()
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - AUTHORIZATION_READY_MS - 1, expired.data!.ticketId).run()
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId: expired.data!.ticketId }, user)).response.status, 409)
+  const issued = await issue()
+  const input = { ticketId: issued.data!.ticketId, record }
+  assert.equal((await f.request('/api/v1/submissions', 'POST', input, user)).response.status, 409)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId: input.ticketId }, user)).response.status, 200)
+  const premature = await f.request('/api/v1/submissions', 'POST', input, user)
+  assert.equal(premature.response.status, 400)
+  assert.match(String(premature.data!.error), /minimum possible duration/)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) n FROM submissions').first<{ n: number }>())!.n, 0)
+  await f.db.prepare('UPDATE run_tickets SET anti_cheat_version = 0, issued_at = ? WHERE id = ?').bind(Date.now() - 40000, input.ticketId).run()
+  const valid = await f.request('/api/v1/submissions', 'POST', input, user)
+  assert.equal(valid.response.status, 201)
+  await f.db.prepare('DELETE FROM run_tickets WHERE id = ?').bind(input.ticketId).run()
+  assert.deepEqual((await f.request('/api/v1/submissions', 'POST', input, user)).data, valid.data)
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ...input, record: unity(11) }, user)).response.status, 409)
+})
+
+test('legacy outstanding tickets retain compatibility but the API never issues new legacy tickets', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  const ticketId = crypto.randomUUID()
+  const record = unity()
+  const now = Date.now()
+  await f.db.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(ticketId, user.id, await hash(user.token), record.gameId, record.difficultyId, record.scoringVersion, now, now + 86400000).run()
+  const row = await f.db.prepare('SELECT authorization_version, claimed_at FROM run_tickets WHERE id = ?').bind(ticketId).first()
+  assert.deepEqual({ ...row }, { authorization_version: 0, claimed_at: null })
+  assert.equal((await f.request('/api/v1/submissions', 'POST', { ticketId, record }, user)).response.status, 201)
+  assert.equal((await f.request('/api/v1/runs/claim', 'POST', { ticketId }, user)).response.status, 409)
+})
 
 test('all Color difficulties submit validated runs once and strip extra raw fields', async t => {
   const f = await fixture()
@@ -189,6 +399,7 @@ test('impossible score attempts are rejected, privately flagged once, ticket-bou
   const attempts = (await f.request('/api/v1/admin/run-attempts', 'GET', undefined, moderator)).data!.attempts as { reason: string }[]
   assert.equal(attempts.length, 1)
   assert.deepEqual(JSON.parse(attempts[0].reason).flags, ['likely-cheated', 'impure'])
+  await f.authorize(issued.data!.ticketId, record, user)
   const valid = await f.request('/api/v1/submissions', 'POST', { ...input, record }, user)
   assert.equal(valid.response.status, 201)
   const capped = { ...record, gameId: 'memory-grid', scoringVersion: 1, score: 97 }
@@ -280,6 +491,7 @@ test('flagged accepted receipts are idempotent, concurrent and conflict safe', a
   const user = await f.player()
   const record = unity(200)
   const ticket = await f.request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: 'normal', scoringVersion: 2 }, user)
+  await f.authorize(ticket.data!.ticketId, record, user)
   const input = { ticketId: ticket.data!.ticketId, record }
   const requests = await Promise.all(Array.from({ length: 10 }, () => f.request('/api/v1/submissions', 'POST', input, user)))
   assert.ok(requests.every(value => [200, 201].includes(value.response.status)))

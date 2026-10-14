@@ -1,3 +1,5 @@
+import { validateRunEvidence } from './evidence.ts'
+import { evidenceStatements } from './evidenceHistory.ts'
 import type { Env } from './platform.ts'
 import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
@@ -6,6 +8,12 @@ import type { RunRecord } from '../src/types/records.ts'
 import { leaderboard } from './leaderboards.ts'
 import { gamePercentiles } from './percentiles.ts'
 import { librarySummary } from './library.ts'
+import { activity } from './activity.ts'
+import { flagsClearedSql, flagStateActions } from './moderationFlags.ts'
+import { onlineGames } from './games.ts'
+import { moderatorWriteGuard } from './moderators.ts'
+import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
+import { minimumRunDuration } from './runDuration.ts'
 import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
@@ -51,6 +59,10 @@ export function createWorker(providers?: Record<string, Provider>) {
           const readKey = current?.player_id ?? await hash(request.headers.get('CF-Connecting-IP') ?? 'local')
           if (env.READ_LIMIT) assert((await env.READ_LIMIT.limit({ key: readKey })).success, 429, 'Too many reads')
           await rateLimit(env, `read:${readKey}`, 180, now)
+          if (url.pathname.startsWith('/api/v1/admin/')) {
+            requireSession(current)
+            assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
+          }
           if (url.pathname === '/api/v1/me') {
             const identities = current ? (await env.DB.prepare('SELECT provider_key AS provider FROM player_identities WHERE player_id = ?').bind(current.player_id).all()).results : []
             return json({ player: current ? { ...await playerProfile(env, current.player_id, true), moderator: !!current.moderator } : null,
@@ -59,6 +71,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
           if (url.pathname === '/api/v1/game-percentiles') return json(await gamePercentiles(env, url))
           if (url.pathname === '/api/v1/library') return json(await librarySummary(env, url, current?.player_id ?? null))
+          if (url.pathname === '/api/v1/recent-runs' || url.pathname === '/api/v1/activity') return json(await activity(env))
           if (url.pathname === '/api/v1/player-rankings') return json(await playerRankings(env, url, current?.player_id))
           if (url.pathname === '/api/v1/players') return json(await searchPlayers(env, url.searchParams.get('query') ?? '', url.searchParams.get('exact') === 'true'))
           const profile = /^\/api\/v1\/players\/([a-f0-9-]{36})$/.exec(url.pathname)
@@ -69,18 +82,29 @@ export function createWorker(providers?: Record<string, Provider>) {
             requireSession(current)
             assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
             const status = url.searchParams.get('status') ?? 'pending-review'
-            assert(['pending-review', 'accepted', 'rejected', 'hidden'].includes(status), 400, 'Invalid review status')
+            assert(['all', 'pending-review', 'accepted', 'rejected', 'hidden'].includes(status), 400, 'Invalid review status')
             const offset = Number(url.searchParams.get('cursor') ?? 0)
             const flagged = url.searchParams.get('flagged') === 'true'
+            const flag = url.searchParams.get('flag') ?? (flagged ? 'any' : 'all')
+            assert(['all', 'any', 'impure', 'suspicious', 'likely-cheated'].includes(flag), 400, 'Invalid flag')
+            const gameId = url.searchParams.get('gameId') ?? ''
+            assert(!gameId || onlineGames.some(game => game.metadata.id === gameId), 400, 'Invalid game')
             assert(Number.isSafeInteger(offset) && offset >= 0 && offset <= 10000, 400, 'Invalid cursor')
-            const rows = await env.DB.prepare(`SELECT s.*, p.display_name FROM submissions s JOIN players p ON p.id = s.player_id
-              WHERE s.review_status = ? ${flagged ? "AND s.run_flags != '[]'" : ''} ORDER BY s.accepted_at ASC, s.id ASC LIMIT 51 OFFSET ?`).bind(status, offset).all()
-            return json({ submissions: rows.results.slice(0, 50), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
+            const flagFilter = flag === 'all' ? '1' : `${flagsClearedSql} = 0 AND ${flag === 'any'
+              ? "(s.run_flags != '[]' OR s.behavior_flags != '[]' OR s.impure = 1 OR s.moderation_flag IS NOT NULL)"
+              : flag === 'impure' ? "(s.impure = 1 OR EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = 'impure'))"
+                : '(EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = ?) OR EXISTS(SELECT 1 FROM json_each(s.behavior_flags) WHERE value = ?))'} `
+            const rows = await env.DB.prepare(`SELECT s.*, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
+              FROM submissions s JOIN player_profiles n ON n.player_id = s.player_id LEFT JOIN run_evidence ev ON ev.submission_id = s.id
+              WHERE (? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})
+              ORDER BY s.accepted_at DESC, s.id DESC LIMIT 51 OFFSET ?`)
+              .bind(status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset).all()
+            return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
           }
           if (url.pathname === '/api/v1/admin/run-attempts') {
             requireSession(current)
             assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
-            const rows = await env.DB.prepare("SELECT target_player_id, reason, created_at FROM moderation_actions WHERE action = 'likely-cheated-attempt' ORDER BY created_at DESC, id DESC LIMIT 50").all()
+            const rows = await env.DB.prepare("SELECT a.id, a.target_player_id, n.username AS display_name, a.reason, a.created_at FROM moderation_actions a LEFT JOIN player_profiles n ON n.player_id = a.target_player_id WHERE a.action = 'likely-cheated-attempt' ORDER BY a.created_at DESC, a.id DESC LIMIT 50").all()
             return json({ attempts: rows.results })
           }
           throw new HttpError(404, 'Endpoint unavailable')
@@ -99,7 +123,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(input.confirm === 'delete-account', 400, 'Confirm account deletion')
           await env.DB.batch([
             env.DB.prepare('INSERT INTO deletion_receipts(player_id, deleted_at, expires_at) VALUES (?, ?, ?)').bind(current.player_id, now, now + 31 * 86400000),
-            env.DB.prepare('DELETE FROM rate_counters WHERE bucket_key IN (?, ?, ?, ?, ?)').bind(`runs:${current.player_id}`, `submit:${current.player_id}`, `auth:${current.player_id}`, `read:${current.player_id}`, `username:${current.player_id}`),
+            env.DB.prepare('DELETE FROM rate_counters WHERE bucket_key IN (?, ?, ?, ?, ?, ?, ?)').bind(`runs:${current.player_id}`, `claims:${current.player_id}`, `submit:${current.player_id}`, `auth:${current.player_id}`, `read:${current.player_id}`, `username:${current.player_id}`, `moderate:${current.player_id}`),
             env.DB.prepare('DELETE FROM moderation_actions WHERE actor_id = ?').bind(current.player_id),
             env.DB.prepare('DELETE FROM players WHERE id = ?').bind(current.player_id),
           ])
@@ -132,43 +156,51 @@ export function createWorker(providers?: Record<string, Provider>) {
         if (url.pathname.startsWith('/api/v1/admin/') && request.method === 'POST') {
           assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
           recent(current, now)
+          await rateLimit(env, `moderate:${current.player_id}`, 60, now)
           const input = await body(request)
           assert(typeof input.reason === 'string' && input.reason.trim().length > 0 && input.reason.length <= 300, 400, 'A short moderation reason is required')
           const target = String(input.id ?? '')
           const action = String(input.action ?? '')
           if (url.pathname === '/api/v1/admin/submissions') {
-            if (action === 'hold-details' || action === 'release-details') {
-              const targetPlayer = await env.DB.prepare('SELECT player_id FROM submissions WHERE id = ?').bind(target).first<{ player_id: string }>()
-              assert(targetPlayer, 404, 'Submission unavailable')
-              await env.DB.batch([
-                env.DB.prepare('UPDATE submissions SET investigation_hold = ? WHERE id = ?').bind(action === 'hold-details' ? 1 : 0, target),
-                env.DB.prepare('INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-                  .bind(crypto.randomUUID(), current.player_id, targetPlayer.player_id, target, action, input.reason.trim(), now),
-              ])
-              return json({ updated: true })
-            }
-            const statuses: Record<string, string> = { approve: 'accepted', reject: 'rejected', hide: 'hidden', reinstate: 'accepted' }
+            if (action === 'delete-score') assert(input.confirm === 'delete-score', 400, 'Confirm score deletion')
+            const statuses: Record<string, string> = { approve: 'accepted', reject: 'rejected', 'delete-score': 'rejected', hide: 'hidden', reinstate: 'accepted' }
             const status = Object.hasOwn(statuses, action) ? statuses[action] : undefined
-            assert(status, 400, 'Invalid moderation action')
+            const hold = action === 'hold-details' || action === 'release-details'
+            const flags = action === 'mark-clean' || action === 'restore-flags'
+            assert(status || hold || flags, 400, 'Invalid moderation action')
             const targetPlayer = await env.DB.prepare('SELECT player_id FROM submissions WHERE id = ?').bind(target).first<{ player_id: string }>()
             assert(targetPlayer, 404, 'Submission unavailable')
-            await env.DB.batch([
-              env.DB.prepare('UPDATE submissions SET review_status = ? WHERE id = ?').bind(status, target),
-              env.DB.prepare('INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-                .bind(crypto.randomUUID(), current.player_id, targetPlayer.player_id, target, action, input.reason.trim(), now),
-            ])
+            const writtenAt = Date.now()
+            const guard = moderatorWriteGuard(current, env, writtenAt)
+            const audit = env.DB.prepare(`INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at)
+              SELECT ?, ?, s.player_id, s.id, ?, ?, ? FROM submissions s WHERE s.id = ? AND ${guard.sql}`)
+              .bind(crypto.randomUUID(), current.player_id, action, input.reason.trim(), writtenAt, target, ...guard.bindings)
+            const statements = [audit]
+            if (flags) statements.push(env.DB.prepare(`INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at)
+              SELECT ?, NULL, s.player_id, s.id, ?, 'Tag display state', MAX(?, COALESCE((SELECT MAX(a.created_at) + 1
+                FROM moderation_actions a WHERE a.submission_id = s.id AND a.action IN (${flagStateActions})), ?))
+              FROM submissions s WHERE s.id = ? AND ${guard.sql}`)
+              .bind(crypto.randomUUID(), action === 'mark-clean' ? 'clear-tags-state' : 'restore-tags-state', writtenAt, writtenAt, target, ...guard.bindings))
+            if (!flags) statements.push(env.DB.prepare(`UPDATE submissions SET ${hold ? 'investigation_hold' : 'review_status'} = ? WHERE id = ? AND ${guard.sql}`)
+              .bind(hold ? (action === 'hold-details' ? 1 : 0) : status, target, ...guard.bindings))
+            const [recorded] = await env.DB.batch(statements) as { meta: { changes: number } }[]
+            assert(recorded.meta.changes === 1, 403, 'Moderator authorization changed. Reauthenticate and refresh.')
           } else if (url.pathname === '/api/v1/admin/players') {
             assert(['suspend', 'reinstate', 'suppress-profile', 'restore-profile'].includes(action) && target !== current.player_id, 400, 'Invalid player action')
             const targetPlayer = await env.DB.prepare('SELECT id FROM players WHERE id = ?').bind(target).first()
             assert(targetPlayer, 404, 'Player unavailable')
             const column = action.includes('profile') ? 'profile_suppressed' : 'status'
             const value = action === 'suspend' ? 'suspended' : action === 'reinstate' ? 'active' : action === 'suppress-profile' ? 1 : 0
-            await env.DB.batch([
-              env.DB.prepare(`UPDATE players SET ${column} = ? WHERE id = ?`).bind(value, target),
-              env.DB.prepare('DELETE FROM sessions WHERE player_id = ? AND ? = ?').bind(target, action, 'suspend'),
-              env.DB.prepare('INSERT INTO moderation_actions(id, actor_id, target_player_id, action, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-                .bind(crypto.randomUUID(), current.player_id, target, action, input.reason.trim(), now),
-            ])
+            const writtenAt = Date.now()
+            const guard = moderatorWriteGuard(current, env, writtenAt)
+            const [recorded] = await env.DB.batch([
+              env.DB.prepare(`INSERT INTO moderation_actions(id, actor_id, target_player_id, action, reason, created_at)
+                SELECT ?, ?, p.id, ?, ?, ? FROM players p WHERE p.id = ? AND ${guard.sql}`)
+                .bind(crypto.randomUUID(), current.player_id, action, input.reason.trim(), writtenAt, target, ...guard.bindings),
+              env.DB.prepare(`UPDATE players SET ${column} = ? WHERE id = ? AND ${guard.sql}`).bind(value, target, ...guard.bindings),
+              env.DB.prepare(`DELETE FROM sessions WHERE player_id = ? AND ? = ? AND ${guard.sql}`).bind(target, action, 'suspend', ...guard.bindings),
+            ]) as { meta: { changes: number } }[]
+            assert(recorded.meta.changes === 1, 403, 'Moderator authorization changed. Reauthenticate and refresh.')
           } else throw new HttpError(404, 'Endpoint unavailable')
           return json({ updated: true })
         }
@@ -178,16 +210,37 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(current.automatic_submission, 403, 'Automatic submission is disabled')
           await rateLimit(env, `runs:${current.player_id}`, 30, now)
           const input = await body(request)
+          assert(input.authorizationVersion === AUTHORIZATION_VERSION && input.antiCheatVersion === 1, 409, 'Refresh the site to prepare ranked authorizations. Local play remains available.')
           gameConfig(input.gameId, input.difficultyId, input.scoringVersion, true)
           const id = crypto.randomUUID()
-          const expires = now + 86400000
-          await env.DB.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at)
-            SELECT ?, p.id, s.token_hash, ?, ?, ?, ?, ? FROM players p JOIN sessions s ON s.player_id = p.id
-            WHERE p.id = ? AND s.token_hash = ? AND p.status = 'active' AND p.automatic_submission = 1`)
-            .bind(id, input.gameId, input.difficultyId, input.scoringVersion, now, expires, current.player_id, current.token_hash).run()
+          const issuedAt = Date.now()
+          const expires = issuedAt + RUN_COMPLETION_MS
+          await env.DB.prepare(`INSERT INTO run_tickets(id, player_id, session_hash, game_id, difficulty_id, scoring_version, issued_at, expires_at, authorization_version, anti_cheat_version)
+            SELECT ?, p.id, s.token_hash, ?, ?, ?, ?, ?, ?, 1 FROM players p JOIN sessions s ON s.player_id = p.id
+            WHERE p.id = ? AND s.token_hash = ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1`)
+            .bind(id, input.gameId, input.difficultyId, input.scoringVersion, issuedAt, expires, AUTHORIZATION_VERSION, current.player_id, current.token_hash, issuedAt, issuedAt - 86400000).run()
           const issued = await env.DB.prepare('SELECT id FROM run_tickets WHERE id = ?').bind(id).first()
           assert(issued, 403, 'Account settings changed')
-          return json({ ticketId: id, expiresAt: expires }, 201)
+          return json({ ticketId: id, expiresAt: expires, authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, readyForMs: Math.max(0, issuedAt + AUTHORIZATION_READY_MS - Date.now()) }, 201)
+        }
+        if (url.pathname === '/api/v1/runs/claim' && request.method === 'POST') {
+          assert(current.automatic_submission, 403, 'Automatic submission is disabled')
+          await rateLimit(env, `claims:${current.player_id}`, 30, now)
+          const input = await body(request)
+          assert(typeof input.ticketId === 'string' && input.ticketId.length <= 80, 400, 'Missing run ticket')
+          const claimedAt = Date.now()
+          // A repeat notification cannot extend the ready window or reset age.
+          // This timestamp is receipt of a background notification, not Play.
+          const claimed = await env.DB.prepare(`UPDATE run_tickets SET claimed_at = COALESCE(claimed_at, ?)
+            WHERE id = ? AND player_id = ? AND session_hash = ? AND authorization_version = ? AND expires_at > ?
+              AND (claimed_at IS NOT NULL OR issued_at + ? > ?)
+              AND EXISTS (SELECT 1 FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token_hash = run_tickets.session_hash
+                AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1)
+            RETURNING claimed_at`)
+            .bind(claimedAt, input.ticketId, current.player_id, current.token_hash, AUTHORIZATION_VERSION, claimedAt, AUTHORIZATION_READY_MS, claimedAt,
+              claimedAt, claimedAt - 86400000).first<{ claimed_at: number }>()
+          assert(claimed, 409, 'Ranked authorization expired or is no longer eligible. Local play remains available.')
+          return json({ ticketId: input.ticketId, claimedAt: claimed.claimed_at })
         }
         if (url.pathname === '/api/v1/submissions' && request.method === 'POST') {
           await rateLimit(env, `submit:${current.player_id}`, 30, now)
@@ -222,16 +275,29 @@ export function createWorker(providers?: Record<string, Provider>) {
           }
           const id = crypto.randomUUID()
           const acceptedAt = Date.now()
+          const minimumMs = minimumRunDuration(record)
+          const ticket = await env.DB.prepare(`SELECT issued_at, authorization_version, claimed_at, anti_cheat_version FROM run_tickets
+            WHERE id = ? AND player_id = ? AND session_hash = ? AND game_id = ? AND difficulty_id = ? AND scoring_version = ? AND expires_at > ?`)
+            .bind(input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt)
+            .first<{ issued_at: number; authorization_version: number; claimed_at: number | null; anti_cheat_version: number }>()
+          if (ticket?.authorization_version === AUTHORIZATION_VERSION) {
+            assert(ticket.claimed_at !== null, 409, 'Ranked authorization was not claimed')
+            assert(acceptedAt - ticket.issued_at >= minimumMs, 400, 'Run submitted before its minimum possible duration. This attempt was rejected.')
+          }
+          if (ticket?.anti_cheat_version === 1) validateRunEvidence(record)
           const status = reviewStatus(record)
           try {
-            await env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,
+            const insert = env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,
               record_json, payload_hash, impure, review_status, moderation_flag, run_flags)
               SELECT ?, t.id, t.player_id, ?, t.game_id, t.difficulty_id, t.scoring_version, ?, ?, ?, ?, ?, ?, ?, ?
               FROM run_tickets t JOIN players p ON p.id = t.player_id JOIN sessions s ON s.token_hash = t.session_hash
               WHERE t.id = ? AND t.player_id = ? AND t.session_hash = ? AND t.game_id = ? AND t.difficulty_id = ? AND t.scoring_version = ?
-                AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1`)
+                AND t.expires_at > ? AND s.expires_at > ? AND s.last_active_at > ? AND p.status = 'active' AND p.automatic_submission = 1
+                AND (t.authorization_version = 0 OR (t.claimed_at IS NOT NULL AND ? - t.issued_at >= ?))
+                AND (t.anti_cheat_version = 0 OR ? = 1)`)
               .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, null, JSON.stringify(submissionFlags(record)),
-                input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000).run()
+                input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000, acceptedAt, minimumMs, record.antiCheatVersion ?? 0)
+            await env.DB.batch([insert, ...await evidenceStatements(env, id, current.player_id, record)])
           } catch {
             const duplicate = await lookup()
             assert(duplicate, 503, 'Submission could not be saved. Retry this run.')

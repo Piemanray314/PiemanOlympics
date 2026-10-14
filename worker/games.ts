@@ -1,3 +1,4 @@
+import { behavioralFlags } from '../src/data/antiCheatFlags.ts'
 import type { RunRecord } from '../src/types/records.ts'
 import { assert } from './security.ts'
 import { resultDetails } from './resultDetails.ts'
@@ -69,9 +70,9 @@ export const onlineGames = [
   { metadata: replicate, validate: replicateValidate, maxPoints: [75,125,175] },
   { metadata: lightness, validate: lightnessValidate, maxPoints: [75,125,160] },
   { metadata: jumble, validate: jumbleValidate, maxPoints: [75,100,175] },
-  { metadata: cups, validate: cupsValidate, maxPoints: null },
+  { metadata: cups, validate: cupsValidate, maxPoints: [60, 100, 150] },
   { metadata: counting, validate: countingValidate, maxPoints: [78.6,98.8,145.2] },
-  { metadata: numbers, validate: numbersValidate, maxPoints: null },
+  { metadata: numbers, validate: numbersValidate, maxPoints: [109, 132, 165] },
   { metadata: position, validate: positionValidate, maxPoints: [50,100,150] },
   { metadata: memoryGrid, validate: memoryGridValidate, maxPoints: [96,128,192] },
   { metadata: absolution, validate: absolutionValidate, maxPoints: [75,125,200] },
@@ -116,7 +117,7 @@ export function validateSubmission(value: unknown): RunRecord {
   assert(Number.isFinite(r.score) && r.score >= 0 && (maximum === undefined || r.score <= maximum)
     && Number.isSafeInteger(Math.round(r.score * scale)) && Math.abs(r.score * scale - Math.round(r.score * scale)) < 1e-7, 400, 'Invalid points bounds or precision')
   assert(config.validate(r), 400, 'Run is incomplete or inconsistent with game scoring')
-  return { runId: r.runId, gameId: r.gameId, difficultyId: r.difficultyId, scoringVersion: r.scoringVersion, completedAt: r.completedAt, score: r.score, details: resultDetails(r.gameId, r.details), ...(r.impure === undefined ? {} : { impure: r.impure }) }
+  return { runId: r.runId, gameId: r.gameId, difficultyId: r.difficultyId, scoringVersion: r.scoringVersion, completedAt: r.completedAt, score: r.score, details: resultDetails(r.gameId, r.details), ...(r.antiCheatVersion === 1 ? { antiCheatVersion: 1 as const } : {}), ...(r.telemetry ? { telemetry: r.telemetry } : {}), ...(r.impure === undefined ? {} : { impure: r.impure }) }
 }
 
 export function reviewStatus(record: RunRecord) {
@@ -127,5 +128,5 @@ export function reviewStatus(record: RunRecord) {
 export function submissionFlags(record: RunRecord) {
   const config = gameConfig(record.gameId, record.difficultyId, record.scoringVersion)
   const maximum = record.scoringVersion === config.metadata.scoringVersion ? config.maxPoints?.[['normal', 'hard', 'pieman'].indexOf(record.difficultyId)] : undefined
-  return [...scoreFlags(record, maximum), ...(record.impure === true ? ['impure' as const] : [])]
+  return [...scoreFlags(record, maximum, record.antiCheatVersion ?? 0), ...(record.antiCheatVersion === 1 && config.validate(record) ? behavioralFlags(record) : []), ...(record.impure === true ? ['impure' as const] : [])]
 }

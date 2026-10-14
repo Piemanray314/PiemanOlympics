@@ -9,8 +9,8 @@ export const maxPoints = { normal: 60, hard: 100, pieman: 120 } as const
 export const descriptions = { normal: 'Within 20 clicks, hit as many circles as possible! There is a time limit as well.', hard: 'These circles are too big.', pieman: 'That\'s a terrible viewing angle bro.' }
 export interface Target { id: number; born: number; travelMs: number; radius: number; fromLeft: boolean; startY: number; endY: number }
 export interface Hit { travelMs: number; radius: number }
-export interface State extends RunState { area: Area; targets: Target[]; nextSpawn: number; nextId: number; attempts: number; hitTargets: Hit[] }
-export const initialState: State = { ...emptyRun, area: landscape, targets: [], nextSpawn: 0, nextId: 0, attempts: 0, hitTargets: [] }
+export interface State extends RunState { centerHits: number; earlyHits: number; area: Area; targets: Target[]; nextSpawn: number; nextId: number; attempts: number; hitTargets: Hit[] }
+export const initialState: State = { ...emptyRun, centerHits: 0, earlyHits: 0, area: landscape, targets: [], nextSpawn: 0, nextId: 0, attempts: 0, hitTargets: [] }
 export type Action = { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number; area: Area; random?: () => number }
   | { type: 'input'; now: number; point: Point; random?: () => number } | { type: 'tick'; now: number; random?: () => number } | { type: 'invalidate' } | { type: 'menu' }
 export function targetPoints(target: Hit, difficulty: Difficulty, version = SCORING_VERSION) {
@@ -52,7 +52,7 @@ export function transition(state: State, action: Action): State {
   // Spawn order gives older overlapping targets precedence, even under cover.
   const target = next.targets.find(target => hits(action.point, targetPosition(target, next.elapsedMs, next.area)))
   const attempts = next.attempts + 1
-  return { ...next, attempts, phase: attempts >= ATTEMPTS ? 'final' : 'active', targets: target ? next.targets.filter(item => item.id !== target.id) : next.targets,
+  return { ...next, attempts, centerHits: next.centerHits + Number(target !== undefined && Math.hypot(action.point.x - targetPosition(target, next.elapsedMs, next.area).x, action.point.y - targetPosition(target, next.elapsedMs, next.area).y) <= target.radius / 4), earlyHits: next.earlyHits + Number(target !== undefined && next.elapsedMs - target.born <= 500), phase: attempts >= ATTEMPTS ? 'final' : 'active', targets: target ? next.targets.filter(item => item.id !== target.id) : next.targets,
     hitTargets: target ? [...next.hitTargets, { travelMs: target.travelMs, radius: target.radius }] : next.hitTargets }
 }
 

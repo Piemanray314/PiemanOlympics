@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback } from 'react'
 import { TimingShell, TimingMenu, TimingHud, TimingResults, TimingInterrupted, TimingSurface } from '../shared/TimingUI'
 import { useTimingClock, useTimingInterruption } from '../shared/useTimingClock'
@@ -8,7 +9,7 @@ import { award, descriptions, displayTime, initialState, maxPoints, opacity, sco
 import { recordRules, result } from './records.ts'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useTimingRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useTimingRun(initialState, transition, recordRules, result, observe)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   const interrupt = useCallback(() => dispatch({ type: 'interrupt' }), [dispatch])
   useTimingClock(state.phase === 'active', tick)

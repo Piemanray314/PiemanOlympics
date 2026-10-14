@@ -55,7 +55,7 @@ export default function Game() {
     }
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
-      const record: ReactionRecord = {
+      const record: ReactionRecord = { antiCheatVersion: 1,
         runId: runId.current, impure: integrity.impure, gameId: metadata.id, difficultyId: next.difficulty,
         completedAt: new Date().toISOString(), scoringVersion: SCORING_VERSION,
         score: finalScore(next.rounds), details: { averageMs: averageReaction(next.rounds), rounds: next.rounds },

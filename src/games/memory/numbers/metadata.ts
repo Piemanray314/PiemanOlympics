@@ -8,6 +8,7 @@ export const metadata = {
   icon: categoryAppearance.memory.icon,
   description: 'Longer and longer numbers show up on screen. Can you recall them? Gulp.',
   status: 'available',
-  scoringVersion: 3,
-  scorePrecision: 0,
+  scoreHighlight: [90, 120, 150],
+  scoringVersion: 4,
+  scorePrecision: 1,
 } as const satisfies GameMetadata

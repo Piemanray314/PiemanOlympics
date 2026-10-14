@@ -1,4 +1,5 @@
 import { metadata } from './metadata.ts'
+import { roundPoints } from '../shared/run.ts'
 import type { Difficulty, RunState } from '../shared/run.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
@@ -8,11 +9,20 @@ export const descriptions = {
   pieman: 'Prepare for Trouble! Make it Double!',
 }
 export const legacyConfig = { normal: { start: 1, increment: 1, points: 3 }, hard: { start: 5, increment: 0.5, points: 4 }, pieman: { start: 5, increment: 0.5, points: 6 } }
-export const config = { ...legacyConfig, normal: { start: 1, increment: 0.5, points: 3 }, pieman: { start: 4, increment: 1, points: 6 } }
+export const previousConfig = { ...legacyConfig, normal: { start: 1, increment: 0.5, points: 3 }, pieman: { start: 4, increment: 1, points: 6 } }
+export const config = { ...previousConfig, pieman: { ...previousConfig.pieman, points: 10 } }
+export const softcaps = { normal: 90, hard: 120, pieman: 150 }
+export const maxPoints = { normal: 109, hard: 132, pieman: 165 }
+export const maximumRounds = { normal: 94, hard: 60, pieman: 30 }
 export const exposureMs = (round: number, difficulty: Difficulty) => Math.min(10, 3 + round * config[difficulty].increment) * 1000
-export const score = (completedRounds: number, difficulty: Difficulty) => config[difficulty].points * completedRounds
-export function minimumElapsedMs(completedRounds: number, difficulty: Difficulty, version = SCORING_VERSION) {
-  const rounds = completedRounds + 1
+export function score(completedRounds: number, difficulty: Difficulty, version = SCORING_VERSION) {
+  if (version <= 3) return previousConfig[difficulty].points * completedRounds
+  const raw = config[difficulty].points * completedRounds
+  const soft = softcaps[difficulty]
+  return roundPoints(Math.min(maxPoints[difficulty], Math.min(raw, soft) + Math.max(0, raw - soft) / 10))
+}
+export function minimumElapsedMs(completedRounds: number, difficulty: Difficulty, version = SCORING_VERSION, capped = false) {
+  const rounds = completedRounds + (capped ? 0 : 1)
   const increment = (version === 1 ? legacyConfig : config)[difficulty].increment
   const increasing = Math.min(rounds, Math.ceil(7 / increment))
   const exposure = (increasing * 3 + increment * increasing * (increasing - 1) / 2 + (rounds - increasing) * 10) * 1000
@@ -25,7 +35,7 @@ export interface State extends RunState {
   selected: number
   answer: string
   deadline: number
-  reason: 'wrong' | 'timeout' | null
+  reason: 'wrong' | 'timeout' | 'cap' | null
   automaticRounds: number
   delayMs: number
 }
@@ -38,13 +48,17 @@ function round(state: State, now: number, random = Math.random): State {
   return { ...state, stage: 'memorize', numbers: Array.from({ length: state.difficulty === 'pieman' ? 2 : 1 }, number), selected: state.difficulty === 'pieman' ? Math.floor(random() * 2) : 0,
     answer: '', deadline: now + exposureMs(state.completedRounds, state.difficulty) }
 }
+function win(state: State, now: number, random = Math.random): State {
+  const next = { ...state, completedRounds: state.completedRounds + 1 }
+  return next.completedRounds === maximumRounds[next.difficulty] ? { ...next, phase: 'final', reason: 'cap' } : round(next, now, random)
+}
 function advance(state: State, now: number, random = Math.random): State {
   let next = { ...state, elapsedMs: Math.max(state.elapsedMs, now - state.startedAt) }
   while (now >= next.deadline && next.phase === 'active') {
     if (next.stage === 'memorize') next = { ...next, stage: next.difficulty === 'normal' ? 'recall' : 'retain', deadline: next.deadline + (next.difficulty === 'normal' ? 10000 : exposureMs(next.completedRounds, next.difficulty)) }
     else if (next.stage === 'retain') next = { ...next, stage: 'recall', deadline: next.deadline + 10000 }
     else {
-      if (next.answer === next.numbers[next.selected]) return round({ ...next, completedRounds: next.completedRounds + 1,
+      if (next.answer === next.numbers[next.selected]) return win({ ...next,
         automaticRounds: next.automaticRounds + 1, delayMs: next.delayMs + Math.max(0, now - next.deadline) }, now, random)
       next = { ...next, phase: 'final', reason: 'timeout', elapsedMs: next.deadline - next.startedAt }
     }
@@ -63,7 +77,7 @@ export function transition(state: State, action: Action): State {
   if (action.type === 'answer') return { ...next, answer: action.value.replace(/[^0-9]/g, '') }
   if (action.type === 'confirm') {
     if (next.answer !== next.numbers[next.selected]) return { ...next, phase: 'final', reason: 'wrong' }
-    return round({ ...next, completedRounds: next.completedRounds + 1 }, action.now, action.random)
+    return win(next, action.now, action.random)
   }
   return next
 }

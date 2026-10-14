@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback } from 'react'
 import { colorHex, colorInk } from '../../shared/colors.ts'
 import { textSymbol } from '../../shared/symbols.ts'
@@ -12,7 +13,7 @@ import { recordRules, result } from './records.ts'
 import './game.css'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useSpeedTimer(state.phase === 'active' ? Infinity : null, tick)
   const play = () => dispatch({ type: 'start', now: performance.now() })

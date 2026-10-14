@@ -1,3 +1,4 @@
+import { evidenceFixture } from './evidenceFixture.ts'
 // Exercises workerd and local D1 only, using disposable synthetic players.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -5,6 +6,9 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { hash, randomToken } from '../worker/security.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
+import { minimumRunDuration } from '../worker/runDuration.ts'
+import type { RunRecord } from '../src/types/records.ts'
+import { AUTHORIZATION_VERSION } from '../src/data/rankedAuthorization.ts'
 import type { Player } from '../src/types/online.ts'
 
 assert.match(readFileSync('wrangler.local.jsonc', 'utf8'), /00000000-0000-0000-0000-000000000000/)
@@ -18,7 +22,7 @@ const asset = /src="([^"]+\.js)"/.exec(html)?.[1]
 assert.ok(asset, 'Site HTML must retain its built frontend entry')
 assert.equal((await fetch(new URL(asset, base))).status, 200)
 const now = Date.now()
-const users = await Promise.all([false, true, false].map(async moderator => {
+const users = await Promise.all([false, true, false, false, false, false, false].map(async moderator => {
   const id = crypto.randomUUID()
   const token = randomToken()
   const csrf = randomToken()
@@ -28,7 +32,7 @@ const sql = users.map(user => `
   INSERT INTO players(id, display_name, created_at, updated_at) VALUES ('${user.id}', 'Disposable smoke player', ${now}, ${now});
   INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at)
     VALUES ('${user.tokenHash}', '${user.id}', '${user.csrf}', ${now}, ${now}, ${now + 604800000}, ${now});
-  ${user.moderator ? `INSERT INTO moderator_grants(player_id) VALUES ('${user.id}');` : ''}
+  INSERT INTO player_identities(id,player_id,provider_key,provider_subject,linked_at) VALUES ('${crypto.randomUUID()}', '${user.id}', 'discord', '${user.moderator ? 'local-moderator-fixture' : user.id}', ${now});
 `).join('\n')
 const sqlPath = resolve('.wrangler/local-smoke.sql')
 mkdirSync('.wrangler', { recursive: true })
@@ -40,12 +44,24 @@ try {
 } finally { unlinkSync(sqlPath) }
 
 async function request(path: string, method = 'GET', value?: unknown, user = users[0]) {
+  if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...value as object }
   const response = await fetch(`${base}${path}`, { method, headers: {
     Origin: origin, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json',
   }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
   const data = await response.json() as Record<string, unknown>
   assert.ok(response.ok, `Local API ${method} ${path}: ${response.status} ${JSON.stringify(data)}`)
   return data
+}
+function ageTicket(ticketId: unknown, elapsedMs: number, policy = 0) {
+  // Backdate only this isolated synthetic ticket, avoiding a 40-second wait
+  // for each integration fixture while preserving the production API rules.
+  assert.match(String(ticketId), /^[a-f0-9-]{36}$/)
+  writeFileSync(sqlPath, `UPDATE run_tickets SET anti_cheat_version = ${policy}, issued_at = ${Date.now() - elapsedMs - 10} WHERE id = '${ticketId}';`)
+  try {
+    execFileSync(process.execPath, ['node_modules/wrangler/bin/wrangler.js', 'd1', 'execute', 'pieman-olympics-local', '--local', '--config', 'wrangler.local.jsonc', '--file', sqlPath], {
+      stdio: 'pipe', env: { ...process.env, WRANGLER_SEND_METRICS: 'false', XDG_CONFIG_HOME: resolve('.wrangler/config'), WRANGLER_LOG_PATH: resolve('.wrangler/logs') },
+    })
+  } finally { unlinkSync(sqlPath) }
 }
 const board = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
 try {
@@ -61,7 +77,21 @@ try {
   assert.ok((await me()).usernameNextChangeAt! > Date.now())
   assert.ok(((await request(`/api/v1/players?query=${username.toUpperCase()}`)).players as { id: string }[]).some(player => player.id === users[0].id))
   async function input(boards: number) {
-    const ticket = await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2 })
+    const ticket = await request('/api/v1/runs', 'POST', { gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, authorizationVersion: AUTHORIZATION_VERSION })
+    assert.equal(ticket.authorizationVersion, 1)
+    const claimInput = { ticketId: ticket.ticketId }
+    const claims = await Promise.all(Array.from({ length: 4 }, () => request('/api/v1/runs/claim', 'POST', claimInput)))
+    assert.equal(new Set(claims.map(c => c.claimedAt)).size, 1)
+    const premature = await fetch(`${base}/api/v1/submissions`, { method: 'POST', headers: {
+      Origin: origin, Cookie: `po_local_session=${users[0].token}`, 'X-CSRF-Token': users[0].csrf, 'Content-Type': 'application/json',
+    }, body: JSON.stringify({ ticketId: ticket.ticketId, record: {
+      runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2,
+      completedAt: new Date().toISOString(), score: unityScore(boards, 'normal', 2),
+      details: { boardsCompleted: boards, squaresToggled: boards * 100, durationMs: 40000 },
+    } }) })
+    assert.equal(premature.status, 400)
+    assert.match(String((await premature.json() as { error: string }).error), /minimum possible duration/)
+    ageTicket(ticket.ticketId, 40000)
     return { ticketId: ticket.ticketId, record: {
       runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2,
       completedAt: new Date().toISOString(), score: unityScore(boards, 'normal', 2),
@@ -99,8 +129,18 @@ try {
   assert.equal((await me()).statistics.lifetimeGames, '3')
   assert.equal((await me()).statistics.lifetimePoints, '294')
   assert.equal((await me()).statistics.skillLevel, '280')
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'mark-clean', reason: 'Disposable clean review' }, users[1])
+  assert.deepEqual((await ownEntry()).tags, [])
+  assert.equal((await me()).statistics.lifetimePoints, '294')
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'restore-flags', reason: 'Disposable tag restoration' }, users[1])
+  assert.deepEqual((await ownEntry()).tags, ['likely-cheated', 'suspicious'])
+  const unconfirmed = await fetch(base + '/api/v1/admin/submissions', { method: 'POST', headers: {
+    Origin: origin, Cookie: `po_local_session=${users[1].token}`, 'X-CSRF-Token': users[1].csrf, 'Content-Type': 'application/json',
+  }, body: JSON.stringify({ id: retries[0].submissionId, action: 'delete-score', reason: 'Missing confirmation' }) })
+  assert.equal(unconfirmed.status, 400)
+  assert.equal((await ownEntry()).points, 280)
   assert.equal((await request('/api/v1/submissions', 'POST', high)).status, 'accepted')
-  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'reject', reason: 'Disposable local test' }, users[1])
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'delete-score', confirm: 'delete-score', reason: 'Disposable local test' }, users[1])
   assert.equal((await ownEntry()).points, 14)
   assert.equal((await me()).statistics.lifetimeGames, '2')
   assert.equal((await me()).statistics.lifetimePoints, '14')
@@ -137,6 +177,8 @@ try {
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion })
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId })
+      ageTicket(ticket.ticketId, minimumRunDuration(record as RunRecord))
       const result = await request('/api/v1/submissions', 'POST', { ticketId: ticket.ticketId, record })
       assert.equal(result.status, 'accepted')
       const memoryBoard = await request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}`)
@@ -167,6 +209,8 @@ try {
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[1])
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, users[1])
+      ageTicket(ticket.ticketId, minimumRunDuration(record as RunRecord))
       const input = { ticketId: ticket.ticketId, record }
       const saved = await request('/api/v1/submissions', 'POST', input, users[1])
       assert.equal(saved.status, 'accepted')
@@ -208,6 +252,8 @@ try {
       const record = { ...records.result(state), runId: crypto.randomUUID(), completedAt: new Date().toISOString(), impure: true }
       assert(records.validateRecord(record), `${name}/${difficulty}`)
       const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, users[2])
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, users[2])
+      ageTicket(ticket.ticketId, minimumRunDuration(record as RunRecord))
       const input = { ticketId: ticket.ticketId, record }
       const saved = await request('/api/v1/submissions', 'POST', input, users[2])
       assert.equal(saved.status, 'accepted')
@@ -222,6 +268,27 @@ try {
   process.stdout.write('All twelve Memory game/difficulty submissions, flags, boards and lifetime aggregates passed against native local D1.\n')
   process.stdout.write('All nine Focus game/difficulty submissions, idempotent retries and public boards passed against native local D1.\n')
   process.stdout.write('All twelve Color game/difficulty submissions, informational flags, idempotent retries and public boards passed against native local D1.\n')
+  const evidenceGames = ['speed/match-remove', 'speed/spam', 'speed/rotation', 'speed/alternate', 'speed/compare', 'aim/speed-aim', 'aim/precision', 'aim/range', 'aim/tracking', 'memory/numbers', 'memory/position', 'memory/grid', 'memory/absolution', 'focus/cups', 'color/imposter', 'timing/basic', 'timing/stopwatch', 'timing/metronome']
+  for (const [i, game] of evidenceGames.entries()) {
+    const user = users[3 + i % 4]
+    for (const difficulty of ['normal', 'hard', 'pieman']) {
+      const { record } = await evidenceFixture(game, difficulty)
+      const ticket = await request('/api/v1/runs', 'POST', { gameId: record.gameId, difficultyId: difficulty, scoringVersion: record.scoringVersion }, user)
+      await request('/api/v1/runs/claim', 'POST', { ticketId: ticket.ticketId }, user)
+      ageTicket(ticket.ticketId, minimumRunDuration(record), 1)
+      const input = { ticketId: ticket.ticketId, record }
+      const receipt = await request('/api/v1/submissions', 'POST', input, user)
+      assert.equal(receipt.status, 'accepted')
+      assert.deepEqual(await request('/api/v1/submissions', 'POST', input, user), receipt)
+    }
+  }
+  process.stdout.write('All 54 current-policy evidence submissions and receipt retries passed against native workerd/D1.\n')
+  const activity = await request('/api/v1/activity') as { runs: { id: string; gameRank: number }[]; records: { id: string; gameRank: number }[] }
+  assert.equal(activity.runs.length, 10)
+  assert.equal(activity.records.length, 10)
+  assert(activity.records.every(row => row.gameRank === 1))
+  assert.equal(new Set(activity.runs.map(row => row.id)).size, 10)
+  process.stdout.write('Home activity feeds, achievement snapshots and ten-row limits passed against native local D1.\n')
 } finally {
   for (const user of users) await request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)
   for (const user of users) assert.equal((await fetch(`${base}/api/v1/players/${user.id}`)).status, 404)

@@ -1,3 +1,5 @@
+import { HomeActivity } from '../components/HomeActivity.tsx'
+
 export function HomePage() {
   return (
     <div className="home-page">
@@ -42,6 +44,7 @@ export function HomePage() {
           <p>Exclusively for sweaty nerds.</p>
         </a>
       </nav>
+      <HomeActivity />
     </div>
   )
 }

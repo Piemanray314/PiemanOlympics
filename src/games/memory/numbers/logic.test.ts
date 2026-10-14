@@ -36,7 +36,7 @@ test('Pieman asks one random number; digit-only input, correction, success and s
   state = transition(state, { type: 'confirm', now: 6001, random: () => 0 })
   assert.equal(state.completedRounds, 1)
   assert.equal(state.numbers[0].length, 5)
-  assert.equal(score(state.completedRounds, 'pieman'), 6)
+  assert.equal(score(state.completedRounds, 'pieman'), 10)
   assert.equal(state.stage, 'memorize')
   assert.equal(state.answer, '')
   assert.equal(transition(state, { type: 'confirm', now: 6000 }), state)

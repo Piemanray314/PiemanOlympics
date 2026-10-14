@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback } from 'react'
 import { SpeedShell, RunHud, SpeedSurface } from '../shared/SpeedShell'
 import { SpeedMenu, SpeedResults } from '../shared/SpeedUI'
@@ -9,7 +10,7 @@ import { recordRules, result } from './records.ts'
 import './game.css'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useSpeedTimer(state.phase === 'active' ? state.startedAt + DURATION : null, tick)
   const play = () => dispatch({ type: 'start', now: performance.now() })
@@ -20,7 +21,7 @@ export default function Game() {
       {state.phase === 'active' && <>
         <div className={`speed-quadrants ${state.difficulty === 'normal' ? 'speed-halves' : ''}`}>
           {state.numbers.map((number, zone) => <button type="button" className="speed-zone" key={zone} aria-label={`Area ${zone + 1}`}
-            onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; event.preventDefault(); dispatch({ type: 'input', zone, now: performance.now() }) }}>{number}</button>)}
+            onPointerDown={(event) => { if (!event.isPrimary || event.button !== 0) return; event.preventDefault(); dispatch({ type: 'input', zone, point: [event.clientX, event.clientY], now: performance.now() }) }}>{number}</button>)}
         </div>
         <RunHud difficulty={state.difficulty} top={<><strong>Points: {score(state.correct, state.wrong, state.difficulty).toFixed(1)}</strong><div>Time left: {((DURATION - state.elapsedMs) / 1000).toFixed(1)}s</div></>} bottom={`Correct: ${state.correct}`} />
       </>}

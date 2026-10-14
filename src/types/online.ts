@@ -57,6 +57,21 @@ export interface BoardResponse {
   focusRank?: number | null
   ownEntry?: BoardEntry | null
 }
+export interface ActivityEntry {
+  id: string
+  gameId: string
+  difficultyId: string
+  scoringVersion: number
+  points: number
+  acceptedAt: string
+  gameRank: number | null
+  player: { displayName: string; avatarUrl: string | null; skillRank: number | null }
+  tags: RunFlag[]
+}
+export interface ActivityResponse {
+  runs: ActivityEntry[]
+  records: ActivityEntry[]
+}
 export interface PlayerRankingEntry {
   rank: number
   value: string

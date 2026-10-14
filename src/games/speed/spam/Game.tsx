@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { SpeedShell, RunHud, SpeedSurface } from '../shared/SpeedShell'
@@ -11,7 +12,7 @@ import { appendedCharacter } from './input.ts'
 import './game.css'
 
 export default function Game() {
-  const { state, current, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, current, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const field = useRef<HTMLDivElement>(null)
   const keyboard = useRef<HTMLInputElement>(null)
   const cursor = useRef<number | undefined>(undefined)

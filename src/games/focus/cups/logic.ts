@@ -6,7 +6,12 @@ export const SCORING_VERSION: number = metadata.scoringVersion
 export const descriptions = { normal: 'Keep track of the gray dot as the cups are shuffled.', hard: "It's trivial with only a few cups.", pieman: 'ICUP' }
 export const points = { normal: 2, hard: 4, pieman: 6 }
 export const softcapWins = (mode: Difficulty) => mode === 'normal' ? 25 : 20
-export const score = (wins: number, mode: Difficulty) => roundPoints(points[mode] * (Math.min(wins, softcapWins(mode)) + Math.max(0, wins - softcapWins(mode)) / 10))
+export const maxPoints = { normal: 60, hard: 100, pieman: 150 }
+export const maximumWins = { normal: 75, hard: 70, pieman: 70 }
+export function score(wins: number, mode: Difficulty, version = SCORING_VERSION) {
+  const raw = roundPoints(points[mode] * (Math.min(wins, softcapWins(mode)) + Math.max(0, wins - softcapWins(mode)) / 10))
+  return version < 4 ? raw : Math.min(maxPoints[mode], raw)
+}
 export const CUP_DIAMETER = 0.65
 export interface Settings { cups: number; shuffles: number; adjacentMs: number; restMs: number }
 export function settings(round: number, mode: Difficulty): Settings {
@@ -87,6 +92,7 @@ export function transition(state: State, action: Action): State {
     }
     if (next.stage === 'reveal') {
       if (!next.won) return { ...next, phase: 'final', elapsedMs: next.deadline - next.startedAt }
+      if (next.wins + 1 === maximumWins[next.difficulty]) return { ...next, wins: next.wins + 1, phase: 'final', elapsedMs: next.deadline - next.startedAt }
       // Present the next board now; delayed frames cannot skip its memorization.
       return board({ ...next, wins: next.wins + 1 }, action.now, action.random)
     }
@@ -101,11 +107,11 @@ export function transition(state: State, action: Action): State {
   if (action.type !== 'input' || next.stage !== 'choose' || action.round !== next.wins || !Number.isInteger(action.id) || action.id < 0 || action.id >= c.cups) return next
   return { ...next, stage: 'fade-out', selected: action.id, won: action.id === (next.asked === 'gray' ? next.gray : next.red), deadline: action.now + 250 }
 }
-export function minimumElapsedMs(wins: number, mode: Difficulty, version = SCORING_VERSION) {
+export function minimumElapsedMs(wins: number, mode: Difficulty, version = SCORING_VERSION, capped = false) {
   // Animation/rest tails converge; fades remain 1.25 seconds every round.
-  let total = (wins + 1) * 1250
-  if (version >= 3) total += (wins + 1) * 500
-  for (let round = 1; round <= Math.min(wins + 1, 400); round++) {
+  let total = (wins + (capped ? 0 : 1)) * 1250
+  if (version >= 3) total += (wins + (capped ? 0 : 1)) * 500
+  for (let round = 1; round <= Math.min(wins + (capped ? 0 : 1), 400); round++) {
     const c = settings(round, mode)
     total += c.shuffles * c.adjacentMs + (c.shuffles - 1) * c.restMs
     if (version >= 2) total += revealMs(round)

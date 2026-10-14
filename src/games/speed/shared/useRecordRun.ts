@@ -1,3 +1,5 @@
+import { createEvidence } from '../../../data/runEvidence.ts'
+import type { EvidenceObserver } from '../../../data/runEvidence.ts'
 import { useOnlineRun } from '../../../components/onlineRunContext.ts'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useCallback, useRef, useState } from 'react'
@@ -7,7 +9,7 @@ import type { RunState } from './run.ts'
 
 // Games own transitions and validation. This hook only submits a completed run once.
 export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial: S,
-  transition: (state: S, action: A) => S, rules: RecordRules<R>, result: (state: S) => Omit<R, 'runId' | 'completedAt'>) {
+  transition: (state: S, action: A) => S, rules: RecordRules<R>, result: (state: S) => Omit<R, 'runId' | 'completedAt'>, observe?: EvidenceObserver<S, A>) {
   const integrity = useRunIntegrity()
   const online = useOnlineRun()
   const [state, setState] = useState(initial)
@@ -16,9 +18,12 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
   const [saveOutcome, setSaveOutcome] = useState<SaveOutcome | null>(null)
   const runId = useRef('')
   const submitted = useRef(false)
+  const evidence = useRef(createEvidence(0))
   const dispatch = useCallback((action: A) => {
     const previous = current.current
     const next = transition(previous, action)
+    if (['title', 'final', 'invalid'].includes(previous.phase) && ['active', 'ready', 'preparing'].includes(next.phase)) evidence.current = createEvidence(typeof action === 'object' && action !== null && 'now' in action && typeof action.now === 'number' ? action.now : performance.now())
+    observe?.(previous, next, action, evidence.current)
     if (next === previous) return
     if ((next.phase === 'active' || next.phase === 'ready') && (previous.phase === 'title' || previous.phase === 'final' || previous.phase === 'invalid')) {
       runId.current = createRunId()
@@ -32,11 +37,11 @@ export function useRecordRun<S extends RunState, A, R extends RunRecord>(initial
     if (next.phase === 'final' && !submitted.current) {
       submitted.current = true
       const overdue = Math.max(0, performance.now() - next.startedAt - next.elapsedMs)
-      const record = { ...result(next), impure: integrity.impure, runId: runId.current, completedAt: new Date(Date.now() - overdue).toISOString() } as R
+      const record = { ...result(next), antiCheatVersion: 1, ...(observe ? { telemetry: structuredClone(evidence.current.evidence) } : {}), impure: integrity.impure, runId: runId.current, completedAt: new Date(Date.now() - overdue).toISOString() } as R
       setSaveOutcome(saveGameRecord(record, rules))
       online?.complete(record, rules)
       setStored(loadGameRecords(rules))
     }
-  }, [transition, rules, result, integrity, online])
+  }, [transition, rules, result, integrity, online, observe])
   return { state, current, dispatch, stored, saveOutcome }
 }

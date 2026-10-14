@@ -1,4 +1,5 @@
 import type { Env } from './platform.ts'
+import { moderatorForAccount } from './moderators.ts'
 import { assert, cookie, cookieName, hash, HttpError, json, randomToken, setCookie } from './security.ts'
 
 export interface Identity { subject: string; displayName: string; avatarUrl: string | null; username?: string }
@@ -55,9 +56,11 @@ export async function session(request: Request, env: Env, now: number) {
   if (!/^[a-f0-9]{64}$/.test(token)) return null
   const tokenHash = await hash(token)
   const row = await env.DB.prepare(`SELECT s.*, p.display_name, p.avatar_url, p.status, p.automatic_submission,
-    EXISTS(SELECT 1 FROM moderator_grants m WHERE m.player_id = p.id) AS moderator
+    i.provider_subject AS discord_subject
     FROM sessions s JOIN players p ON p.id = s.player_id
-    WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_active_at > ?`).bind(tokenHash, now, now - 86400000).first<Session>()
+    LEFT JOIN player_identities i ON i.player_id = p.id AND i.provider_key = 'discord'
+    WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_active_at > ?`).bind(tokenHash, now, now - 86400000).first<Session & { discord_subject: string | null }>()
+  if (row) row.moderator = moderatorForAccount(row.player_id, row.discord_subject, env) ? 1 : 0
   if (row) await env.DB.prepare('UPDATE sessions SET last_active_at = ? WHERE token_hash = ? AND last_active_at < ?').bind(now, tokenHash, now - 300000).run()
   return row
 }
@@ -129,6 +132,9 @@ export async function completeOAuth(request: Request, env: Env, providerKey: str
     }
   }
   assert(playerId, 500, 'Player unavailable')
+  const discord = await env.DB.prepare("SELECT provider_subject FROM player_identities WHERE player_id = ? AND provider_key = 'discord'")
+    .bind(playerId).first<{ provider_subject: string }>()
+  assert(!moderatorForAccount(playerId, discord?.provider_subject ?? null, env) || providerKey === 'discord', 403, 'Moderators must authenticate with their approved Discord identity')
   const response = new Response(null, { status: 303, headers: { Location: `${env.PUBLIC_ORIGIN}/#profile`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } })
   response.headers.append('Set-Cookie', setCookie(env, 'oauth', '', 0))
   if (transaction.purpose === 'link') return response

@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useEffect, useRef } from 'react'
 import { SpeedShell, RunHud } from '../shared/SpeedShell'
 import { SpeedMenu, SpeedResults } from '../shared/SpeedUI'
@@ -8,7 +9,7 @@ import { recordRules, result } from './records.ts'
 import './game.css'
 
 export default function Game() {
-  const { state, current, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, current, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const canvas = useRef<HTMLCanvasElement>(null)
   const pointer = useRef<number | null>(null)
   const lastFrame = useRef(0)

@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { TimingShell, TimingMenu, TimingHud, TimingResults, TimingInterrupted, TimingSurface } from '../shared/TimingUI'
 import { useTimingClock, useTimingInterruption } from '../shared/useTimingClock'
@@ -10,7 +11,7 @@ import { MetronomeAudio } from './audio.ts'
 import { clips } from './clips.ts'
 
 export default function Game() {
-  const { state, current, dispatch, stored, saveOutcome } = useTimingRun(initialState, transition, recordRules, result)
+  const { state, current, dispatch, stored, saveOutcome } = useTimingRun(initialState, transition, recordRules, result, observe)
   const audio = useRef<MetronomeAudio | null>(null)
   const operation = useRef(0)
   const [error, setError] = useState<string | null>(null)

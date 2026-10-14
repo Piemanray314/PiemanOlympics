@@ -2,6 +2,22 @@
   max-width: 760px;
 }
 
+.home-activity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-5); }
+.home-activity .leaderboard-panel { min-width: 0; }
+.home-activity h2 { margin-bottom: 16px; }
+.home-activity .board-row { grid-template-columns: 44px minmax(0, 1fr) minmax(90px, 35%); gap: 10px; min-height: 88px; }
+.home-activity .board-row-content { align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; }
+.home-activity .leaderboard-player { font-weight: 600; flex-wrap: nowrap; }
+.home-activity .leaderboard-player > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-activity .overall-skill-rank { flex-shrink: 0; }
+.home-activity .activity-game-rank { margin-left: 6px; font-size: 0.75rem; font-weight: 400; color: var(--color-muted); }
+.home-activity .activity-game-summary { align-self: stretch; display: flex; flex-direction: column; align-items: flex-end; justify-content: space-between; gap: 4px; min-width: 0; }
+.home-activity .activity-game { font-size: 0.8rem; line-height: 1.2; text-align: right; }
+.home-activity .activity-category-icon { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border: var(--border); font-size: 2.25rem; line-height: 1; }
+@media (max-width: 760px) {
+  .home-activity { grid-template-columns: 1fr; }
+}
+
 .online-page label, .moderation-panel label {
   display: flex;
   flex-direction: column;
@@ -63,6 +79,15 @@
   max-height: 260px;
   font-size: 0.8rem;
 }
+
+.moderation-page { width: 100%; max-width: 1100px; }
+.moderation-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.moderation-panel input, .moderation-panel select { width: 100%; min-width: 0; }
+.moderation-record { overflow-wrap: anywhere; }
+.moderation-tags { font-size: .85rem; color: var(--color-muted); }
+.moderation-confirm { padding: 16px; margin: 12px 0; border: 1px solid #b42121; background: #fff3f3; }
+.moderation-confirm p { margin-top: 0; }
+@media (max-width: 650px) { .moderation-filters { grid-template-columns: 1fr; } }
 
 .profile-page { width: 100%; max-width: none; margin-inline: auto; }
 .profile-header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr); align-items: center; gap: 24px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--color-blue); background: #e4f3ff; }

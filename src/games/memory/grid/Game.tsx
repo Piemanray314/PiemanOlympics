@@ -1,3 +1,4 @@
+import { observe } from './telemetry.ts'
 import { useCallback } from 'react'
 import { MemoryShell, MemorySurface, MemoryMenu, MemoryResults, MemoryHud, MemoryBoard } from '../shared/MemoryUI'
 import { useRecordRun } from '../shared/useRecordRun'
@@ -7,7 +8,7 @@ import { descriptions, initialState, maxPoints, score, transition } from './logi
 import { recordRules, result } from './records.ts'
 
 export default function Game() {
-  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
+  const { state, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useClock(state.phase === 'active', tick)
   const play = () => dispatch({ type: 'start', now: performance.now() })
