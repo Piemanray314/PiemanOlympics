@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
-import { announcementStatements, deliverAnnouncements, dispatchAnnouncements, verificationStatement } from '../worker/recordAnnouncements.ts'
+import { announcementConfiguration, announcementStatements, deliverAnnouncements, dispatchAnnouncements, verificationStatement } from '../worker/recordAnnouncements.ts'
 import { createWorker } from '../worker/index.ts'
 import { hash, randomToken } from '../worker/security.ts'
 import { evidenceFixture } from '../tooling/evidenceFixture.ts'
@@ -262,6 +262,36 @@ test('waitUntil registers delivery without awaiting the Discord response', async
   dispatchAnnouncements(f.env, { waitUntil: promise => { promises.push(promise) } })
   assert.equal(promises.length, 1)
   await Promise.all(promises)
+})
+
+test('configuration diagnostics explain rejection without revealing webhook tokens or URLs', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  assert.equal(announcementConfiguration(f.env).issue, null)
+  const wrongPin = announcementConfiguration({ ...f.env, DISCORD_RECORD_WEBHOOK_ID: '222222222222222222' })
+  assert.equal(wrongPin.issue, 'webhook-id-mismatch')
+  assert.equal(wrongPin.webhookId, '111111111111111111')
+  for (const [change, reason] of [
+    [{ DISCORD_RECORD_WEBHOOK_URL: '' }, 'missing-webhook-url'],
+    [{ DISCORD_RECORD_WEBHOOK_ID: '' }, 'missing-webhook-id'],
+    [{ DISCORD_RECORD_WEBHOOK_URL: 'invalid-secret-value' }, 'invalid-webhook-url'],
+    [{ DISCORD_RECORD_WEBHOOK_URL: f.env.DISCORD_RECORD_WEBHOOK_URL + '?wait=true' }, 'invalid-webhook-url'],
+  ] as const) assert.equal(announcementConfiguration({ ...f.env, ...change }).issue, reason)
+  const serialized = JSON.stringify([announcementConfiguration(f.env), wrongPin])
+  assert(!serialized.includes('synthetic-test-token') && !serialized.includes('https:'))
+  const response = await createWorker().fetch(new Request(f.env.PUBLIC_ORIGIN + '/api/v1/admin/record-announcements'), f.env)
+  assert.equal(response.status, 401, 'Configuration diagnostics require the existing moderator authorization')
+  for (const [player, subject, expected] of [['b', 'ordinary-test-user', 403], ['a', 'local-moderator-fixture', 200]] as const) {
+    const token = randomToken()
+    const now = Date.now()
+    await f.db.prepare("INSERT INTO player_identities(id,player_id,provider_key,provider_subject,linked_at) VALUES (?,?,'discord',?,?)")
+      .bind(crypto.randomUUID(), player, subject, now).run()
+    await f.db.prepare('INSERT INTO sessions(token_hash,player_id,csrf_token,created_at,last_active_at,expires_at,authenticated_at) VALUES (?,?,?,?,?,?,?)')
+      .bind(await hash(token), player, 'csrf', now, now, now + 86400000, now).run()
+    const result = await createWorker().fetch(new Request(f.env.PUBLIC_ORIGIN + '/api/v1/admin/record-announcements', { headers: { Cookie: `po_local_session=${token}` } }), f.env)
+    assert.equal(result.status, expected)
+    if (expected === 200) assert.deepEqual(await result.json(), announcementConfiguration(f.env))
+  }
 })
 
 test('migration preserves scores, projections and statistics; disabled code works before migration', async t => {

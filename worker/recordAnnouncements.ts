@@ -52,17 +52,29 @@ interface Event {
 }
 interface PublicPlayer { player_id: string; username: string; profile_suppressed: number }
 
-function webhookTarget(env: Env) {
-  if (!announcementsEnabled(env) || !env.DISCORD_RECORD_WEBHOOK_URL || !env.DISCORD_RECORD_WEBHOOK_ID) return null
+export function announcementConfiguration(env: Env) {
+  const status = { enabled: announcementsEnabled(env), webhookConfigured: !!env.DISCORD_RECORD_WEBHOOK_URL,
+    expectedWebhookId: env.DISCORD_RECORD_WEBHOOK_ID ?? null, webhookId: null as string | null, issue: null as string | null }
+  if (!status.enabled) return { ...status, issue: 'disabled' }
+  if (!env.DISCORD_RECORD_WEBHOOK_URL) return { ...status, issue: 'missing-webhook-url' }
+  if (!env.DISCORD_RECORD_WEBHOOK_ID) return { ...status, issue: 'missing-webhook-id' }
   try {
     const url = new URL(env.DISCORD_RECORD_WEBHOOK_URL)
     // Only the explicitly pinned incoming webhook; no redirects or arbitrary hosts.
     const match = /^\/api(?:\/v10)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
+    status.webhookId = match?.[1] ?? null
     if (url.protocol !== 'https:' || url.hostname !== 'discord.com' || url.port || url.username || url.password || url.hash
-      || !match || match[1] !== env.DISCORD_RECORD_WEBHOOK_ID || url.search) return null
-    url.searchParams.set('wait', 'true')
-    return url
-  } catch { return null }
+      || !match || url.search) return { ...status, issue: 'invalid-webhook-url' }
+    if (match[1] !== env.DISCORD_RECORD_WEBHOOK_ID) return { ...status, issue: 'webhook-id-mismatch' }
+    return status
+  } catch { return { ...status, issue: 'invalid-webhook-url' } }
+}
+
+function webhookTarget(env: Env) {
+  if (announcementConfiguration(env).issue) return null
+  const url = new URL(env.DISCORD_RECORD_WEBHOOK_URL!)
+  url.searchParams.set('wait', 'true')
+  return url
 }
 
 function embed(event: Event, player: PublicPlayer) {
