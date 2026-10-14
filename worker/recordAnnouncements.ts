@@ -64,7 +64,7 @@ export function announcementConfiguration(env: Env) {
     const match = /^\/api(?:\/v10)?\/webhooks\/(\d+)\/([A-Za-z0-9_-]+)$/.exec(url.pathname)
     status.webhookId = match?.[1] ?? null
     if (url.protocol !== 'https:') return { ...status, issue: 'webhook-requires-https' }
-    if (url.hostname !== 'discord.com') return { ...status, issue: 'unsupported-webhook-host' }
+    if (!['discord.com', 'canary.discord.com'].includes(url.hostname)) return { ...status, issue: 'unsupported-webhook-host' }
     if (url.port || url.username || url.password) return { ...status, issue: 'invalid-webhook-authority' }
     if (!match) return { ...status, issue: 'invalid-webhook-path' }
     if (url.hash) return { ...status, issue: 'webhook-fragment-not-supported' }
@@ -77,8 +77,23 @@ export function announcementConfiguration(env: Env) {
 function webhookTarget(env: Env) {
   if (announcementConfiguration(env).issue) return null
   const url = new URL(env.DISCORD_RECORD_WEBHOOK_URL!)
+  // Canary copies point at the same webhook. Use Discord's stable API hostname.
+  url.hostname = 'discord.com'
   url.searchParams.set('wait', 'true')
   return url
+}
+
+export async function checkAnnouncementWebhook(env: Env, send: typeof fetch = fetch) {
+  const target = webhookTarget(env)
+  if (!target) return { httpStatus: null, incomingWebhook: false, idMatches: false }
+  target.search = ''
+  try {
+    const response = await send(target, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(5000) })
+    if (!response.ok) return { httpStatus: response.status, incomingWebhook: false, idMatches: false }
+    const data = await response.json() as { id?: unknown; type?: unknown }
+    // Discord's response can contain its token: return only the safe booleans.
+    return { httpStatus: response.status, incomingWebhook: data.type === 1, idMatches: data.id === env.DISCORD_RECORD_WEBHOOK_ID }
+  } catch { return { httpStatus: null, incomingWebhook: false, idMatches: false } }
 }
 
 function embed(event: Event, player: PublicPlayer) {

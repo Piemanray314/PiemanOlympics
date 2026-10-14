@@ -1,7 +1,7 @@
 import { validateRunEvidence } from './evidence.ts'
 import { evidenceStatements } from './evidenceHistory.ts'
 import type { Env, ExecutionContext } from './platform.ts'
-import { announcementConfiguration, announcementStatements, dispatchAnnouncements, deliverAnnouncements, verificationStatement } from './recordAnnouncements.ts'
+import { announcementConfiguration, announcementStatements, checkAnnouncementWebhook, dispatchAnnouncements, deliverAnnouncements, verificationStatement } from './recordAnnouncements.ts'
 import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
 import { gameConfig, reviewStatus, submissionFlags, validateSubmission } from './games.ts'
@@ -108,7 +108,8 @@ export function createWorker(providers?: Record<string, Provider>) {
             const rows = await env.DB.prepare("SELECT a.id, a.target_player_id, n.username AS display_name, a.reason, a.created_at FROM moderation_actions a LEFT JOIN player_profiles n ON n.player_id = a.target_player_id WHERE a.action = 'likely-cheated-attempt' ORDER BY a.created_at DESC, a.id DESC LIMIT 50").all()
             return json({ attempts: rows.results })
           }
-          if (url.pathname === '/api/v1/admin/record-announcements') return json(announcementConfiguration(env))
+          if (url.pathname === '/api/v1/admin/record-announcements') return json({ ...announcementConfiguration(env),
+            ...(url.searchParams.get('check') === 'true' ? { webhookCheck: await checkAnnouncementWebhook(env) } : {}) })
           throw new HttpError(404, 'Endpoint unavailable')
         }
         writable(current, request)

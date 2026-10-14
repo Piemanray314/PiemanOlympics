@@ -3,7 +3,7 @@ import test from 'node:test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
-import { announcementConfiguration, announcementStatements, deliverAnnouncements, dispatchAnnouncements, verificationStatement } from '../worker/recordAnnouncements.ts'
+import { announcementConfiguration, announcementStatements, checkAnnouncementWebhook, deliverAnnouncements, dispatchAnnouncements, verificationStatement } from '../worker/recordAnnouncements.ts'
 import { createWorker } from '../worker/index.ts'
 import { hash, randomToken } from '../worker/security.ts'
 import { evidenceFixture } from '../tooling/evidenceFixture.ts'
@@ -294,6 +294,36 @@ test('configuration diagnostics explain rejection without revealing webhook toke
     assert.equal(result.status, expected)
     if (expected === 200) assert.deepEqual(await result.json(), announcementConfiguration(f.env))
   }
+})
+
+test('Canary webhooks use the stable pinned Discord endpoint and GET probes never expose credentials', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  f.env.DISCORD_RECORD_WEBHOOK_URL = f.env.DISCORD_RECORD_WEBHOOK_URL!.replace('discord.com', 'canary.discord.com')
+  assert.equal(announcementConfiguration(f.env).issue, null)
+  const checked = await checkAnnouncementWebhook(f.env, async (input, init) => {
+    const url = new URL(String(input))
+    assert.equal(url.hostname, 'discord.com')
+    assert.equal(url.search, '')
+    assert.equal(init!.method, 'GET')
+    assert.equal(init!.redirect, 'error')
+    return Response.json({ id: '111111111111111111', type: 1, token: 'must-stay-secret', name: 'private-channel' })
+  })
+  assert.deepEqual(checked, { httpStatus: 200, incomingWebhook: true, idMatches: true })
+  assert(!JSON.stringify(checked).includes('must-stay-secret') && !JSON.stringify(checked).includes('private-channel'))
+  await f.run('first', 1)
+  await f.run('next', 2)
+  await f.deliver(async (input, init) => {
+    assert.equal(new URL(String(input)).hostname, 'discord.com')
+    assert.equal(init!.method, 'POST')
+    return Response.json({ id: '123' })
+  })
+  assert.equal(f.events()[0].state, 'sent')
+  for (const hostname of ['canary.discord.com.example.com', 'example.canary.discord.com', 'example.com']) {
+    assert.equal(announcementConfiguration({ ...f.env, DISCORD_RECORD_WEBHOOK_URL: f.env.DISCORD_RECORD_WEBHOOK_URL!.replace('canary.discord.com', hostname) }).issue, 'unsupported-webhook-host')
+  }
+  assert.deepEqual(await checkAnnouncementWebhook(f.env, async () => new Response('', { status: 404 })), { httpStatus: 404, incomingWebhook: false, idMatches: false })
+  assert.deepEqual(await checkAnnouncementWebhook(f.env, async () => { throw new Error('secret must not escape') }), { httpStatus: null, incomingWebhook: false, idMatches: false })
 })
 
 test('migration preserves scores, projections and statistics; disabled code works before migration', async t => {
