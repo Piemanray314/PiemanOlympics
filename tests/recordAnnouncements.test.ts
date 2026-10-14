@@ -124,7 +124,8 @@ test('concurrent delivery claims once, sends a complete embed and durably dedupl
   t.after(() => f.db.close())
   await f.run('first', 10)
   await f.run('next', 12)
-  const payloads: { embeds: { fields: { name: string; value: string }[]; url: string; footer: { text: string } }[]; allowed_mentions: { parse: string[] } }[] = []
+  await f.db.prepare("UPDATE players SET avatar_url = 'https://cdn.discordapp.com/avatars/synthetic/avatar.png' WHERE id = 'a'").run()
+  const payloads: { embeds: { title: string; thumbnail?: { url: string }; fields: { name: string; value: string }[]; url: string; footer: { text: string } }[]; allowed_mentions: { parse: string[] } }[] = []
   const send: typeof fetch = async (url, init) => {
     assert.equal(new URL(String(url)).searchParams.get('wait'), 'true')
     payloads.push(JSON.parse(String(init?.body)))
@@ -135,13 +136,17 @@ test('concurrent delivery claims once, sends a complete embed and durably dedupl
   assert.equal(payloads.length, 1)
   assert.deepEqual(payloads[0].allowed_mentions.parse, [])
   const fields = Object.fromEntries(payloads[0].embeds[0].fields.map(field => [field.name, field.value]))
-  assert.equal(fields.Player, 'Player 1')
+  assert.equal(payloads[0].embeds[0].title, 'New World Record! (˶✪⁭ᗜ✪˶)´ˎ-')
+  assert.equal(payloads[0].embeds[0].thumbnail?.url, 'https://cdn.discordapp.com/avatars/synthetic/avatar.png')
+  assert.equal(fields['Game/Difficulty.'], 'Unity · Normal')
+  assert.equal(fields.Player, 'Player 1 [#1]')
   assert.equal(Number(fields['New score']), 12)
   assert.equal(Number(fields['Previous highest score']), 10)
   assert.equal(Number(fields.Improvement), 2)
-  assert.equal(fields['Public profile'], 'http://localhost:8787/#profile/a')
+  assert.equal(fields['Public profile'], 'http://localhost:8787/#profile/user/1')
   assert(payloads[0].embeds[0].url.includes('#leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'))
-  assert(payloads[0].embeds[0].footer.text.includes(String(f.events()[0].id)))
+  assert.equal(payloads[0].embeds[0].footer.text, 'All-time · Scoring v2')
+  assert(!JSON.stringify(payloads[0]).includes(String(f.events()[0].id)))
   assert.equal(f.events()[0].state, 'sent')
   assert.equal(f.events()[0].message_id, '123456789')
 })
@@ -245,13 +250,41 @@ test('environment/secret pins, preview and disabled deployments fail closed; sup
   await f.db.prepare("UPDATE players SET profile_suppressed = 1 WHERE id = 'a'").run()
   await f.deliver(async (_url, init) => {
     const payload = JSON.parse(String(init?.body))
-    assert.equal(payload.embeds[0].fields.find((field: { name: string }) => field.name === 'Player').value, 'Player')
+    assert.equal(payload.embeds[0].fields.find((field: { name: string }) => field.name === 'Player').value, 'Player [#1]')
     assert(!String(init?.body).includes('#profile/'))
+    assert.equal(payload.embeds[0].thumbnail, undefined)
     return Response.json({ id: '123' })
   })
   await f.db.prepare("DELETE FROM players WHERE id = 'a'").run()
   assert.equal(f.events().length, 0)
   assert.deepEqual(f.db.database.prepare('PRAGMA foreign_key_check').all(), [])
+})
+
+test('production embeds use production links and the current global Skill rank at delivery', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  Object.assign(f.env, { APP_ENV: 'production', PUBLIC_ORIGIN: 'https://olympics.piemanray314.com', LOCAL_DEVELOPMENT: 'false',
+    DISCORD_RECORD_WEBHOOK_ID: '222222222222222222', DISCORD_RECORD_WEBHOOK_URL: 'https://canary.discord.com/api/webhooks/222222222222222222/synthetic-production-token' })
+  await f.db.prepare("UPDATE player_profiles SET username = 'piemanray314' WHERE player_id = 'a'").run()
+  await f.run('first', 10)
+  await f.run('next', 12)
+  // A later eligible run in another partition changes global Skill, not this record.
+  await f.run('other-hard-first', 100, { player: 'b', difficulty: 'hard' })
+  assert.equal(f.events().length, 1)
+  await f.deliver(async (url, init) => {
+    assert.equal(new URL(String(url)).hostname, 'discord.com')
+    assert(new URL(String(url)).pathname.includes('/222222222222222222/'))
+    const payload = JSON.parse(String(init?.body))
+    const embed = payload.embeds[0]
+    const fields = Object.fromEntries(embed.fields.map((field: { name: string; value: string }) => [field.name, field.value]))
+    assert.equal(fields.Player, 'piemanray314 [#2]')
+    assert.equal(fields['Public profile'], 'https://olympics.piemanray314.com/#profile/user/1')
+    assert(embed.url.startsWith('https://olympics.piemanray314.com/#leaderboards?'))
+    assert(!String(init?.body).includes('staging') && !String(init?.body).includes(String(f.events()[0].id)))
+    assert.equal(embed.thumbnail, undefined, 'Players without an avatar do not get a broken thumbnail')
+    return Response.json({ id: '123' })
+  })
+  assert.equal(f.events()[0].state, 'sent')
 })
 
 test('waitUntil registers delivery without awaiting the Discord response', async t => {

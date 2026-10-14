@@ -302,6 +302,46 @@ test('atomic numbered accounts survive concurrent creation, rename and deletion 
   assert.deepEqual(f.db.database.prepare('PRAGMA foreign_key_check').all(), [])
 })
 
+test('numbered public profile routes preserve existing privacy, account identity and board links', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const users = await Promise.all(Array.from({ length: 15 }, () => f.player()))
+  for (const number of [1, 15]) {
+    const numbered = await f.request(`/api/v1/players/user/${number}`)
+    const legacy = await f.request('/api/v1/players/' + users[number - 1].id)
+    assert.equal(numbered.status, 200)
+    assert.deepEqual(numbered.data, legacy.data)
+    assert.equal(numbered.data.accountNumber, String(number))
+  }
+  for (const invalid of ['0', '01', '-1', '1e2', '9223372036854775808', 'not-a-number']) {
+    assert.equal((await f.request('/api/v1/players/user/' + invalid)).status, 400)
+  }
+  assert.equal((await f.request('/api/v1/players/user/16')).status, 404)
+  await f.seed(users[0], 20)
+  const gameBoard = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+  const skillBoard = '/api/v1/player-rankings?metric=skill'
+  for (const path of [gameBoard, skillBoard]) {
+    const response = await f.request(path)
+    assert.equal(response.status, 200)
+    assert.equal((response.data.entries as { player: { accountNumber: string | null } }[])[0].player.accountNumber, '1')
+  }
+  await f.db.prepare('UPDATE players SET profile_suppressed = 1 WHERE id = ?').bind(users[0].id).run()
+  const masked = await f.request('/api/v1/players/user/1')
+  assert.equal(masked.data.accountNumber, null)
+  assert.equal(masked.data.displayName, 'Player')
+  assert.equal(masked.data.avatarUrl, null)
+  for (const path of [gameBoard, skillBoard]) {
+    assert.equal(((await f.request(path)).data.entries as { player: { accountNumber: string | null } }[])[0].player.accountNumber, null)
+  }
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(users[14].id).run()
+  assert.equal((await f.request('/api/v1/players/user/15')).status, 404)
+  assert.equal((await f.request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, users[0])).status, 200)
+  assert.equal((await f.request('/api/v1/players/user/1')).status, 404)
+  const next = await f.player()
+  assert.equal((await f.request('/api/v1/players/user/16')).data.id, next.id)
+  assert.equal((await f.request('/api/v1/players/user/1')).status, 404, 'Deleted profile URLs never identify a replacement account')
+})
+
 test('username validation, case-insensitive conflicts, races and exact 24-hour cooldown are enforced on the server', async t => {
   const f = await fixture()
   t.after(() => f.db.close())

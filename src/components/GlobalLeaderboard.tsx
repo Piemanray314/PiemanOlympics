@@ -32,7 +32,7 @@ export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global
     return () => controller.abort()
   }, [gameId, difficulty, version, period, cursor, focused, focusId, key, scope])
   const current = result?.key === key ? result : null
-  const row = (entry: BoardEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} id={entry.player.id} name={entry.player.displayName} avatar={entry.player.avatarUrl}
+  const row = (entry: BoardEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} accountNumber={entry.player.accountNumber} name={entry.player.displayName} avatar={entry.player.avatarUrl}
     skillRank={entry.player.skillRank} highlighted={entry.player.id === account.player?.id || entry.player.id === focusId}>
     <strong className="board-value">{formatScore(entry.points, current!.board!.precision)} Points{displayFlag(entry.tags) && <span className="run-integrity-label"> · {displayFlag(entry.tags)}</span>}</strong>
     <time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>

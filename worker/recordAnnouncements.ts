@@ -1,5 +1,7 @@
 import type { Env, ExecutionContext, Statement } from './platform.ts'
 import { onlineGames } from './games.ts'
+import { skillRanks } from './profiles.ts'
+import { publicProfileHref } from '../src/types/profile.ts'
 
 export function announcementsEnabled(env: Env) {
   return env.RECORD_ANNOUNCEMENTS_ENABLED === 'true' && ['local', 'staging', 'production'].includes(env.APP_ENV ?? '')
@@ -50,7 +52,7 @@ interface Event {
   created_at: number
   attempts: number
 }
-interface PublicPlayer { player_id: string; username: string; profile_suppressed: number }
+interface PublicPlayer { player_id: string; account_number: string; username: string; avatar_url: string | null; profile_suppressed: number }
 
 export function announcementConfiguration(env: Env) {
   const status = { enabled: announcementsEnabled(env), webhookConfigured: !!env.DISCORD_RECORD_WEBHOOK_URL,
@@ -96,25 +98,27 @@ export async function checkAnnouncementWebhook(env: Env, send: typeof fetch = fe
   } catch { return { httpStatus: null, incomingWebhook: false, idMatches: false } }
 }
 
-function embed(event: Event, player: PublicPlayer) {
+function embed(event: Event, player: PublicPlayer, skillRank: number | null) {
   const metadata = onlineGames.find(game => game.metadata.id === event.game_id)!.metadata
   const difficulty = { normal: 'Normal', hard: 'Hard', pieman: 'Pieman' }[event.difficulty_id] ?? event.difficulty_id
   const board = new URLSearchParams({ gameId: event.game_id, difficultyId: event.difficulty_id, scoringVersion: String(event.scoring_version), period: 'all-time' })
   const format = (score: number) => score.toFixed(metadata.scorePrecision)
   const fields = [
-    { name: 'Game and difficulty', value: `${metadata.name} · ${difficulty}` },
-    { name: 'Player', value: player.profile_suppressed ? 'Player' : player.username },
+    { name: 'Game/Difficulty.', value: `${metadata.name} · ${difficulty}` },
+    { name: 'Player', value: `${player.profile_suppressed ? 'Player' : player.username}${skillRank === null ? '' : ` [#${skillRank}]`}` },
     { name: 'New score', value: format(event.new_score), inline: true },
     { name: 'Previous highest score', value: format(event.previous_score), inline: true },
     { name: 'Improvement', value: `+${format(event.new_score - event.previous_score)}`, inline: true },
   ]
-  if (!player.profile_suppressed) fields.push({ name: 'Public profile', value: `${event.source_origin}/#profile/${player.player_id}` })
+  const profileHref = publicProfileHref(player.account_number)
+  if (!player.profile_suppressed && profileHref) fields.push({ name: 'Public profile', value: `${event.source_origin}/${profileHref}` })
   return { allowed_mentions: { parse: [] }, embeds: [{
-    title: 'New world record',
+    title: 'New World Record! (˶✪⁭ᗜ✪˶)´ˎ-',
     url: `${event.source_origin}/#leaderboards?${board}`,
     fields,
     timestamp: new Date(event.created_at).toISOString(),
-    footer: { text: `All-time · Scoring v${event.scoring_version} · Event ${event.id}` },
+    ...(!player.profile_suppressed && player.avatar_url ? { thumbnail: { url: player.avatar_url } } : {}),
+    footer: { text: `All-time · Scoring v${event.scoring_version}` },
   }] }
 }
 
@@ -145,7 +149,7 @@ export async function deliverAnnouncements(env: Env, send: typeof fetch = fetch,
           ORDER BY sequence LIMIT 1) AND state = 'pending' RETURNING *`)
         .bind(token, clock() + 60000, clock(), env.APP_ENV, env.PUBLIC_ORIGIN).first<Event>()
       if (!event) break
-      const player = await env.DB.prepare(`SELECT s.player_id, n.username, p.profile_suppressed FROM submissions s
+      const player = await env.DB.prepare(`SELECT s.player_id, CAST(n.account_number AS TEXT) account_number, n.username, p.avatar_url, p.profile_suppressed FROM submissions s
         JOIN players p ON p.id = s.player_id JOIN player_profiles n ON n.player_id = p.id JOIN profile_scoring c ON c.game_id = s.game_id
         WHERE s.id = ? AND s.review_status = 'accepted' AND p.status = 'active' AND s.announcement_verified = 1
           AND s.impure = 0 AND s.run_flags = '[]' AND s.behavior_flags = '[]' AND s.moderation_flag IS NULL AND s.investigation_hold = 0
@@ -155,6 +159,7 @@ export async function deliverAnnouncements(env: Env, send: typeof fetch = fetch,
         await env.DB.prepare("UPDATE discord_record_events SET state = 'cancelled', last_error = 'no-longer-eligible' WHERE id = ? AND claim_token = ?").bind(event.id, token).run()
         continue
       }
+      const skillRank = (await skillRanks(env, [player.player_id])).get(player.player_id) ?? null
       let state = 'uncertain'
       let error = 'delivery-outcome-unknown'
       let messageId: string | null = null
@@ -163,7 +168,7 @@ export async function deliverAnnouncements(env: Env, send: typeof fetch = fetch,
       const timer = setTimeout(() => controller.abort(), timeoutMs)
       try {
         const response = await send(target, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(embed(event, player)), signal: controller.signal, redirect: 'manual' })
+          body: JSON.stringify(embed(event, player, skillRank)), signal: controller.signal, redirect: 'manual' })
         if (response.status === 429) {
           const data = await response.json().catch(() => ({})) as { retry_after?: unknown }
           const delays = [Number(response.headers.get('Retry-After')), Number(data.retry_after)].filter(value => Number.isFinite(value) && value > 0)

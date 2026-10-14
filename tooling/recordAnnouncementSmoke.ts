@@ -45,6 +45,14 @@ async function prepare(record: RunRecord) {
   return { ticketId, record }
 }
 try {
+  const number = String(sql(`SELECT CAST(account_number AS TEXT) number FROM player_profiles WHERE player_id = '${id}'`)[0].results[0].number)
+  const numberedResponse = await fetch(`${base}/api/v1/players/user/${number}`)
+  assert.equal(numberedResponse.status, 200)
+  const numbered = await numberedResponse.json() as { id: string; accountNumber: string }
+  assert.equal(numbered.id, id)
+  assert.equal(numbered.accountNumber, number)
+  assert.deepEqual(await (await fetch(`${base}/api/v1/players/${id}`)).json(), numbered)
+  assert.equal((await fetch(`${base}/api/v1/players/user/01`)).status, 400)
   const { record } = await evidenceFixture('speed/spam')
   const first = await request('/api/v1/submissions', await prepare(record))
   assert.equal(first.status, 201, JSON.stringify(first.data))
@@ -58,6 +66,12 @@ try {
   assert.equal(events()[0].previous_score, 2.5)
   assert.equal(events()[0].new_score, 3)
   assert.equal(events()[0].state, 'pending')
+  for (const pathname of ['/api/v1/leaderboards?gameId=speed-spam&difficultyId=normal&scoringVersion=2&period=all-time', '/api/v1/player-rankings?metric=skill']) {
+    const response = await fetch(base + pathname)
+    assert.equal(response.status, 200)
+    const board = await response.json() as { entries: { player: { id: string; accountNumber: string } }[] }
+    assert.equal(board.entries.find(entry => entry.player.id === id)?.player.accountNumber, number)
+  }
   const tie = await request('/api/v1/submissions', await prepare({ ...improved, runId: crypto.randomUUID() }))
   assert.equal(tie.status, 201, JSON.stringify(tie.data))
   const flagged = await request('/api/v1/submissions', await prepare({ ...improved, runId: crypto.randomUUID(), impure: true, score: 4, details: { inputs: 16, durationMs: 10000 }, telemetry: { clicks: Array.from({ length: 16 }, (_, i) => i * 600), incorrect: 0 } }))
@@ -70,7 +84,7 @@ try {
   assert(schedule.ok)
   assert.equal(events()[0].state, 'pending', 'An empty webhook pin disables external sends')
   assert.deepEqual(sql('PRAGMA foreign_key_check')[0].results, [])
-  console.log('Native workerd/D1: first score, self improvement, six concurrent retries, tie, flag, rejected evidence and scheduled recovery passed; no Discord sends')
+  console.log('Native workerd/D1: numbered profiles/boards, first score, self improvement, six concurrent retries, tie, flag, rejected evidence and scheduled recovery passed; no Discord sends')
 } finally {
   // Only this disposable synthetic local player and its cascading ledger/outbox.
   sql(`DELETE FROM players WHERE id = '${id}';`)

@@ -15,7 +15,7 @@ import { onlineGames } from './games.ts'
 import { moderatorWriteGuard } from './moderators.ts'
 import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
 import { minimumRunDuration } from './runDuration.ts'
-import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
+import { changeUsername, playerRankings, profile as playerProfile, profileByNumber, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
 function receipt(row: Receipt) { return { submissionId: row.id, status: row.review_status, acceptedAt: new Date(row.accepted_at).toISOString() } }
@@ -75,6 +75,8 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/recent-runs' || url.pathname === '/api/v1/activity') return json(await activity(env))
           if (url.pathname === '/api/v1/player-rankings') return json(await playerRankings(env, url, current?.player_id))
           if (url.pathname === '/api/v1/players') return json(await searchPlayers(env, url.searchParams.get('query') ?? '', url.searchParams.get('exact') === 'true'))
+          const numberedProfile = /^\/api\/v1\/players\/user\/([^/]+)$/.exec(url.pathname)
+          if (numberedProfile) return json(await profileByNumber(env, numberedProfile[1]))
           const profile = /^\/api\/v1\/players\/([a-f0-9-]{36})$/.exec(url.pathname)
           if (profile) {
             return json(await playerProfile(env, profile[1]))
@@ -95,7 +97,7 @@ export function createWorker(providers?: Record<string, Provider>) {
               ? "(s.run_flags != '[]' OR s.behavior_flags != '[]' OR s.impure = 1 OR s.moderation_flag IS NOT NULL)"
               : flag === 'impure' ? "(s.impure = 1 OR EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = 'impure'))"
                 : '(EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = ?) OR EXISTS(SELECT 1 FROM json_each(s.behavior_flags) WHERE value = ?))'} `
-            const rows = await env.DB.prepare(`SELECT s.*, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
+            const rows = await env.DB.prepare(`SELECT s.*, CAST(n.account_number AS TEXT) account_number, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
               FROM submissions s JOIN player_profiles n ON n.player_id = s.player_id LEFT JOIN run_evidence ev ON ev.submission_id = s.id
               WHERE (? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})
               ORDER BY s.accepted_at DESC, s.id DESC LIMIT 51 OFFSET ?`)

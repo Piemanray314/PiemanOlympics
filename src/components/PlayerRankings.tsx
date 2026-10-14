@@ -28,7 +28,7 @@ export function PlayerRankings({ metric, label, focusId = '', focusRevision = 0 
     return () => controller.abort()
   }, [metric, cursor, focused, focusId, key, scope])
   const current = result?.key === key ? result : null
-  const row = (entry: PlayerRankingEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} id={entry.player.id} name={entry.player.username} avatar={entry.player.avatarUrl}
+  const row = (entry: PlayerRankingEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} accountNumber={entry.player.accountNumber} name={entry.player.username} avatar={entry.player.avatarUrl}
     highlighted={entry.player.id === account.player?.id || entry.player.id === focusId}>
     <strong className="board-value">{metric === 'level' ? `Level ${entry.value}` : `${entry.value} ${metric === 'games' ? entry.value === '1' ? 'Game' : 'Games' : 'Points'}`}</strong>
   </LeaderboardRow>
