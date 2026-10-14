@@ -4,9 +4,10 @@ import './index.css'
 import './components/online.css'
 import App from './App.tsx'
 import { AccountProvider } from './components/AccountProvider.tsx'
+import { FullscreenProvider } from './components/FullscreenProvider.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AccountProvider><App /></AccountProvider>
+    <AccountProvider><FullscreenProvider><App /></FullscreenProvider></AccountProvider>
   </StrictMode>,
 )

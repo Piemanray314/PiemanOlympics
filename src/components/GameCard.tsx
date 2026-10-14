@@ -3,10 +3,11 @@ import type { CSSProperties } from 'react'
 import { FlashingWarning } from './FlashingWarning'
 import { SkillSymbol } from './SkillSymbol'
 import type { GameMetadata, GameStatus } from '../types/game'
-import { bestGameRecord } from '../data/gameRecords'
 import { formatScore } from '../types/records'
 import type { GamePercentile } from '../types/percentiles.ts'
 import { percentileLabel } from '../types/percentiles.ts'
+import { useGameFullscreen } from './fullscreenContext.ts'
+import type { LibraryBest } from '../types/library.ts'
 
 const statusLabels: Record<GameStatus, string> = {
   'coming-soon': 'Coming soon',
@@ -14,9 +15,9 @@ const statusLabels: Record<GameStatus, string> = {
   unavailable: 'Unavailable',
 }
 
-export function GameCard({ game, percentile }: { game: GameMetadata; percentile?: GamePercentile }) {
+export function GameCard({ game, best: record, percentile }: { game: GameMetadata; best: LibraryBest | null; percentile?: GamePercentile }) {
+  const { screen } = useGameFullscreen()
   const available = game.status === 'available'
-  const record = available && game.scoringVersion !== undefined ? bestGameRecord(game.id, game.scoringVersion) : null
   const best = record?.score ?? null
   const mode = record ? ['normal', 'hard', 'pieman'].indexOf(record.difficultyId) : -1
   const threshold = mode >= 0 ? game.scoreHighlight?.[mode] : undefined
@@ -26,7 +27,10 @@ export function GameCard({ game, percentile }: { game: GameMetadata; percentile?
   return (
     <Container className={`game-card${available ? ' game-card-link' : ''}`} data-category={game.category}
       style={{ '--skill-accent': appearance.color, '--skill-ink': appearance.ink } as CSSProperties}
-      href={available ? `#game/${game.id}` : undefined} aria-label={available ? game.name : undefined}>
+      href={available ? `#game/${game.id}` : undefined} aria-label={available ? game.name : undefined}
+      onClick={available ? event => {
+        if (event.button === 0 && !event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) screen.openGame(game.id)
+      } : undefined}>
       {game.thumbnail && <img className="game-thumbnail" src={game.thumbnail} alt="" />}
       <div className="game-card-heading">
         <span className="game-icon" aria-hidden="true"><SkillSymbol category={game.category} /></span>

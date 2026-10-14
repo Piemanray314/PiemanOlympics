@@ -6,10 +6,10 @@ import { recordFlags } from './runFlags.ts'
 import type { RunFlag } from './runFlags.ts'
 
 interface Ticket { ticketId: string; expiresAt: number }
-interface OnlineState { difficulty: string; phase: string; eligibility: string; receipt: SubmissionReceipt | null; submission: string; flags: RunFlag[] }
+interface OnlineState { difficulty: string; phase: string; eligibility: string; eligible: boolean; receipt: SubmissionReceipt | null; submission: string; flags: RunFlag[] }
 const preRun = new Set(['title', 'final', 'invalid'])
 export class OnlineRun {
-  private state: OnlineState = { difficulty: 'normal', phase: 'title', eligibility: 'Local only · Checking online availability.', receipt: null, submission: '', flags: [] }
+  private state: OnlineState = { difficulty: 'normal', phase: 'title', eligible: false, eligibility: 'Local only · Checking online availability.', receipt: null, submission: '', flags: [] }
   private ticket: Ticket | null = null
   private active: { ticket: Ticket; playerId: string; csrf: string } | null = null
   private listeners = new Set<() => void>()
@@ -52,7 +52,7 @@ export class OnlineRun {
     this.cancel()
     this.active = null
     if (preRun.has(this.state.phase)) void this.prepare()
-    else this.publish({ eligibility: 'Local only · Account or submission settings changed.' })
+    else this.publish({ eligible: false, eligibility: 'Local only · Account or submission settings changed.' })
   }
   private cancel() {
     this.generation++
@@ -80,22 +80,22 @@ export class OnlineRun {
     this.ticket = null
     const account = this.account.snapshot()
     if (account.status !== 'ready') {
-      this.publish({ eligibility: 'Local only · Online services are unavailable.' })
+      this.publish({ eligible: false, eligibility: 'Local only · Online services are unavailable.' })
       return
     }
     if (!account.player) {
-      this.publish({ eligibility: 'Local only · Sign in to submit future runs.' })
+      this.publish({ eligible: false, eligibility: 'Local only · Sign in to submit future runs.' })
       return
     }
     if (!account.player.automaticSubmissionEnabled) {
-      this.publish({ eligibility: 'Local only · Automatic submission is off.' })
+      this.publish({ eligible: false, eligibility: 'Local only · Automatic submission is off.' })
       return
     }
     if (account.player.status !== 'active' || !account.submissionsEnabled) {
-      this.publish({ eligibility: 'Local only · Online submission is unavailable.' })
+      this.publish({ eligible: false, eligibility: 'Local only · Online submission is unavailable.' })
       return
     }
-    this.publish({ eligibility: 'Local only · Preparing an online ticket. Play is available now.' })
+    this.publish({ eligible: false, eligibility: 'Local only · Preparing an online ticket. Play is available now.' })
     const controller = new AbortController()
     this.controllers.add(controller)
     this.ticketController = controller
@@ -108,14 +108,14 @@ export class OnlineRun {
       const ticket = await this.account.write<Ticket>('/api/v1/runs', 'POST', { gameId: this.gameId, difficultyId: difficulty, scoringVersion: this.version }, controller.signal)
       if (controller.signal.aborted || generation !== this.generation || difficulty !== this.state.difficulty || !preRun.has(this.state.phase)) return
       this.ticket = ticket
-      this.publish({ eligibility: this.state.phase === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
+      this.publish({ eligible: true, eligibility: this.state.phase === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
       this.expiryTimer = setTimeout(() => {
         this.ticket = null
         if (preRun.has(this.state.phase)) void this.prepare()
       }, Math.max(0, ticket.expiresAt - Date.now() - 1000))
     } catch {
       if (generation === this.generation && this.ticketController === controller && preRun.has(this.state.phase)) {
-        this.publish({ eligibility: 'Local only · No online ticket. Play is available now.' })
+        this.publish({ eligible: false, eligibility: 'Local only · No online ticket. Play is available now.' })
         this.refreshTimer = setTimeout(() => { if (preRun.has(this.state.phase)) void this.prepare() }, 60000)
       }
     } finally {
@@ -137,7 +137,7 @@ export class OnlineRun {
       this.ticketController?.abort()
       if (this.expiryTimer) clearTimeout(this.expiryTimer)
       if (this.refreshTimer) clearTimeout(this.refreshTimer)
-      this.publish({ eligibility: this.active ? 'Online eligible · This run will submit automatically.' : 'Local-only run · No online submission.', receipt: null, submission: '', flags: [] })
+      this.publish({ eligible: !!this.active, eligibility: this.active ? 'Online eligible · This run will submit automatically.' : 'Local-only run · No online submission.', receipt: null, submission: '', flags: [] })
     }
     this.publish({ phase: next, difficulty })
     if (next === 'title') this.publish({ flags: [] })
