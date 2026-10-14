@@ -88,7 +88,7 @@ export async function checkAnnouncementWebhook(env: Env, send: typeof fetch = fe
   if (!target) return { httpStatus: null, incomingWebhook: false, idMatches: false }
   target.search = ''
   try {
-    const response = await send(target, { method: 'GET', redirect: 'error', signal: AbortSignal.timeout(5000) })
+    const response = await send(target, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(5000) })
     if (!response.ok) return { httpStatus: response.status, incomingWebhook: false, idMatches: false }
     const data = await response.json() as { id?: unknown; type?: unknown }
     // Discord's response can contain its token: return only the safe booleans.
@@ -163,7 +163,7 @@ export async function deliverAnnouncements(env: Env, send: typeof fetch = fetch,
       const timer = setTimeout(() => controller.abort(), timeoutMs)
       try {
         const response = await send(target, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(embed(event, player)), signal: controller.signal, redirect: 'error' })
+          body: JSON.stringify(embed(event, player)), signal: controller.signal, redirect: 'manual' })
         if (response.status === 429) {
           const data = await response.json().catch(() => ({})) as { retry_after?: unknown }
           const delays = [Number(response.headers.get('Retry-After')), Number(data.retry_after)].filter(value => Number.isFinite(value) && value > 0)
@@ -178,6 +178,9 @@ export async function deliverAnnouncements(env: Env, send: typeof fetch = fetch,
             const seconds = Number(response.headers.get('X-RateLimit-Reset-After'))
             if (Number.isFinite(seconds) && seconds > 0) retryAt = clock() + Math.ceil(seconds * 1000) + 1000
           }
+        } else if (response.status >= 300 && response.status < 400) {
+          state = 'failed'
+          error = 'discord-redirect'
         } else if (response.status >= 400 && response.status < 500) {
           state = 'failed'
           error = `discord-${response.status}`

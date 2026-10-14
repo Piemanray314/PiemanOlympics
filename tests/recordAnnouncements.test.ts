@@ -306,7 +306,7 @@ test('Canary webhooks use the stable pinned Discord endpoint and GET probes neve
     assert.equal(url.hostname, 'discord.com')
     assert.equal(url.search, '')
     assert.equal(init!.method, 'GET')
-    assert.equal(init!.redirect, 'error')
+    assert.equal(init!.redirect, 'manual')
     return Response.json({ id: '111111111111111111', type: 1, token: 'must-stay-secret', name: 'private-channel' })
   })
   assert.deepEqual(checked, { httpStatus: 200, incomingWebhook: true, idMatches: true })
@@ -316,6 +316,7 @@ test('Canary webhooks use the stable pinned Discord endpoint and GET probes neve
   await f.deliver(async (input, init) => {
     assert.equal(new URL(String(input)).hostname, 'discord.com')
     assert.equal(init!.method, 'POST')
+    assert.equal(init!.redirect, 'manual')
     return Response.json({ id: '123' })
   })
   assert.equal(f.events()[0].state, 'sent')
@@ -324,6 +325,25 @@ test('Canary webhooks use the stable pinned Discord endpoint and GET probes neve
   }
   assert.deepEqual(await checkAnnouncementWebhook(f.env, async () => new Response('', { status: 404 })), { httpStatus: 404, incomingWebhook: false, idMatches: false })
   assert.deepEqual(await checkAnnouncementWebhook(f.env, async () => { throw new Error('secret must not escape') }), { httpStatus: null, incomingWebhook: false, idMatches: false })
+})
+
+test('redirect responses never follow or forward a webhook credential and are retained for inspection', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  await f.run('first', 1)
+  await f.run('next', 2)
+  let calls = 0
+  const redirect: typeof fetch = async (_input, init) => {
+    calls++
+    assert.equal(init!.redirect, 'manual')
+    return new Response('', { status: 307, headers: { Location: 'https://example.com/must-not-follow' } })
+  }
+  await f.deliver(redirect)
+  await f.deliver(redirect, 100000)
+  assert.equal(calls, 1)
+  assert.equal(f.events()[0].state, 'failed')
+  assert.equal(f.events()[0].last_error, 'discord-redirect')
+  assert(!String(f.events()[0].last_error).includes('example.com'))
 })
 
 test('migration preserves scores, projections and statistics; disabled code works before migration', async t => {
