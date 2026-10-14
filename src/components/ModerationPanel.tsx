@@ -1,71 +1,135 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../data/account.ts'
 import { useAccount } from './accountContext.ts'
-import { displayFlag } from '../data/runFlags.ts'
+import { flagNames } from '../data/runFlags.ts'
 import type { RunFlag } from '../data/runFlags.ts'
+import { gameRegistry } from '../games/registry.ts'
+import { formatScore } from '../types/records.ts'
 
-interface Review { id: string; player_id: string; display_name: string; points: number; accepted_at: number; game_id: string; difficulty_id: string; review_status: string; moderation_flag: string | null; run_flags: string; record_json: string; investigation_hold: number; details_pruned_at: number | null }
-interface RejectedAttempt { target_player_id: string; reason: string; created_at: number }
+interface Review { id: string; player_id: string; display_name: string; points: number; accepted_at: number; game_id: string; difficulty_id: string; scoring_version: number; review_status: string; moderation_flag: string | null; run_flags: string; impure: number; flags_cleared: number; record_json: string; investigation_hold: number; details_pruned_at: number | null }
+interface RejectedAttempt { id: string; target_player_id: string; display_name: string | null; reason: string; created_at: number }
 export function ModerationPanel() {
-  const { store } = useAccount()
+  const { store, account } = useAccount()
   const [status, setStatus] = useState('accepted')
-  const [flagged, setFlagged] = useState(true)
-  const [attempts, setAttempts] = useState<RejectedAttempt[]>([])
+  const [flag, setFlag] = useState('any')
+  const [game, setGame] = useState('')
+  const [attempts, setAttempts] = useState<{ key: string; rows: RejectedAttempt[] } | null>(null)
   const [cursor, setCursor] = useState('0')
   const [version, setVersion] = useState(0)
   const [reason, setReason] = useState('')
   const [targetPlayer, setTargetPlayer] = useState('')
-  const [result, setResult] = useState<{ key: string; submissions: Review[]; nextCursor: string | null } | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [result, setResult] = useState<{ key: string; submissions: Review[]; nextCursor: string | null; failed?: boolean } | null>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
-  const key = `${status}:${flagged}:${cursor}:${version}`
+  const actionController = useRef<AbortController | null>(null)
+  const acting = useRef(false)
+  const key = `${account.player?.id}:${status}:${flag}:${game}:${cursor}:${version}`
   useEffect(() => {
     const controller = new AbortController()
-    void api<{ submissions: Review[]; nextCursor: string | null }>(`/api/v1/admin/submissions?status=${status}&flagged=${flagged}&cursor=${cursor}`, { signal: controller.signal })
+    const query = new URLSearchParams({ status, flag, gameId: game, cursor })
+    void api<{ submissions: Review[]; nextCursor: string | null }>(`/api/v1/admin/submissions?${query}`, { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setResult({ ...value, key }) })
-      .catch(() => { if (!controller.signal.aborted) setMessage('Could not load moderation records. Reauthenticate if necessary.') })
+      .catch(error => {
+        if (!controller.signal.aborted) {
+          setResult({ key, submissions: [], nextCursor: null, failed: true })
+          setMessage(error instanceof Error ? error.message : 'Could not load moderation records.')
+        }
+      })
     void api<{ attempts: RejectedAttempt[] }>('/api/v1/admin/run-attempts', { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setAttempts(value.attempts) })
+      .then(value => { if (!controller.signal.aborted) setAttempts({ key, rows: value.attempts }) })
       .catch(() => { if (!controller.signal.aborted) setMessage('Could not load rejected score attempts.') })
     return () => controller.abort()
-  }, [status, flagged, cursor, key])
-  async function act(path: string, id: string, action: string) {
+  }, [status, flag, game, cursor, key])
+  useEffect(() => () => actionController.current?.abort(), [])
+  async function reauthenticate() {
+    if (acting.current) return
+    acting.current = true
+    const controller = new AbortController()
+    actionController.current = controller
     setBusy(true)
-    try {
-      await store.write(path, 'POST', { id, action, reason })
-      await store.refresh()
-      setMessage('Moderation updated.')
-      setVersion(value => value + 1)
-    }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Moderation failed.') }
-    finally { setBusy(false) }
+    setMessage('')
+    try { await store.login('reauth', controller.signal) }
+    catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Reauthentication failed.') }
+    finally { acting.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
-  return <section className="moderation-panel">
-    <h2>Moderation</h2>
-    <label>Review status<select value={status} onChange={event => {
-      setStatus(event.target.value)
-      setCursor('0')
-    }}><option value="pending-review">Pending review</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option><option value="hidden">Hidden</option></select></label>
-    <label><input type="checkbox" checked={flagged} onChange={event => { setFlagged(event.target.checked); setCursor('0') }} />Flagged runs only</label>
-    <label>Reason<input value={reason} maxLength={300} onChange={event => setReason(event.target.value)} /></label>
+  async function act(path: string, id: string, action: string) {
+    if (acting.current || !reason.trim()) return
+    acting.current = true
+    const controller = new AbortController()
+    actionController.current = controller
+    setBusy(true)
+    setMessage('')
+    try {
+      await store.write(path, 'POST', { id, action, reason, ...(action === 'delete-score' ? { confirm: 'delete-score' } : {}) }, controller.signal)
+      if (controller.signal.aborted) return
+      setConfirm(null)
+      setVersion(value => value + 1)
+      setMessage(action === 'delete-score' ? 'Score deleted from online rankings and totals. The original record is retained for review.' : action === 'mark-clean' ? 'Marked clean. Tags removed; the original evidence is retained.' : 'Moderation updated.')
+      await store.refresh(controller.signal)
+    }
+    catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Moderation failed.') }
+    finally { acting.current = false; if (!controller.signal.aborted) setBusy(false) }
+  }
+  function filter(change: () => void) { change(); setCursor('0'); setConfirm(null); setMessage('') }
+  const validReason = reason.trim().length > 0
+  return <div className="moderation-panel">
+    <p>Review flagged runs, remove scores from online rankings, or mark their tags clean. Browser records are independent. Every change requires a reason and is audited.</p>
+    <div className="moderation-filters">
+      <label>Review status<select disabled={busy} value={status} onChange={event => filter(() => setStatus(event.target.value))}>
+        <option value="accepted">Accepted</option><option value="pending-review">Pending review</option><option value="rejected">Deleted / rejected</option><option value="hidden">Hidden</option><option value="all">All statuses</option>
+      </select></label>
+      <label>Flags<select disabled={busy} value={flag} onChange={event => filter(() => setFlag(event.target.value))}>
+        <option value="any">Any flagged run</option><option value="impure">Impure</option><option value="suspicious">Suspicious</option><option value="likely-cheated">Likely Cheated</option><option value="all">All runs, including clean</option>
+      </select></label>
+      <label>Game<select disabled={busy} value={game} onChange={event => filter(() => setGame(event.target.value))}>
+        <option value="">All games</option>{gameRegistry.filter(game => game.status === 'available').map(game => <option key={game.id} value={game.id}>{game.category} — {game.name}</option>)}
+      </select></label>
+    </div>
+    <label>Reason for change<input value={reason} maxLength={300} disabled={busy} onChange={event => setReason(event.target.value)} placeholder="Why is this action appropriate?" /></label>
+    <div className="online-actions"><button type="button" className="game-button" disabled={busy} onClick={() => { setConfirm(null); setVersion(value => value + 1); setMessage('') }}>Refresh</button>
+      <button type="button" className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void reauthenticate()}>Reauthenticate with Discord</button></div>
     {message && <p role="status">{message}</p>}
-    {result?.key === key && result.submissions.map(row => <article className="moderation-record" key={row.id}>
-      <p><strong>{row.display_name} · {row.points} Points{displayFlag(JSON.parse(row.run_flags) as RunFlag[]) && ` · ${displayFlag(JSON.parse(row.run_flags) as RunFlag[])}`}</strong><br />{row.game_id} · {row.difficulty_id} · {new Date(row.accepted_at).toLocaleString()}<br />{row.moderation_flag && `Internal flag: ${row.moderation_flag}`}</p>
-      <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify({ ...JSON.parse(row.record_json), flags: JSON.parse(row.run_flags) }, null, 2)}</pre></details>
-      {row.investigation_hold === 1 && <p>Investigation hold: details will not be pruned.</p>}
-      <div className="online-actions">{(status === 'accepted' ? ['reject', 'hide'] : status === 'pending-review' ? ['approve', 'reject'] : ['reinstate']).map(action =>
-        <button className="game-button" key={action} disabled={busy || !reason.trim()} onClick={() => void act('/api/v1/admin/submissions', row.id, action)}>{action}</button>)}
-        <button className="game-button" onClick={() => setTargetPlayer(row.player_id)}>Select player</button></div>
-      <button className="game-button" disabled={busy || !reason.trim()} onClick={() => void act('/api/v1/admin/submissions', row.id, row.investigation_hold ? 'release-details' : 'hold-details')}>{row.investigation_hold ? 'Release detail hold' : 'Hold details for investigation'}</button>
-    </article>)}
-    {result?.key === key && result.submissions.length === 0 && <p>No submissions in this status.</p>}
-    {result?.key === key && result.nextCursor && <button className="game-button" onClick={() => setCursor(result.nextCursor!)}>Next page</button>}
-    {cursor !== '0' && <button className="game-button" onClick={() => setCursor('0')}>First page</button>}
-    <details><summary>Latest rejected score attempts · Likely Cheated</summary>{attempts.length === 0 ? <p>No rejected score attempts.</p> : attempts.map(attempt => <article key={`${attempt.created_at}:${attempt.reason}`}>
-      <p>{attempt.target_player_id} · {new Date(attempt.created_at).toLocaleString()}</p><pre>{JSON.stringify(JSON.parse(attempt.reason), null, 2)}</pre>
-      <button type="button" className="game-button" onClick={() => setTargetPlayer(attempt.target_player_id)}>Select player</button>
-    </article>)}</details>
-    <label>Player ID<input value={targetPlayer} onChange={event => setTargetPlayer(event.target.value)} /></label>
-    <div className="online-actions">{['suspend', 'reinstate', 'suppress-profile', 'restore-profile'].map(action => <button className="game-button" key={action} disabled={busy || !reason.trim() || !targetPlayer} onClick={() => void act('/api/v1/admin/players', targetPlayer, action)}>{action}</button>)}</div>
-  </section>
+    {result?.key !== key && <p role="status">Loading runs…</p>}
+    {result?.key === key && result.submissions.map(row => {
+      const game = gameRegistry.find(game => game.id === row.game_id)
+      const originalFlags = [...new Set([...(JSON.parse(row.run_flags) as RunFlag[]), ...(row.impure ? ['impure' as const] : [])])]
+      const score = formatScore(row.points, game?.scorePrecision ?? 1)
+      return <article className="moderation-record" key={row.id}>
+        <p><a href={`#profile/${row.player_id}`}><strong>{row.display_name}</strong></a> · <strong>{score} Points</strong><br />{game ? `${game.category} — ${game.name}` : row.game_id} · {row.difficulty_id} · Version {row.scoring_version}<br />{new Date(row.accepted_at).toLocaleString()} · {row.review_status}</p>
+        <p className="moderation-tags">{row.flags_cleared ? 'Marked clean · tags removed' : originalFlags.length ? originalFlags.map(flag => flagNames[flag]).join(' · ') : 'No tags'}{!row.flags_cleared && row.moderation_flag && ` · Internal flag: ${row.moderation_flag}`}</p>
+        <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify({ submissionId: row.id, ...JSON.parse(row.record_json), originalFlags, internalFlag: row.moderation_flag, tagsCleared: !!row.flags_cleared }, null, 2)}</pre></details>
+        {row.investigation_hold === 1 && <p>Investigation hold: details will not be pruned.</p>}
+        <div className="online-actions">
+          {row.review_status !== 'rejected' && <button type="button" className="game-button" disabled={busy} onClick={() => setConfirm(row.id)}>Delete score…</button>}
+          {row.review_status === 'pending-review' && <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, 'approve')}>Approve score</button>}
+          {['rejected', 'hidden'].includes(row.review_status) && <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, 'reinstate')}>Restore score</button>}
+          {(originalFlags.length > 0 || row.moderation_flag) && <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, row.flags_cleared ? 'restore-flags' : 'mark-clean')}>{row.flags_cleared ? 'Restore tags' : 'Mark clean'}</button>}
+          <button type="button" className="game-button" disabled={busy} onClick={() => setTargetPlayer(row.player_id)}>Select player</button>
+        </div>
+        {confirm === row.id && <div className="moderation-confirm" role="group" aria-label="Confirm score deletion">
+          <p>Delete {row.display_name}’s {score}-point {game?.name ?? row.game_id} ({row.difficulty_id}) score from online rankings and totals? The original record is retained and can be restored.</p>
+          <div className="online-actions"><button type="button" className="game-button" autoFocus disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, 'delete-score')}>Confirm score deletion</button><button type="button" className="game-button" disabled={busy} onClick={() => setConfirm(null)}>Cancel</button></div>
+          {!validReason && <p>Enter a reason above to confirm.</p>}
+        </div>}
+        <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, row.investigation_hold ? 'release-details' : 'hold-details')}>{row.investigation_hold ? 'Release detail hold' : 'Hold details for investigation'}</button>
+      </article>
+    })}
+    {result?.key === key && !result.failed && result.submissions.length === 0 && <p>No runs match these filters.</p>}
+    <div className="online-actions">
+      {result?.key === key && result.nextCursor && <button type="button" className="game-button" disabled={busy} onClick={() => { setCursor(result.nextCursor!); setConfirm(null) }}>Next page</button>}
+      {cursor !== '0' && <button type="button" className="game-button" disabled={busy} onClick={() => { setCursor('0'); setConfirm(null) }}>First page</button>}
+    </div>
+    <details><summary>Latest rejected score attempts · Likely Cheated</summary>
+      <p>These negative or above-maximum attempts were rejected before saving a score.</p>
+      {attempts?.key === key && (attempts.rows.length === 0 ? <p>No rejected score attempts.</p> : attempts.rows.map(attempt => <article className="moderation-record" key={attempt.id}>
+        <p>{attempt.display_name ?? attempt.target_player_id} · {new Date(attempt.created_at).toLocaleString()}</p><pre>{JSON.stringify(JSON.parse(attempt.reason), null, 2)}</pre>
+        <button type="button" className="game-button" disabled={busy} onClick={() => setTargetPlayer(attempt.target_player_id)}>Select player</button>
+      </article>))}
+    </details>
+    <details><summary>Player moderation</summary>
+      <label>Player ID<input value={targetPlayer} disabled={busy} onChange={event => setTargetPlayer(event.target.value)} /></label>
+      <div className="online-actions">{['suspend', 'reinstate', 'suppress-profile', 'restore-profile'].map(action => <button type="button" className="game-button" key={action} disabled={busy || !validReason || !targetPlayer} onClick={() => void act('/api/v1/admin/players', targetPlayer, action)}>{action}</button>)}</div>
+    </details>
+  </div>
 }

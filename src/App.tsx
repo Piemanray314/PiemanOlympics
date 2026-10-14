@@ -9,6 +9,7 @@ import { PrivacyPage, TermsPage } from './pages/PolicyPages'
 import { GamePage } from './pages/GamePage'
 import { gameRegistry } from './games/registry'
 import { useGameFullscreen } from './components/fullscreenContext.ts'
+import { ModerationPage } from './pages/ModerationPage.tsx'
 
 function currentPage() {
   if (window.location.hash.startsWith('#game/')) return 'game'
@@ -17,6 +18,7 @@ function currentPage() {
     case '#library': return 'library'
     case '#profile': return 'profile'
     case '#leaderboards': return 'leaderboards'
+    case '#moderation': return 'moderation'
     case '#privacy': return 'privacy'
     case '#terms': return 'terms'
     default: return 'home'
@@ -77,7 +79,7 @@ export default function App() {
 
   useEffect(() => {
     const title = page === 'game' ? gameRegistry.find((g) => g.id === gameId)?.name ?? 'Game unavailable'
-      : { home: 'Home', library: 'Game Library', profile: 'Profile', leaderboards: 'Leaderboards', privacy: 'Privacy Policy', terms: 'Terms of Service' }[page]
+      : { home: 'Home', library: 'Game Library', profile: 'Profile', leaderboards: 'Leaderboards', moderation: 'Moderation', privacy: 'Privacy Policy', terms: 'Terms of Service' }[page]
     document.title = `${title} | Pieman Olympics`
     document.getElementById('main-content')?.focus({ preventScroll: true })
   }, [page, gameId])
@@ -95,6 +97,7 @@ export default function App() {
         {page === 'library' && <LibraryPage view={libraryView} onChange={setLibraryView} />}
         {page === 'profile' && <ProfilePage />}
         {page === 'leaderboards' && <LeaderboardsPage />}
+        {page === 'moderation' && <ModerationPage />}
         {page === 'privacy' && <PrivacyPage />}
         {page === 'terms' && <TermsPage />}
         {page === 'game' && <GamePage key={gameId} gameId={gameId} />}

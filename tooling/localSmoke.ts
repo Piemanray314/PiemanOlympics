@@ -28,7 +28,7 @@ const sql = users.map(user => `
   INSERT INTO players(id, display_name, created_at, updated_at) VALUES ('${user.id}', 'Disposable smoke player', ${now}, ${now});
   INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at)
     VALUES ('${user.tokenHash}', '${user.id}', '${user.csrf}', ${now}, ${now}, ${now + 604800000}, ${now});
-  ${user.moderator ? `INSERT INTO moderator_grants(player_id) VALUES ('${user.id}');` : ''}
+  INSERT INTO player_identities(id,player_id,provider_key,provider_subject,linked_at) VALUES ('${crypto.randomUUID()}', '${user.id}', 'discord', '${user.moderator ? 'local-moderator-fixture' : user.id}', ${now});
 `).join('\n')
 const sqlPath = resolve('.wrangler/local-smoke.sql')
 mkdirSync('.wrangler', { recursive: true })
@@ -99,8 +99,18 @@ try {
   assert.equal((await me()).statistics.lifetimeGames, '3')
   assert.equal((await me()).statistics.lifetimePoints, '294')
   assert.equal((await me()).statistics.skillLevel, '280')
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'mark-clean', reason: 'Disposable clean review' }, users[1])
+  assert.deepEqual((await ownEntry()).tags, [])
+  assert.equal((await me()).statistics.lifetimePoints, '294')
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'restore-flags', reason: 'Disposable tag restoration' }, users[1])
+  assert.deepEqual((await ownEntry()).tags, ['likely-cheated', 'suspicious'])
+  const unconfirmed = await fetch(base + '/api/v1/admin/submissions', { method: 'POST', headers: {
+    Origin: origin, Cookie: `po_local_session=${users[1].token}`, 'X-CSRF-Token': users[1].csrf, 'Content-Type': 'application/json',
+  }, body: JSON.stringify({ id: retries[0].submissionId, action: 'delete-score', reason: 'Missing confirmation' }) })
+  assert.equal(unconfirmed.status, 400)
+  assert.equal((await ownEntry()).points, 280)
   assert.equal((await request('/api/v1/submissions', 'POST', high)).status, 'accepted')
-  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'reject', reason: 'Disposable local test' }, users[1])
+  await request('/api/v1/admin/submissions', 'POST', { id: retries[0].submissionId, action: 'delete-score', confirm: 'delete-score', reason: 'Disposable local test' }, users[1])
   assert.equal((await ownEntry()).points, 14)
   assert.equal((await me()).statistics.lifetimeGames, '2')
   assert.equal((await me()).statistics.lifetimePoints, '14')

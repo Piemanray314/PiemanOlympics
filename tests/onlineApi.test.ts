@@ -18,7 +18,7 @@ function unity(boards = 10, mode = 'normal'): RunRecord {
 async function fixture() {
   const db = new LocalDatabase()
   applyMigrations(db.database)
-  const env: Env = { DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
+  const env: Env = { APP_ENV: 'local', DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
   const app = createWorker({ discord: {
     authorizationUrl: (state, callback) => `${callback}?state=${state}&code=identity-a`,
     identify: async code => ({ subject: code, displayName: `Player ${code}`, avatarUrl: null }),
@@ -29,10 +29,9 @@ async function fixture() {
     const csrf = randomToken()
     const now = Date.now()
     await db.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(id, 'Test player', now, now).run()
-    await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', id, now).run()
+    await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : id, now).run()
     await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
-    if (moderator) await db.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(id).run()
     return { id, token, csrf }
   }
   async function request(path: string, method = 'GET', input?: unknown, user?: Awaited<ReturnType<typeof player>>, extra?: Record<string, string>) {

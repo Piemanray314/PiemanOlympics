@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAccount } from '../components/accountContext.ts'
-import { ModerationPanel } from '../components/ModerationPanel.tsx'
 import { api } from '../data/account.ts'
 import { PlayerStatistics } from '../components/PlayerStatistics.tsx'
 import { PlayerSearch } from '../components/PlayerSearch.tsx'
@@ -86,7 +85,7 @@ export function ProfilePage() {
           })}>Confirm account deletion</button>
             <button className="game-button" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</button></div>
         </div>}
-        {account.player.moderator && account.player.status === 'active' && <ModerationPanel />}
+        {account.player.moderator && account.player.status === 'active' && <p><a href="#moderation">Review flagged runs in Moderation →</a></p>}
         </section>
       </>}
     {!account.player && <><PlayerSearch /><GameSettingsPanel busy={busy} onAutomatic={enabled => void action(signal => store.setAutomatic(enabled, signal))} /></>}
