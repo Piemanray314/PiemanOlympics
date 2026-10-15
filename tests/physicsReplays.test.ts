@@ -202,3 +202,154 @@ test('revocation at the mutation boundary prevents queued uploads and moderator 
   assert.equal((await f.upload(owner)).status, 403)
   assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 0)
 })
+
+test('moderation ID search finds retained replays across filters, deletion states and public profile restrictions', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  await f.upload(owner)
+  const row = (await f.board()).entries[0]
+  const path = `/api/v1/admin/submissions?submissionId=${encodeURIComponent(` ${row.id.toUpperCase()} `)}&status=rejected&flag=likely-cheated&gameId=memory-numbers&cursor=50`
+  assert.equal((await f.request(path)).status, 401)
+  assert.equal((await f.request(path, owner)).status, 403)
+  await f.db.prepare("UPDATE players SET status = 'suspended', profile_suppressed = 1 WHERE id = ?").bind(owner.id).run()
+  await f.db.prepare('UPDATE physics_replays SET version_key = ?, old_since = ? WHERE id = ?').bind('old-fixture', Date.now() - 86400000, row.id).run()
+  const reply = await f.request(path, moderator)
+  assert.equal(reply.status, 200)
+  assert.equal(reply.headers.get('cache-control'), 'no-store')
+  const result = await reply.json() as { submissions: unknown[]; replays: { id: string; oldVersion: boolean; deleted: boolean }[]; nextCursor: unknown }
+  assert.deepEqual(result.submissions, [])
+  assert.equal(result.replays[0].id, row.id)
+  assert.equal(result.replays[0].oldVersion, true)
+  assert.equal(result.replays[0].deleted, false)
+  assert.equal(result.nextCursor, null)
+  assert.deepEqual((await (await f.request('/api/v1/admin/submissions', moderator)).json() as { replays: unknown[] }).replays, [])
+  assert.equal((await f.request('/api/v1/admin/submissions?submissionId=invalid', moderator)).status, 400)
+})
+
+test('confirmed replay removal and restoration are audited, retain original inputs and never alter score totals', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  await f.upload(owner)
+  const row = (await f.board()).entries[0], detail = await f.detail(row.id)
+  const original = f.db.database.prepare('SELECT * FROM physics_replays WHERE id = ?').get(row.id)
+  const statistics = f.db.database.prepare('SELECT * FROM player_statistics ORDER BY player_id').all()
+  const input = { id: row.id, action: 'delete-replay', confirm: 'delete-replay', payloadHash: detail.payloadHash, reason: 'Disposable replay review' }
+  const path = '/api/v1/admin/physics-replays'
+  for (const [user, expected] of [[undefined, 401], [owner, 403]] as const) assert.equal((await f.request(path, user, input)).status, expected)
+  for (const extra of [{ Origin: 'https://other.example' }, { 'X-CSRF-Token': 'wrong' }] as Record<string, string>[]) assert.equal((await f.request(path, moderator, input, extra)).status, 403)
+  assert.equal((await f.request(path, moderator, { ...input, confirm: '' })).status, 400)
+  assert.equal((await f.request(path, moderator, { ...input, reason: '' })).status, 400)
+  assert.equal((await f.request(path, moderator, { ...input, payloadHash: 'stale' })).status, 409)
+  assert.equal((await f.request(path, moderator, input)).status, 200)
+  assert.equal((await f.request(path, moderator, input)).status, 200)
+  assert.equal((await f.board()).entries.length, 0)
+  assert.equal((await f.request(`/api/v1/physics-replays/${row.id}`)).status, 404)
+  assert.deepEqual(f.db.database.prepare('SELECT * FROM physics_replays WHERE id = ?').get(row.id), original)
+  const lookup = await (await f.request(`/api/v1/admin/submissions?submissionId=${row.id}`, moderator)).json() as { replays: { deleted: boolean }[] }
+  assert.equal(lookup.replays[0].deleted, true)
+  assert.equal(f.db.database.prepare("SELECT COUNT(*) n FROM moderation_actions WHERE action = 'delete-replay'").get()!.n, 1)
+  const audit = f.db.database.prepare("SELECT actor_id,target_player_id,reason FROM moderation_actions WHERE action = 'delete-replay'").get()!
+  assert.equal(audit.actor_id, moderator.id)
+  assert.equal(audit.target_player_id, owner.id)
+  assert.deepEqual(JSON.parse(String(audit.reason)), { replayId: row.id, payloadHash: detail.payloadHash, reason: input.reason })
+  assert.equal((await f.request(path, moderator, { ...input, action: 'restore-replay' })).status, 200)
+  assert.equal((await f.board()).entries[0].id, row.id)
+  assert.deepEqual((await f.detail(row.id)).record, detail.record)
+  assert.deepEqual(f.db.database.prepare('SELECT * FROM player_statistics ORDER BY player_id').all(), statistics)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 0)
+})
+
+test('removed replays can be replaced by a new weaker clear and do not displace visible entries from bounded storage', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const moderator = await f.player(true), owner = await f.player()
+  await f.upload(owner)
+  let row = (await f.board()).entries[0], detail = await f.detail(row.id)
+  const remove = (id: string, payloadHash: string) => f.request('/api/v1/admin/physics-replays', moderator, { id, payloadHash, action: 'delete-replay', confirm: 'delete-replay', reason: 'Disposable replacement check' })
+  await remove(row.id, detail.payloadHash)
+  assert.equal((await f.upload(owner, record(6))).status, 200)
+  const replacement = (await f.board()).entries[0]
+  assert.notEqual(replacement.id, row.id)
+  assert.equal(replacement.points, 55)
+  assert.equal((await f.request('/api/v1/admin/physics-replays', moderator, { id: row.id, payloadHash: detail.payloadHash, action: 'restore-replay', reason: 'Already replaced' })).status, 404)
+  for (let i = 0; i < 9; i++) await f.upload(await f.player())
+  row = (await f.board()).entries[0]; detail = await f.detail(row.id)
+  await remove(row.id, detail.payloadHash)
+  await f.upload(await f.player(), record(6))
+  assert.equal((await f.board()).entries.length, 10)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 10)
+})
+
+test('replay removal fails atomically on audit failure, changed inputs or moderator revocation at the write boundary', async t => {
+  for (const revoke of ['audit-failure', 'logout', 'suspend', 'unlink', 'expired', 'reauth', 'replaced']) {
+    const f = await fixture(); t.after(() => f.db.close())
+    const owner = await f.player(), moderator = await f.player(true)
+    await f.upload(owner)
+    const row = (await f.board()).entries[0], detail = await f.detail(row.id)
+    const batch = f.db.batch.bind(f.db)
+    f.db.batch = async statements => {
+      if (revoke === 'audit-failure') f.db.database.exec("CREATE TRIGGER fail_replay_state BEFORE INSERT ON moderation_actions WHEN NEW.action = 'delete-replay-state' BEGIN SELECT RAISE(ABORT, 'Synthetic state failure'); END")
+      if (revoke === 'logout') f.db.database.prepare('DELETE FROM sessions WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'suspend') f.db.database.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").run(moderator.id)
+      if (revoke === 'unlink') f.db.database.prepare('DELETE FROM player_identities WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'expired') f.db.database.prepare('UPDATE sessions SET expires_at = 0 WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'reauth') f.db.database.prepare('UPDATE sessions SET authenticated_at = 0 WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'replaced') f.db.database.prepare('UPDATE physics_replays SET payload_hash = ? WHERE id = ?').run('changed', row.id)
+      return batch(statements)
+    }
+    const reply = await f.request('/api/v1/admin/physics-replays', moderator, { id: row.id, payloadHash: detail.payloadHash, action: 'delete-replay', confirm: 'delete-replay', reason: 'Race check' })
+    assert.equal(reply.status, revoke === 'audit-failure' ? 503 : 409)
+    assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM moderation_actions').get()!.n, 0)
+    assert.equal((await f.board()).entries.length, 1)
+  }
+})
+
+test('deletion state survives actor account deletion, old replay expiry still applies, and production stays isolated', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  await f.upload(owner)
+  const row = (await f.board()).entries[0], detail = await f.detail(row.id)
+  const input = { id: row.id, payloadHash: detail.payloadHash, action: 'delete-replay', confirm: 'delete-replay', reason: 'Retained state check' }
+  await f.request('/api/v1/admin/physics-replays', moderator, input)
+  await f.db.prepare('DELETE FROM moderation_actions WHERE actor_id = ?').bind(moderator.id).run()
+  await f.db.prepare('DELETE FROM players WHERE id = ?').bind(moderator.id).run()
+  assert.equal((await f.board()).entries.length, 0)
+  const nextModerator = await f.player(true)
+  await f.db.prepare('UPDATE physics_replays SET old_since = ? WHERE id = ?').bind(Date.now() - 8 * 86400000, row.id).run()
+  assert.equal((await f.request('/api/v1/admin/physics-replays', nextModerator, { ...input, action: 'restore-replay' })).status, 409)
+  await prunePhysicsReplays(f.env, Date.now())
+  assert.equal((await f.request('/api/v1/admin/physics-replays', nextModerator, { ...input, action: 'restore-replay' })).status, 404)
+  f.env.APP_ENV = 'production'
+  assert.equal((await f.request('/api/v1/admin/physics-replays', nextModerator, input)).status, 403)
+  await f.db.prepare('DELETE FROM players WHERE id = ?').bind(owner.id).run()
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM moderation_actions').get()!.n, 0)
+  assert.deepEqual(f.db.database.prepare('PRAGMA foreign_key_check').all(), [])
+})
+
+test('concurrent replay moderation applies one state transition and queued validation cannot revive a deleted replay', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  await f.upload(owner)
+  const row = (await f.board()).entries[0], detail = await f.detail(row.id)
+  const input = { id: row.id, payloadHash: detail.payloadHash, action: 'delete-replay', confirm: 'delete-replay', reason: 'Concurrent review' }
+  const remove = () => f.request('/api/v1/admin/physics-replays', moderator, input)
+  const replies = await Promise.all([remove(), remove()])
+  assert(replies.some(reply => reply.status === 200))
+  assert(replies.every(reply => [200, 409].includes(reply.status)))
+  assert.equal(f.db.database.prepare("SELECT COUNT(*) n FROM moderation_actions WHERE action = 'delete-replay'").get()!.n, 1)
+  await f.request('/api/v1/admin/physics-replays', moderator, { ...input, action: 'restore-replay' })
+  const prepare = f.db.prepare.bind(f.db)
+  f.db.prepare = query => {
+    const statement = prepare(query)
+    if (query.startsWith('UPDATE physics_replays SET validation')) {
+      const run = statement.run.bind(statement)
+      statement.run = async () => {
+        assert.equal((await remove()).status, 200)
+        return run()
+      }
+    }
+    return statement
+  }
+  assert.equal((await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'validated' })).status, 409)
+  assert.equal((await f.board()).entries.length, 0)
+  assert.equal(f.db.database.prepare('SELECT validation FROM physics_replays WHERE id = ?').get(row.id)!.validation, 'unverified')
+})

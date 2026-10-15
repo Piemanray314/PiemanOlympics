@@ -16,6 +16,7 @@ import { moderatorWriteGuard } from './moderators.ts'
 import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
 import { minimumRunDuration } from './runDuration.ts'
 import { physicsReplayBoard, physicsReplayDetail, prunePhysicsReplays, submitPhysicsReplay, validatePhysicsReplay } from './physicsReplays.ts'
+import { findModerationReplay, moderateReplay } from './replayModeration.ts'
 import { changeUsername, playerRankings, profile as playerProfile, profileByNumber, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
@@ -89,7 +90,7 @@ export function createWorker(providers?: Record<string, Provider>) {
             requireSession(current)
             assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
             const submissionId = (url.searchParams.get('submissionId') ?? '').trim().toLowerCase()
-            assert(!submissionId || /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(submissionId), 400, 'Enter a complete submission ID')
+            assert(!submissionId || /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(submissionId), 400, 'Enter a complete submission or replay ID')
             const status = url.searchParams.get('status') ?? 'pending-review'
             assert(['all', 'pending-review', 'accepted', 'rejected', 'hidden'].includes(status), 400, 'Invalid review status')
             const offset = Number(url.searchParams.get('cursor') ?? 0)
@@ -108,7 +109,8 @@ export function createWorker(providers?: Record<string, Provider>) {
               WHERE ${submissionId ? 's.id = ?' : `(? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})`}
               ORDER BY s.accepted_at DESC, s.id DESC LIMIT 51 OFFSET ?`)
               .bind(...(submissionId ? [submissionId, 0] : [status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset])).all()
-            return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
+            const replay = submissionId ? await findModerationReplay(env, submissionId, now) : null
+            return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), replays: replay ? [replay] : [], nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
           }
           if (url.pathname === '/api/v1/admin/run-attempts') {
             requireSession(current)
@@ -175,6 +177,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(typeof input.reason === 'string' && input.reason.trim().length > 0 && input.reason.length <= 300, 400, 'A short moderation reason is required')
           const target = String(input.id ?? '')
           const action = String(input.action ?? '')
+          if (url.pathname === '/api/v1/admin/physics-replays') return json(await moderateReplay(env, current, input, input.reason.trim(), now))
           if (url.pathname === '/api/v1/admin/submissions') {
             if (action === 'delete-score') assert(input.confirm === 'delete-score', 400, 'Confirm score deletion')
             const statuses: Record<string, string> = { approve: 'accepted', reject: 'rejected', 'delete-score': 'rejected', hide: 'hidden', reinstate: 'accepted' }

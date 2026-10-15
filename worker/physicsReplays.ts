@@ -14,13 +14,14 @@ import { recordCost, validateRecord } from '../src/games/physics/eliminate-basic
 export const physicsReplaysEnabled = (env: Env) => env.APP_ENV === 'staging' || env.APP_ENV === 'local' && env.LOCAL_DEVELOPMENT === 'true'
 export const physicsVersionKey = () => hash(currentVersion())
 const week = 7 * 86400000
+export const replayDeletedSql = (alias = 'r') => `EXISTS(SELECT 1 FROM moderation_actions rd WHERE rd.id = 'physics-replay:' || ${alias}.id AND rd.action = 'delete-replay-state')`
 const order = "(r.validation = 'invalidated'), r.points DESC, r.cost, r.completed_at, r.client_run_id, r.id"
 interface Row {
   id: string; player_id: string; username: string; account_number: string; points: number; cost: number
   validation: PhysicsReplayEntry['validation']; version_key: string; completed_at: string
   record_json: string; payload_hash: string; old_since: number | null
 }
-const visible = "JOIN players p ON p.id = r.player_id JOIN player_profiles n ON n.player_id = p.id WHERE p.status = 'active' AND p.profile_suppressed = 0"
+const visible = `JOIN players p ON p.id = r.player_id JOIN player_profiles n ON n.player_id = p.id WHERE p.status = 'active' AND p.profile_suppressed = 0 AND NOT ${replayDeletedSql()}`
 function entry(row: Row, version: string): PhysicsReplayEntry {
   return { id: row.id, player: { id: row.player_id, name: row.username, accountNumber: String(row.account_number) }, points: row.points,
     cost: row.cost, validation: row.validation, oldVersion: row.version_key !== version, completedAt: row.completed_at }
@@ -100,11 +101,11 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
         id = excluded.id, client_run_id = excluded.client_run_id, points = excluded.points, cost = excluded.cost, completed_at = excluded.completed_at,
         accepted_at = excluded.accepted_at, record_json = excluded.record_json, payload_hash = excluded.payload_hash,
         validation = 'unverified', validated_by = NULL, validated_at = NULL, old_since = NULL
-      WHERE physics_replays.client_run_id != excluded.client_run_id AND (physics_replays.validation = 'invalidated' OR physics_replays.old_since IS NOT NULL
+      WHERE physics_replays.client_run_id != excluded.client_run_id AND (${replayDeletedSql('physics_replays')} OR physics_replays.validation = 'invalidated' OR physics_replays.old_since IS NOT NULL
         OR excluded.points > physics_replays.points OR excluded.points = physics_replays.points AND excluded.cost < physics_replays.cost)`)
       .bind(id, current.player_id, metadata.id, record.difficultyId, version, record.runId, record.score, recordCost(record), record.completedAt, now, text, payloadHash, ...bindings),
     env.DB.prepare(`DELETE FROM physics_replays WHERE game_id = ? AND difficulty_id = ? AND version_key = ? AND id NOT IN
-      (SELECT r.id FROM physics_replays r WHERE r.game_id = ? AND r.difficulty_id = ? AND r.version_key = ? ORDER BY ${order} LIMIT 10) AND ${eligible}`)
+      (SELECT r.id FROM physics_replays r WHERE r.game_id = ? AND r.difficulty_id = ? AND r.version_key = ? ORDER BY ${replayDeletedSql()}, ${order} LIMIT 10) AND ${eligible}`)
       .bind(metadata.id, record.difficultyId, version, metadata.id, record.difficultyId, version, ...bindings),
   ])
   const session = await env.DB.prepare(`SELECT 1 AS eligible WHERE ${eligible}`).bind(...bindings).first()
@@ -127,7 +128,7 @@ export async function validatePhysicsReplay(env: Env, current: Session, id: stri
   assert(input.validation !== 'validated' || matches, 400, 'Replay points or configuration are invalid.')
   const guard = moderatorWriteGuard(current, env, Date.now())
   const result = await env.DB.prepare(`UPDATE physics_replays SET validation = ?, validated_by = ?, validated_at = ?
-    WHERE id = ? AND payload_hash = ? AND version_key = ? AND old_since IS NULL AND ${guard.sql}`)
+    WHERE id = ? AND payload_hash = ? AND version_key = ? AND old_since IS NULL AND NOT ${replayDeletedSql('physics_replays')} AND ${guard.sql}`)
     .bind(input.validation, current.player_id, now, id, detail.payloadHash, detail.versionKey, ...guard.bindings).run()
   assert(result.meta.changes === 1, 409, 'Replay or moderator authorization changed. Reauthenticate and view it again.')
   return { validation: input.validation }

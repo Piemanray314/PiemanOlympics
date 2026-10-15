@@ -11,3 +11,23 @@ export interface PhysicsReplayEntry {
 }
 export interface PhysicsReplayBoard { entries: PhysicsReplayEntry[]; oldEntries: PhysicsReplayEntry[]; versionKey: string }
 export interface PhysicsReplayDetail { entry: PhysicsReplayEntry; record: RunRecord; payloadHash: string; versionKey: string }
+
+export interface ModerationReplay {
+  id: string
+  player_id: string
+  account_number: string
+  display_name: string
+  game_id: string
+  difficulty_id: string
+  points: number
+  cost: number
+  validation: PhysicsReplayEntry['validation']
+  accepted_at: number
+  version_key: string
+  payload_hash: string
+  old_since: number | null
+  record_json: string
+  deleted: boolean
+  oldVersion: boolean
+  expired: boolean
+}
