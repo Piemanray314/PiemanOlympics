@@ -84,7 +84,7 @@ export function ModerationPanel() {
         <option value="any">Any flagged run</option><option value="impure">Impure</option><option value="suspicious">Suspicious</option><option value="likely-cheated">Likely Cheated</option><option value="all">All runs, including clean</option>
       </select></label>
       <label>Game<select disabled={busy} value={game} onChange={event => filter(() => setGame(event.target.value))}>
-        <option value="">All games</option>{gameRegistry.filter(game => game.status === 'available').map(game => <option key={game.id} value={game.id}>{game.category} — {game.name}</option>)}
+        <option value="">All games</option>{gameRegistry.filter(game => game.status === 'available' && !game.localOnly).map(game => <option key={game.id} value={game.id}>{game.category} — {game.name}</option>)}
       </select></label>
     </div>
     <label>Reason for change<input value={reason} maxLength={300} disabled={busy} onChange={event => setReason(event.target.value)} placeholder="Why is this action appropriate?" /></label>

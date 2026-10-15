@@ -5,6 +5,7 @@ export const gameLoaders = {
   'focus-flexibility': lazy(() => import('./focus/flexibility/Game.tsx')),
   'aim-shot': lazy(() => import('./physics/shot-basic/Game.tsx')),
   'physics-shot-advanced': lazy(() => import('./physics/shot-advanced/Game.tsx')),
+  'physics-eliminate-basic': lazy(() => import('./physics/eliminate-basic/Game.tsx')),
   'color-imposter': lazy(() => import('./color/imposter/Game.tsx')),
   'color-replicate': lazy(() => import('./color/replicate/Game.tsx')),
   'color-mixing': lazy(() => import('./color/mixing/Game.tsx')),

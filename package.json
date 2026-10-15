@@ -24,6 +24,7 @@
     "db:migrate:production": "node tooling/remote.ts production migrate"
   },
   "dependencies": {
+    "@dimforge/rapier2d-compat": "0.21.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },

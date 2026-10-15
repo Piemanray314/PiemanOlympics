@@ -5,7 +5,7 @@ import { PlayerRankings } from '../components/PlayerRankings.tsx'
 import { api } from '../data/account.ts'
 import type { FormEvent } from 'react'
 
-const playable = gameRegistry.filter(game => game.status === 'available')
+const playable = gameRegistry.filter(game => game.status === 'available' && !game.localOnly)
 function linkedBoard() {
   const query = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
   const game = playable.find(value => value.id === query.get('gameId')) ?? playable[0]

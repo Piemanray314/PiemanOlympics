@@ -27,10 +27,12 @@ export class OnlineRun {
   readonly gameId: string
   readonly version: number
   readonly account: AccountStore
-  constructor(gameId: string, version: number, account: AccountStore) {
+  private readonly localOnly: boolean
+  constructor(gameId: string, version: number, account: AccountStore, localOnly = false) {
     this.gameId = gameId
     this.version = version
     this.account = account
+    this.localOnly = localOnly
   }
   snapshot = () => this.state
   subscribe = (listener: () => void) => {
@@ -74,6 +76,10 @@ export class OnlineRun {
     this.active = null
   }
   private async prepare() {
+    if (this.localOnly) {
+      this.publish({ eligible: false, eligibility: 'Local prototype - Inputs stay in this browser.' })
+      return
+    }
     if (this.ticketController || this.ticket && this.ticket.readyUntil > performance.now()) return
     if (this.expiryTimer) clearTimeout(this.expiryTimer)
     if (this.refreshTimer) clearTimeout(this.refreshTimer)

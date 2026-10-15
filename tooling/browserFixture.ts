@@ -11,6 +11,10 @@ import type { Env } from '../worker/platform.ts'
 
 const database = new LocalDatabase()
 applyMigrations(database.database)
+if (process.env.PO_TEST_PHYSICS === 'true') {
+  const { seedPhysicsReplayBrowserFixture } = await import('./physicsReplayBrowserFixture.ts')
+  await seedPhysicsReplayBrowserFixture(database)
+}
 const now = Date.now()
 const player = crypto.randomUUID()
 await database.prepare('INSERT INTO players(id, display_name, created_at, updated_at) VALUES (?, ?, ?, ?)').bind(player, 'Local Test Player', now, now).run()

@@ -15,6 +15,7 @@ import { onlineGames } from './games.ts'
 import { moderatorWriteGuard } from './moderators.ts'
 import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
 import { minimumRunDuration } from './runDuration.ts'
+import { physicsReplayBoard, physicsReplayDetail, prunePhysicsReplays, submitPhysicsReplay, validatePhysicsReplay } from './physicsReplays.ts'
 import { changeUsername, playerRankings, profile as playerProfile, profileByNumber, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
@@ -69,6 +70,9 @@ export function createWorker(providers?: Record<string, Provider>) {
             return json({ player: current ? { ...await playerProfile(env, current.player_id, true), moderator: !!current.moderator } : null,
               csrfToken: current?.csrf_token ?? null, identities, submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
           }
+          if (url.pathname === '/api/v1/physics-replays') return json(await physicsReplayBoard(env, url.searchParams.get('difficulty') ?? 'normal', now))
+          const physicsReplay = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})$/.exec(url.pathname)
+          if (physicsReplay) return json(await physicsReplayDetail(env, physicsReplay[1], now))
           if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
           if (url.pathname === '/api/v1/game-percentiles') return json(await gamePercentiles(env, url))
           if (url.pathname === '/api/v1/library') return json(await librarySummary(env, url, current?.player_id ?? null))
@@ -116,6 +120,9 @@ export function createWorker(providers?: Record<string, Provider>) {
         }
         writable(current, request)
         requireSession(current)
+        if (url.pathname === '/api/v1/physics-replays' && request.method === 'POST') return json(await submitPhysicsReplay(env, current, await body(request), now))
+        const physicsValidation = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})\/validation$/.exec(url.pathname)
+        if (physicsValidation && request.method === 'POST') return json(await validatePhysicsReplay(env, current, physicsValidation[1], await body(request), now))
         if (url.pathname === '/api/v1/logout' && request.method === 'POST') {
           await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(current.token_hash).run()
           const response = json({ signedOut: true })
@@ -337,6 +344,7 @@ export function createWorker(providers?: Record<string, Provider>) {
         env.DB.prepare('DELETE FROM deletion_receipts WHERE expires_at <= ?').bind(now),
       ])
       await pruneDetails(env, now)
+      await prunePhysicsReplays(env, now)
       await deliverAnnouncements(env)
     },
   }

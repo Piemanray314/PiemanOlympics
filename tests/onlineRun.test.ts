@@ -404,3 +404,26 @@ test('returning to difficulty select cancels the active ticket and never submits
   assert.deepEqual(submissions,[])
   assert.match(run.snapshot().eligibility,/Online eligible/)
 })
+
+test('local prototypes never authorize, claim or submit even for an opted-in signed-in player', async t => {
+  const original = globalThis.fetch
+  let writes = 0
+  globalThis.fetch = (async (path: string) => {
+    if (path === '/api/v1/me') return Response.json(signedIn)
+    writes++
+    throw Error('Prototype must not call ranked APIs')
+  }) as typeof fetch
+  t.after(() => { globalThis.fetch = original })
+  const account = new AccountStore()
+  await account.refresh()
+  const run = new OnlineRun('physics-eliminate-basic', 1, account, true)
+  t.after(run.connect())
+  for (const [previous, next] of [['title', 'active'], ['active', 'final'], ['final', 'title'], ['title', 'active']]) {
+    run.advance(previous, next, 'normal')
+    assert.equal(run.snapshot().eligible, false)
+    assert.match(run.snapshot().eligibility, /Local prototype/)
+  }
+  run.complete(result(), recordRules)
+  await flush()
+  assert.equal(writes, 0)
+})

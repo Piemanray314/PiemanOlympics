@@ -17,7 +17,7 @@ export function LibraryPage({ view, onChange }: { view: LibraryView; onChange: (
     // A revision changes when records are written in another browser tab.
     void storageRevision
     return gameRegistry.flatMap(game => {
-      if (game.status !== 'available' || game.scoringVersion === undefined) return []
+      if (game.status !== 'available' || game.scoringVersion === undefined || game.localOnly) return []
       const local = bestGameRecord(game.id, game.scoringVersion)
       return [{ gameId: game.id, scoringVersion: game.scoringVersion, best: local ? { score: local.score, difficultyId: local.difficultyId } : null }]
     })

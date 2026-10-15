@@ -16,7 +16,7 @@ test('all entries have valid display metadata and no playable placeholders', () 
     assert.ok(game.description.trim())
     assert.ok(game.icon.trim())
     assert.ok(Object.hasOwn(gameCategories, game.category))
-    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot', 'physics-shot-advanced', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'].includes(game.id) ? 'available' : 'coming-soon')
+    assert.equal(game.status, ['reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound', 'speed-unity', 'speed-unique', 'speed-match-pairs', 'speed-match-remove', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot', 'physics-shot-advanced', 'physics-eliminate-basic', 'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution', 'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing'].includes(game.id) ? 'available' : 'coming-soon')
   }
 })
 
@@ -90,9 +90,10 @@ test('Color exposes the four approved games with their caps or softcaps', () => 
 
 test('Physics owns both Shot games while Shot Basic retains its original ID and scoring version', () => {
   const games = gameRegistry.filter(game => game.category === 'physics')
-  assert.deepEqual(games.map(game => game.id), ['aim-shot', 'physics-shot-advanced', 'experimental-placeholder'])
+  assert.deepEqual(games.map(game => game.id), ['aim-shot', 'physics-shot-advanced', 'physics-eliminate-basic'])
   assert.equal(games[0].name, 'Shot Basic')
   assert.equal(games[0].scoringVersion, 1)
+  assert.equal(games[2].localOnly, true)
   assert.equal(categoryAppearance.physics.icon, '⚖︎')
   assert.equal(categoryAppearance.focus.icon, '🞛')
 })
