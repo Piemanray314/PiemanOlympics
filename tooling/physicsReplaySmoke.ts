@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { physicsReplayFixture } from './physicsReplayFixture.ts'
+import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
 import { physicsVersionKey } from '../worker/physicsReplays.ts'
 import { hash, randomToken } from '../worker/security.ts'
 import { validateRecord } from '../src/games/physics/eliminate-basic/records.ts'
@@ -70,7 +71,25 @@ try {
   assert(scheduled.ok)
   assert.equal(sql('SELECT COUNT(*) n FROM physics_replays;')[0].results[0].n, 0)
   assert.deepEqual(sql('PRAGMA foreign_key_check;')[0].results, [])
-  console.log('Native workerd/D1 replay upload, retry, points, moderator-only attestation, version expiry and scheduled pruning passed. No remote data or Discord calls.')
+  for (const game of physicsReplayGames.slice(1)) for (const mode of ['normal', 'hard', 'pieman'] as const) {
+    const record = await physicsReplayFixture(game.metadata.id, mode)
+    const versionKey = await physicsVersionKey(game.metadata.id)
+    assert(game.validateRecord(record))
+    const payload = { record, versionKey }
+    for (let retry = 0; retry < 2; retry++) assert.equal((await request('/api/v1/physics-replays', payload, users[0])).status, 200)
+    const board = await (await request('/api/v1/physics-replays?' + new URLSearchParams({ gameId: game.metadata.id, difficulty: mode }))).json() as PhysicsReplayBoard
+    assert.equal(board.gameId, game.metadata.id)
+    assert.equal(board.entries.length, 1)
+    const detail = await (await request('/api/v1/physics-replays/' + board.entries[0].id)).json() as PhysicsReplayDetail
+    assert(game.validateRecord(detail.record))
+    const player = new Playback(detail.record.details.setup, detail.record.details.shots, detail.record.details.tick)
+    try { while (!player.finished) player.step(); assert.equal(player.simulation.totalCost, record.details.cost); assert.equal(player.simulation.remaining, 0) }
+    finally { player.free() }
+    const report = { payloadHash: detail.payloadHash, versionKey, validation: 'validated' }
+    assert.equal((await request('/api/v1/physics-replays/' + detail.entry.id + '/validation', report, users[0])).status, 403)
+    assert.equal((await request('/api/v1/physics-replays/' + detail.entry.id + '/validation', report, users[1])).status, 200)
+  }
+  console.log('Native workerd/D1 all Eliminate games: actual clear replays, upload/retry, points, moderator-only attestation, version expiry and scheduled pruning passed. No remote data or Discord calls.')
 } finally {
   sql(`DELETE FROM players WHERE id IN ('${users[0].id}', '${users[1].id}');`)
 }

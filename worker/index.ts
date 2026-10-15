@@ -71,7 +71,7 @@ export function createWorker(providers?: Record<string, Provider>) {
             return json({ player: current ? { ...await playerProfile(env, current.player_id, true), moderator: !!current.moderator } : null,
               csrfToken: current?.csrf_token ?? null, identities, submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
           }
-          if (url.pathname === '/api/v1/physics-replays') return json(await physicsReplayBoard(env, url.searchParams.get('difficulty') ?? 'normal', now))
+          if (url.pathname === '/api/v1/physics-replays') return json(await physicsReplayBoard(env, url.searchParams.get('difficulty') ?? 'normal', now, url.searchParams.get('gameId') ?? undefined))
           const physicsReplay = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})$/.exec(url.pathname)
           if (physicsReplay) return json(await physicsReplayDetail(env, physicsReplay[1], now))
           if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id, !!current?.moderator && current.status === 'active'))

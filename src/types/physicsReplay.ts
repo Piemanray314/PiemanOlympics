@@ -9,7 +9,7 @@ export interface PhysicsReplayEntry {
   oldVersion: boolean
   completedAt: string
 }
-export interface PhysicsReplayBoard { entries: PhysicsReplayEntry[]; oldEntries: PhysicsReplayEntry[]; versionKey: string }
+export interface PhysicsReplayBoard { gameId: string; entries: PhysicsReplayEntry[]; oldEntries: PhysicsReplayEntry[]; versionKey: string }
 export interface PhysicsReplayDetail { entry: PhysicsReplayEntry; record: RunRecord; payloadHash: string; versionKey: string }
 
 export interface ModerationReplay {

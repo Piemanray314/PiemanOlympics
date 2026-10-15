@@ -4,20 +4,18 @@ import type { PhysicsReplayEntry } from '../src/types/physicsReplay.ts'
 import { recent } from './auth.ts'
 import { assert, canonical, hash, rateLimit } from './security.ts'
 import { moderatorWriteGuard } from './moderators.ts'
-import { metadata } from '../src/games/physics/eliminate-basic/metadata.ts'
-import { createSetup, difficulties } from '../src/games/physics/eliminate-basic/logic.ts'
-import type { Difficulty } from '../src/games/physics/eliminate-basic/logic.ts'
-import type { GameRecord } from '../src/games/physics/eliminate-basic/records.ts'
-import { currentRecord, currentVersion } from '../src/games/physics/eliminate-basic/verification.ts'
-import { recordCost, validateRecord } from '../src/games/physics/eliminate-basic/records.ts'
+import { physicsReplayGame, physicsReplayGames, defaultPhysicsGameId } from './physicsReplayGames.ts'
+import { recordCost } from '../src/games/physics/shared/eliminateRecords.ts'
+import type { Difficulty } from '../src/games/physics/shared/eliminateLogic.ts'
+import type { GameRecord } from '../src/games/physics/shared/eliminateRecords.ts'
 
-export const physicsReplaysEnabled = (env: Env) => env.APP_ENV === 'staging' || env.APP_ENV === 'local' && env.LOCAL_DEVELOPMENT === 'true'
-export const physicsVersionKey = () => hash(currentVersion())
+export const physicsReplaysEnabled = (env: Env) => env.APP_ENV === 'staging' || env.APP_ENV === 'production' || env.APP_ENV === 'local' && env.LOCAL_DEVELOPMENT === 'true'
+export const physicsVersionKey = (gameId: string = defaultPhysicsGameId) => hash(physicsReplayGame(gameId).currentVersion())
 const week = 7 * 86400000
 export const replayDeletedSql = (alias = 'r') => `EXISTS(SELECT 1 FROM moderation_actions rd WHERE rd.id = 'physics-replay:' || ${alias}.id AND rd.action = 'delete-replay-state')`
 const order = "(r.validation = 'invalidated'), r.points DESC, r.cost, r.completed_at, r.client_run_id, r.id"
 interface Row {
-  id: string; player_id: string; username: string; account_number: string; points: number; cost: number
+  id: string; game_id: string; player_id: string; username: string; account_number: string; points: number; cost: number
   validation: PhysicsReplayEntry['validation']; version_key: string; completed_at: string
   record_json: string; payload_hash: string; old_since: number | null
 }
@@ -27,23 +25,25 @@ function entry(row: Row, version: string): PhysicsReplayEntry {
     cost: row.cost, validation: row.validation, oldVersion: row.version_key !== version, completedAt: row.completed_at }
 }
 function enabled(env: Env) { assert(physicsReplaysEnabled(env), 503, 'Physics replay leaderboards are unavailable.') }
-export async function markOldPhysicsReplays(env: Env, now: number) {
+export async function markOldPhysicsReplays(env: Env, now: number, gameId?: string) {
   if (!physicsReplaysEnabled(env)) return
-  const version = await physicsVersionKey()
   // Never reset an existing expiry, including after a code rollback.
-  await env.DB.prepare('UPDATE physics_replays SET old_since = ? WHERE game_id = ? AND version_key != ? AND old_since IS NULL')
-    .bind(now, metadata.id, version).run()
+  for (const game of gameId ? [physicsReplayGame(gameId)] : physicsReplayGames) {
+    await env.DB.prepare('UPDATE physics_replays SET old_since = ? WHERE game_id = ? AND version_key != ? AND old_since IS NULL')
+      .bind(now, game.metadata.id, await physicsVersionKey(game.metadata.id)).run()
+  }
 }
 export async function prunePhysicsReplays(env: Env, now: number) {
   if (!physicsReplaysEnabled(env)) return
   await markOldPhysicsReplays(env, now)
   await env.DB.prepare('DELETE FROM physics_replays WHERE old_since <= ?').bind(now - week).run()
 }
-export async function physicsReplayBoard(env: Env, difficulty: string, now: number) {
+export async function physicsReplayBoard(env: Env, difficulty: string, now: number, gameId: string = defaultPhysicsGameId) {
   enabled(env)
-  assert(Object.hasOwn(difficulties, difficulty), 400, 'Invalid difficulty')
-  await markOldPhysicsReplays(env, now)
-  const version = await physicsVersionKey()
+  const { metadata } = physicsReplayGame(gameId)
+  assert(['normal', 'hard', 'pieman'].includes(difficulty), 400, 'Invalid difficulty')
+  await markOldPhysicsReplays(env, now, metadata.id)
+  const version = await physicsVersionKey(metadata.id)
   const select = `SELECT r.*, n.username, CAST(n.account_number AS TEXT) account_number FROM physics_replays r ${visible}
     AND r.game_id = ? AND r.difficulty_id = ?`
   const [current, old] = await Promise.all([
@@ -51,14 +51,14 @@ export async function physicsReplayBoard(env: Env, difficulty: string, now: numb
     env.DB.prepare(`${select} AND (r.version_key != ? OR r.old_since IS NOT NULL) AND (r.old_since IS NULL OR r.old_since > ?) ORDER BY r.accepted_at DESC LIMIT 30`)
       .bind(metadata.id, difficulty, version, now - week).all<Row>(),
   ])
-  return { entries: current.results.map(row => entry(row, version)), oldEntries: old.results.map(row => ({ ...entry(row, version), oldVersion: true })), versionKey: version }
+  return { gameId: metadata.id, entries: current.results.map(row => entry(row, version)), oldEntries: old.results.map(row => ({ ...entry(row, version), oldVersion: true })), versionKey: version }
 }
 export async function physicsReplayDetail(env: Env, id: string, now: number) {
   enabled(env)
   const row = await env.DB.prepare(`SELECT r.*, n.username, CAST(n.account_number AS TEXT) account_number FROM physics_replays r ${visible}
     AND r.id = ? AND (r.old_since IS NULL OR r.old_since > ?)`).bind(id, now - week).first<Row>()
   assert(row, 404, 'Replay unavailable')
-  const version = await physicsVersionKey()
+  const version = await physicsVersionKey(row.game_id)
   return { entry: { ...entry(row, version), oldVersion: row.old_since !== null || row.version_key !== version }, record: JSON.parse(row.record_json), payloadHash: row.payload_hash, versionKey: row.version_key }
 }
 export async function submitPhysicsReplay(env: Env, current: Session, input: Record<string, unknown>, now: number) {
@@ -66,6 +66,7 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
   assert(env.SUBMISSIONS_ENABLED === 'true' && current.status === 'active' && current.automatic_submission, 403, 'Online replay submission is unavailable for this account.')
   await rateLimit(env, `submit:${current.player_id}`, 30, now)
   const raw = input.record
+  const { metadata, createSetup, validateRecord, currentRecord } = physicsReplayGame((raw as { gameId?: unknown } | null)?.gameId)
   assert(validateRecord(raw) && currentRecord(raw) && raw.details.status === 'cleared', 400, 'Replay must be a current completed clear with matching points and cost.')
   assert(raw.runId.length <= 80, 400, 'Invalid run ID')
   // Public replay payloads retain only gameplay fields, never arbitrary client data.
@@ -77,7 +78,7 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
       tick: raw.details.tick, cost: raw.details.cost, cleared: raw.details.cleared, status: 'cleared', startedAt: raw.details.startedAt,
       finishedAt: raw.details.finishedAt, verification: 'unverified',
     } }
-  assert(input.versionKey === await physicsVersionKey(), 409, 'Physics or level updated. Refresh before starting another run.')
+  assert(input.versionKey === await physicsVersionKey(metadata.id), 409, 'Physics or level updated. Refresh before starting another run.')
   const started = Date.parse(record.details.startedAt)
   const completed = Date.parse(record.completedAt)
   assert(typeof record.details.startedAt === 'string' && new Date(started).toISOString() === record.details.startedAt
@@ -124,6 +125,7 @@ export async function validatePhysicsReplay(env: Env, current: Session, id: stri
   const detail = await physicsReplayDetail(env, id, now)
   assert(!detail.entry.oldVersion && input.versionKey === detail.versionKey, 409, 'Old version: validation requires the original physics and level.')
   assert(input.payloadHash === detail.payloadHash, 409, 'Replay changed. View it again.')
+  const { validateRecord, currentRecord } = physicsReplayGame(detail.record.gameId)
   const matches = validateRecord(detail.record) && currentRecord(detail.record) && detail.record.score === detail.entry.points && recordCost(detail.record) === detail.entry.cost
   assert(input.validation !== 'validated' || matches, 400, 'Replay points or configuration are invalid.')
   const guard = moderatorWriteGuard(current, env, Date.now())

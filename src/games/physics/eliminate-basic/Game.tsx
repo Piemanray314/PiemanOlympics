@@ -303,7 +303,7 @@ export default function Game() {
       const detail = await loadReplay(entry.id)
       if (!alive.current || request !== replayRequest.current) return
       if (!canViewReplay(phaseRef.current)) { setReplayMessage(REPLAY_WARNING); return }
-      if (!validateRecord(detail.record)) { void validateReplay(detail, false, moderatorId); throw Error('Replay inputs or points are invalid.') }
+      if (!validateRecord(detail.record) || detail.record.score !== detail.entry.points || recordCost(detail.record) !== detail.entry.cost) { void validateReplay(detail, false, moderatorId); throw Error('Replay inputs or points are invalid.') }
       if (!detail.entry.oldVersion && !currentRecord(detail.record)) throw Error('Physics or level updated. Refresh to view this replay.')
       viewReplay(detail.record, detail)
     } catch (error) { if (alive.current && request === replayRequest.current) setReplayMessage(error instanceof Error ? error.message : 'Replay could not load.') }

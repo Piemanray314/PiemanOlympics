@@ -17,6 +17,8 @@ export const recordCost = (record: GameRecord) => record.details.shots.reduce((s
 // Every game owns its identity, scoring and setup. The archive retains the full captured level.
 export function createEliminateRecords(metadata: GameMetadata & { scoringVersion: number }, createSetup: (difficulty?: Difficulty) => Setup, points: (difficulty: Difficulty, cost: number) => number) {
   const ARCHIVE_KEY = `piemanolympics:prototype:${metadata.id}:attempts:v1`
+  const currentVersion = () => ordered({ gameId: metadata.id, engine: ENGINE_VERSION, physics: PHYSICS_REVISION,
+    scoring: metadata.scoringVersion, setups: (['normal', 'hard', 'pieman'] as Difficulty[]).map(createSetup) })
   const recordPoints = (record: GameRecord) => points(record.difficultyId as Difficulty, recordCost(record))
   function validateRecord(value: unknown): value is GameRecord {
     if (!isRunRecord(value) || value.gameId !== metadata.id || value.scoringVersion !== metadata.scoringVersion || !Object.hasOwn(eliminateMaterials, value.difficultyId)) return false
@@ -72,5 +74,5 @@ export function createEliminateRecords(metadata: GameMetadata & { scoringVersion
       && result.cleared === record.details.setup.level.blocks.length && result.cleared === record.details.cleared
       && result.cost === recordCost(record) && record.score === points(record.difficultyId as Difficulty, result.cost)
   }
-  return { ARCHIVE_KEY, recordPoints, recordRules, validateRecord, topRecords, loadArchive, saveAttempt, currentRecord, replayMatches }
+  return { ARCHIVE_KEY, recordPoints, recordRules, validateRecord, topRecords, loadArchive, saveAttempt, currentVersion, currentRecord, replayMatches }
 }

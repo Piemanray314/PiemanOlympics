@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { LeaderboardCopyButton } from '../../../components/LeaderboardCopyButton.tsx'
+import { usePhysicsReplays } from '../../../components/usePhysicsReplays.ts'
+import type { PhysicsReplayAuthorization } from '../../../data/physicsReplayAccess.ts'
+import type { PhysicsReplayDetail, PhysicsReplayEntry } from '../../../types/physicsReplay.ts'
 import { GameHud } from '../../../components/GameHud'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useOnlineRun } from '../../../components/onlineRunContext.ts'
@@ -17,7 +21,7 @@ import './eliminate.css'
 
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
 interface Gesture { pointerId: number; radius: number; massIndex: number; start: Point; release: Point }
-interface Session { simulation: Simulation; record: GameRecord; checkpoint: number }
+interface Session { simulation: Simulation; record: GameRecord; checkpoint: number; authorization: PhysicsReplayAuthorization | null }
 
 interface EliminateDefinition {
   metadata: GameMetadata & { scoringVersion: number }
@@ -29,13 +33,14 @@ interface EliminateDefinition {
 
 export default function EliminateGame({ definition }: { definition: EliminateDefinition }) {
   const { metadata, difficulties, createSetup, points } = definition
-  const { loadArchive, recordPoints, saveAttempt, validateRecord, currentRecord, replayMatches } = definition.records
+  const { loadArchive, recordPoints, saveAttempt, validateRecord, currentRecord, currentVersion, replayMatches } = definition.records
   const integrity = useRunIntegrity()
   const online = useOnlineRun()
   const [phase, setPhase] = useState<Phase>(initialState.phase)
   const phaseRef = useRef<Phase>(initialState.phase)
   const [difficulty, setDifficulty] = useState<Difficulty>('normal')
   const difficultyRef = useRef<Difficulty>('normal')
+  const { board: globalBoard, message: globalMessage, submit, captureUpload, loadReplay, validate: validateReplay, uploadPlayerId, moderatorId } = usePhysicsReplays(difficulty, currentVersion(), metadata.id)
   const [ready, setReady] = useState(false)
   const [engineError, setEngineError] = useState('')
   const [radius, setRadius] = useState(4)
@@ -49,7 +54,9 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
   const [replayMessage, setReplayMessage] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
   const session = useRef<Session | null>(null)
-  const playback = useRef<{ player: Playback; record: GameRecord } | null>(null)
+  const playback = useRef<{ player: Playback; record: GameRecord; global?: PhysicsReplayDetail; moderatorId: string | null; reported: boolean } | null>(null)
+  const replayRequest = useRef(0)
+  const replayLoading = useRef(false)
   const gesture = useRef<Gesture | null>(null)
   const suppressClick = useRef(false)
   const alive = useRef(true)
@@ -88,11 +95,12 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
     const current = session.current
     if (!current || current.record.details.status !== 'running') return
     persist(current, status, update)
+    if (status === 'cleared') void submit(structuredClone(current.record), current.authorization)
     if (update && alive.current) {
       setHud({ cost: current.simulation.totalCost, remaining: current.simulation.remaining, shots: current.record.details.shots.length })
       movePhase('final')
     }
-  }, [cancelGesture, movePhase, persist])
+  }, [cancelGesture, movePhase, persist, submit])
   useEffect(() => {
     alive.current = true
     let cancelled = false
@@ -123,6 +131,8 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
   const start = () => {
     if (!ready || phaseRef.current === 'active' || phaseRef.current === 'replay') return
     cancelGesture()
+    replayRequest.current++
+    replayLoading.current = false
     if (session.current?.record.details.status === 'running') finish('abandoned')
     session.current?.simulation.free()
     const definition = createSetup(difficultyRef.current)
@@ -130,13 +140,15 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
     const now = new Date().toISOString()
     const record: GameRecord = { runId: crypto.randomUUID(), gameId: metadata.id, difficultyId: difficultyRef.current, scoringVersion: metadata.scoringVersion, completedAt: now, score: 0,
       details: { engineVersion: ENGINE_VERSION, physicsRevision: PHYSICS_REVISION, setup: definition, shots: [], tick: 0, cleared: 0, status: 'running', startedAt: now, finishedAt: null, verification: 'unverified' } }
-    session.current = { simulation, record, checkpoint: 0 }
+    session.current = { simulation, record, checkpoint: 0, authorization: uploadPlayerId ? captureUpload() : null }
     movePhase('active')
     persist(session.current)
     setHud({ cost: 0, remaining: simulation.remaining, shots: 0 })
     setReplayMessage('')
   }
   const menu = useCallback(() => {
+    replayRequest.current++
+    replayLoading.current = false
     finish('abandoned')
     session.current?.simulation.free()
     playback.current?.player.free()
@@ -209,7 +221,12 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
           while (accumulated >= config.dt && steps++ < 8) {
             if (watching) {
               if (playback.current!.player.finished) { accumulated = 0; break }
-              playback.current!.player.step()
+              try { playback.current!.player.step() }
+              catch (error) {
+                const current = playback.current!
+                if (error instanceof ReplayInputError && current.global && !current.reported) { current.reported = true; void validateReplay(current.global, false, current.moderatorId) }
+                throw error
+              }
             } else simulation.step()
             accumulated -= config.dt
             if (!watching && simulation.remaining === 0) { finish('cleared'); return }
@@ -224,6 +241,7 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
             const current = playback.current!
             if (current.player.finished) {
               const matches = replayMatches(current.record, simulation.signature())
+              if (current.global && !current.reported) { current.reported = true; void validateReplay(current.global, matches, current.moderatorId) }
               if (!matches) throw Error('Replay outcome or points differ from the saved attempt.')
             }
             if (current.player.exitDue(now)) { menu(); return }
@@ -255,7 +273,7 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
       document.removeEventListener('visibilitychange', visibility)
       cancelGesture()
     }
-  }, [phase, cancelGesture, difficulties, finish, menu, persist, replayMatches])
+  }, [phase, cancelGesture, difficulties, finish, menu, persist, replayMatches, validateReplay])
   const locate = (x: number, y: number) => {
     const rect = canvas.current!.getBoundingClientRect()
     return precise({ x: Math.max(-150, Math.min(300, (x - rect.left) / rect.width * settings.width)), y: Math.max(-100, Math.min(200, (y - rect.top) / rect.height * settings.height)) })
@@ -271,7 +289,7 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
-  const viewReplay = (record: GameRecord) => {
+  const viewReplay = (record: GameRecord, global?: PhysicsReplayDetail) => {
     if (!canViewReplay(phaseRef.current) || playback.current) { setReplayMessage(REPLAY_WARNING); return }
     if (!ready) { setReplayMessage('Physics is still loading. Try again shortly.'); return }
     try {
@@ -279,20 +297,38 @@ export default function EliminateGame({ definition }: { definition: EliminateDef
       if (record.details.engineVersion !== ENGINE_VERSION || (record.details.physicsRevision ?? 1) !== PHYSICS_REVISION) throw Error('Old version: this attempt needs its original physics engine to replay.')
       const player = new Playback(record.details.setup, record.details.shots, record.details.tick)
       session.current?.simulation.free()
-      playback.current = { player, record }
+      playback.current = { player, record, global, moderatorId, reported: false }
       setHud({ cost: player.simulation.totalCost, remaining: player.simulation.remaining, shots: player.shotsPlayed })
       setReplayMessage('')
       movePhase('replay')
     } catch (error) {
+      if (error instanceof ReplayInputError && global) void validateReplay(global, false, moderatorId)
       setReplayMessage(error instanceof Error ? error.message : 'Replay failed.')
     }
   }
+  const viewGlobalReplay = async (entry: PhysicsReplayEntry) => {
+    if (!canViewReplay(phaseRef.current) || playback.current || replayLoading.current) { setReplayMessage(REPLAY_WARNING); return }
+    const request = ++replayRequest.current
+    replayLoading.current = true
+    try {
+      const detail = await loadReplay(entry.id)
+      if (!alive.current || request !== replayRequest.current) return
+      if (!canViewReplay(phaseRef.current)) { setReplayMessage(REPLAY_WARNING); return }
+      if (!validateRecord(detail.record) || detail.record.score !== detail.entry.points || recordCost(detail.record) !== detail.entry.cost) { void validateReplay(detail, false, moderatorId); throw Error('Replay inputs or points are invalid.') }
+      if (!detail.entry.oldVersion && !currentRecord(detail.record)) throw Error('Physics or level updated. Refresh to view this replay.')
+      viewReplay(detail.record, detail)
+    } catch (error) { if (alive.current && request === replayRequest.current) setReplayMessage(error instanceof Error ? error.message : 'Replay could not load.') }
+    finally { if (request === replayRequest.current) replayLoading.current = false }
+  }
+  const globalRow = (entry: PhysicsReplayEntry) => <li key={entry.id}><div className="eliminate-record"><span><a href={`#profile/user/${entry.player.accountNumber}`}>{entry.player.name}</a><br /><strong>{entry.points} points</strong> <small>(Cost: {entry.cost})</small><br /><small className={`eliminate-validation ${entry.validation}`}>{entry.validation === 'validated' ? 'Validated' : entry.validation === 'invalidated' ? 'Invalidated' : 'Unverified'}</small>{entry.oldVersion && <small className="eliminate-old"> - Old version</small>}</span>{moderatorId && <LeaderboardCopyButton key={entry.id} id={entry.id} kind="replay" />}<button className="game-button" aria-label={`Play replay by ${entry.player.name}`} onClick={() => { void viewGlobalReplay(entry) }}>▶</button></div></li>
   return <GameLayout title={metadata.name} onMenu={phase === 'replay' ? undefined : menu}
-    onlineStatus={{ eligible: false, submission: '', description: <p className="eliminate-online-status">Local prototype - Inputs and Top 10 replays are saved on this device.</p> }}
-    personalRecords={<section className="leaderboard-panel eliminate-archive"><h2>Local Top 10</h2><p>{difficulties[difficulty].name} - Highest points wins</p><p>{saved.available ? 'Ten best cleared replays per difficulty.' : 'Existing archive is unavailable and has been preserved.'}</p><button className="game-button" onClick={exportRuns}>Export saved inputs</button><p role="alert">{replayMessage}</p><ol>{saved.records.filter(r => r.difficultyId === difficulty).map((r, index) => <li key={r.runId}><div className="eliminate-record"><span><strong>{recordPoints(r)} points</strong> <small>(Cost: {recordCost(r)})</small>{!currentRecord(r) && <small className="eliminate-old"> - Old version</small>}</span><button className="game-button" aria-label={`Play replay ${index + 1}`} onClick={() => { viewReplay(r) }}>▶</button></div></li>)}</ol></section>}
-    onlineLeaderboard={null}>
+    onlineStatus={{ eligible: !!uploadPlayerId, submission: globalMessage, description: <p className="eliminate-online-status">{uploadPlayerId ? 'Online eligible - Completed clears submit automatically to Global Top 10.' : 'Local play - Sign in and enable automatic submission for Global Top 10.'}</p> }}
+    personalRecords={<section className="leaderboard-panel eliminate-archive"><h2>Local Top 10</h2><p>{difficulties[difficulty].name} - Highest points wins</p><p>{saved.available ? 'Ten best cleared replays per difficulty.' : 'Existing archive is unavailable and has been preserved.'}</p><button className="game-button" onClick={exportRuns}>Export saved inputs</button><p role="alert">{replayMessage}</p><ol>{saved.records.filter(r => r.difficultyId === difficulty).map((r, index) => <li key={r.runId}><div className="eliminate-record"><span><strong>{recordPoints(r)} points</strong> <small>(Cost: {recordCost(r)})</small>{!currentRecord(r) && <small className="eliminate-old"> - Old version</small>}</span><button className="game-button" aria-label={`Play replay ${index + 1}`} onClick={() => { if (replayLoading.current) setReplayMessage(REPLAY_WARNING); else viewReplay(r) }}>▶</button></div></li>)}</ol></section>}
+    onlineLeaderboard={<section className="leaderboard-panel eliminate-archive"><h2>Global Top 10</h2><p>{difficulties[difficulty].name} - Best clear per player</p><p role="status">{globalMessage}</p><ol>{globalBoard?.entries.map(globalRow)}</ol>{globalBoard && globalBoard.entries.length === 0 && <p>No global replays yet.</p>}{!!globalBoard?.oldEntries.length && <><h3>Old version</h3><p>Retained for one week after an update.</p><ol>{globalBoard.oldEntries.map(globalRow)}</ol></>}</section>}>
     <div className="physics-surface eliminate-surface" data-phase={phase} onPointerDownCapture={event => { if (event.target !== canvas.current) suppressClick.current = false }} onKeyDownCapture={() => { suppressClick.current = false }} onClickCapture={event => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation() } }}>
       {phase === 'title' && <div className="physics-menu"><h2>{metadata.name}</h2><div className="physics-difficulties">{(Object.keys(difficulties) as Difficulty[]).map(mode => <button key={mode} className="game-button" aria-pressed={difficulty === mode} onClick={() => {
+        replayRequest.current++
+        replayLoading.current = false
         const selected = transition({ phase: phaseRef.current, difficulty: difficultyRef.current }, { type: 'difficulty', difficulty: mode }).difficulty as Difficulty
         difficultyRef.current = selected
         setDifficulty(selected)

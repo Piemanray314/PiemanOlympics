@@ -5,6 +5,8 @@ import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { createWorker } from '../worker/index.ts'
 import { hash, randomToken } from '../worker/security.ts'
+import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
+import { cookieName } from '../worker/security.ts'
 import { physicsVersionKey, prunePhysicsReplays } from '../worker/physicsReplays.ts'
 import { createSetup, ENGINE_VERSION, points } from '../src/games/physics/eliminate-basic/logic.ts'
 import type { Difficulty } from '../src/games/physics/eliminate-basic/logic.ts'
@@ -37,11 +39,11 @@ async function fixture() {
   type User = Awaited<ReturnType<typeof player>>
   const request = async (path: string, user?: User, input?: unknown, extra?: Record<string, string>) => app.fetch(new Request(env.PUBLIC_ORIGIN + path, {
     method: input === undefined ? 'GET' : 'POST', headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json',
-      ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      ...(user ? { Cookie: `${cookieName(env)}=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
   }), env)
-  const upload = async (user: User, value = record()) => request('/api/v1/physics-replays', user, { record: value, versionKey: await physicsVersionKey() })
-  const board = async () => (await (await request('/api/v1/physics-replays?difficulty=normal')).json()) as PhysicsReplayBoard
+  const upload = async (user: User, value = record()) => request('/api/v1/physics-replays', user, { record: value, versionKey: await physicsVersionKey(value.gameId) })
+  const board = async (gameId = 'physics-eliminate-basic', difficulty = 'normal') => (await (await request('/api/v1/physics-replays?' + new URLSearchParams({ gameId, difficulty }))).json()) as PhysicsReplayBoard
   const detail = async (id: string) => (await (await request(`/api/v1/physics-replays/${id}`)).json()) as PhysicsReplayDetail
   return { db, env, app, player, request, upload, board, detail }
 }
@@ -147,7 +149,7 @@ test('version changes mark old runs immediately, preserve inputs for a full week
   assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 0)
 })
 
-test('guest, opt-out, suspension, profile suppression, account deletion and production isolation are enforced', async t => {
+test('guest, opt-out, suspension, profile suppression, account deletion and preview isolation are enforced', async t => {
   const f = await fixture(); t.after(() => f.db.close())
   const user = await f.player()
   assert.equal((await f.request('/api/v1/physics-replays', undefined, { record: record() })).status, 401)
@@ -163,7 +165,7 @@ test('guest, opt-out, suspension, profile suppression, account deletion and prod
   assert.equal((await f.upload(user)).status, 403)
   await f.db.prepare('DELETE FROM players WHERE id = ?').bind(user.id).run()
   assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 0)
-  f.env.APP_ENV = 'production'
+  f.env.APP_ENV = 'preview'
   assert.equal((await f.request('/api/v1/physics-replays?difficulty=normal')).status, 503)
   await prunePhysicsReplays(f.env, Date.now())
   assert.deepEqual(f.db.database.prepare('PRAGMA foreign_key_check').all(), [])
@@ -352,4 +354,125 @@ test('concurrent replay moderation applies one state transition and queued valid
   assert.equal((await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'validated' })).status, 409)
   assert.equal((await f.board()).entries.length, 0)
   assert.equal(f.db.database.prepare('SELECT validation FROM physics_replays WHERE id = ?').get(row.id)!.validation, 'unverified')
+})
+
+function gameRecord(game: typeof physicsReplayGames[number], difficulty: Difficulty, costIndex = 0): GameRecord {
+  const value = record(costIndex, difficulty)
+  value.gameId = game.metadata.id
+  value.scoringVersion = game.metadata.scoringVersion
+  value.details.setup = game.createSetup(difficulty)
+  value.details.cleared = value.details.setup.level.blocks.length
+  value.details.shots[0].start = { x: 10, y: 10 }
+  const targets = game.metadata.id.endsWith('tower') ? [85, 125, 165] : game.metadata.id.endsWith('stars') ? [70, 95, 125] : game.metadata.id.endsWith('arch') ? [105, 145, 185] : [75, 105, 135]
+  value.score = Math.max(0, targets[['normal', 'hard', 'pieman'].indexOf(difficulty)] - value.details.cost!)
+  return value
+}
+
+test('all four games have independent Top 10 boards, difficulties, per-player bests and concurrent eviction', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const users = await Promise.all(Array.from({ length: 11 }, () => f.player()))
+  for (const game of physicsReplayGames) for (const mode of ['normal', 'hard', 'pieman'] as const) {
+    const replies = await Promise.all(users.map(user => f.upload(user, gameRecord(game, mode, 6))))
+    assert(replies.every(reply => reply.status === 200))
+    const board = await f.board(game.metadata.id, mode)
+    assert.equal(board.gameId, game.metadata.id)
+    assert.equal(board.entries.length, 10)
+    assert.equal(new Set(board.entries.map(row => row.player.id)).size, 10)
+    assert.equal(board.oldEntries.length, 0)
+    for (const row of board.entries) {
+      const detail = await f.detail(row.id)
+      assert.equal(detail.record.gameId, game.metadata.id)
+      assert.equal(detail.record.difficultyId, mode)
+      assert.equal(row.validation, 'unverified')
+    }
+  }
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 120)
+  const unaffected = await f.board('physics-eliminate-stars')
+  const tower = physicsReplayGames.find(game => game.metadata.id === 'physics-eliminate-tower')!
+  const better = gameRecord(tower, 'normal')
+  assert.equal((await f.upload(users[10], better)).status, 200)
+  const board = await f.board(tower.metadata.id)
+  assert.equal(board.entries.length, 10)
+  assert.equal(board.entries[0].player.id, users[10].id)
+  assert.equal(board.entries[0].cost, 1)
+  assert.equal((await f.upload(users[10], gameRecord(tower, 'normal', 6))).status, 200)
+  assert.equal((await f.board(tower.metadata.id)).entries[0].cost, 1)
+  assert.deepEqual(await f.board('physics-eliminate-stars'), unaffected)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 0)
+})
+
+test('new games reject cross-game fingerprints and forged scores, preserve other versions, and support moderation by ID', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  for (const game of physicsReplayGames.slice(1)) {
+    const value = gameRecord(game, 'normal')
+    assert.equal((await f.request('/api/v1/physics-replays', owner, { record: value, versionKey: await physicsVersionKey() })).status, 409)
+    const forged = structuredClone(value); forged.score++
+    assert.equal((await f.upload(owner, forged)).status, 400)
+    assert.equal((await f.upload(owner, value)).status, 200)
+    const row = (await f.board(game.metadata.id)).entries[0]
+    const detail = await f.detail(row.id)
+    const report = { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'validated' }
+    assert.equal((await f.request('/api/v1/physics-replays/' + row.id + '/validation', owner, report)).status, 403)
+    assert.equal((await f.request('/api/v1/physics-replays/' + row.id + '/validation', moderator, report)).status, 200)
+    const lookup = await (await f.request('/api/v1/admin/submissions?submissionId=' + row.id, moderator)).json() as { replays: { oldVersion: boolean; game_id: string }[] }
+    assert.equal(lookup.replays[0].game_id, game.metadata.id)
+    assert.equal(lookup.replays[0].oldVersion, false)
+    const remove = { id: row.id, payloadHash: detail.payloadHash, action: 'delete-replay', confirm: 'delete-replay', reason: 'Synthetic game isolation check' }
+    assert.equal((await f.request('/api/v1/admin/physics-replays', moderator, remove)).status, 200)
+    assert.equal((await f.board(game.metadata.id)).entries.length, 0)
+    assert.equal((await f.request('/api/v1/admin/physics-replays', moderator, { ...remove, action: 'restore-replay' })).status, 200)
+    assert.equal((await f.detail(row.id)).entry.validation, 'validated')
+  }
+  const basic = record(); assert.equal((await f.upload(owner, basic)).status, 200)
+  const basicId = (await f.board()).entries[0].id
+  const towerId = (await f.board('physics-eliminate-tower')).entries[0].id
+  await f.db.prepare("UPDATE physics_replays SET version_key = 'previous-tower' WHERE id = ?").bind(towerId).run()
+  const old = await f.board('physics-eliminate-tower')
+  assert.equal(old.entries.length, 0); assert.equal(old.oldEntries.length, 1)
+  assert.equal((await f.detail(basicId)).entry.oldVersion, false)
+  const stamp = Number(f.db.database.prepare('SELECT old_since FROM physics_replays WHERE id = ?').get(towerId)!.old_since)
+  await prunePhysicsReplays(f.env, stamp + 7 * 86400000)
+  assert.equal((await f.request('/api/v1/physics-replays/' + towerId)).status, 404)
+  assert.equal((await f.detail(basicId)).entry.oldVersion, false)
+  for (const bad of ['reaction-simple', '__proto__', 'physics-eliminate-other']) assert.equal((await f.request('/api/v1/physics-replays?gameId=' + bad)).status, 400)
+})
+
+test('production replay support keeps host, opt-in and CSRF guards while preview and nonlocal development stay disabled', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player()
+  f.env.APP_ENV = 'production'; f.env.LOCAL_DEVELOPMENT = 'false'; f.env.PUBLIC_ORIGIN = 'https://production-fixture.example'
+  for (const game of physicsReplayGames) {
+    assert.equal((await f.upload(owner, gameRecord(game, 'normal'))).status, 200)
+    assert.equal((await f.board(game.metadata.id)).entries.length, 1)
+  }
+  const wrongHost = await f.app.fetch(new Request('https://other.example/api/v1/physics-replays'), f.env)
+  assert.equal(wrongHost.status, 403)
+  const value = gameRecord(physicsReplayGames[1], 'hard')
+  assert.equal((await f.request('/api/v1/physics-replays', owner, { record: value, versionKey: await physicsVersionKey(value.gameId) }, { 'X-CSRF-Token': 'wrong' })).status, 403)
+  f.env.SUBMISSIONS_ENABLED = 'false'
+  assert.equal((await f.upload(owner, value)).status, 403)
+  assert.equal((await f.board(value.gameId)).entries.length, 1)
+  f.env.APP_ENV = 'preview'
+  assert.equal((await f.request('/api/v1/physics-replays')).status, 503)
+  f.env.APP_ENV = 'local'
+  assert.equal((await f.request('/api/v1/physics-replays')).status, 503)
+})
+
+test('moderator validation checks the published points and cost against the immutable replay payload', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  const game = physicsReplayGames[3]
+  await f.upload(owner, gameRecord(game, 'normal'))
+  const row = (await f.board(game.metadata.id)).entries[0], detail = await f.detail(row.id)
+  const path = '/api/v1/physics-replays/' + row.id + '/validation'
+  const report = { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'validated' }
+  for (const field of ['points', 'cost']) {
+    f.db.database.prepare('UPDATE physics_replays SET ' + field + ' = ' + field + ' + 1 WHERE id = ?').run(row.id)
+    assert.equal((await f.request(path, moderator, report)).status, 400)
+    assert.equal((await f.request(path, moderator, { ...report, validation: 'invalidated' })).status, 200)
+    assert.equal((await f.detail(row.id)).entry.validation, 'invalidated')
+    f.db.database.prepare('UPDATE physics_replays SET ' + field + ' = ' + field + ' - 1 WHERE id = ?').run(row.id)
+  }
+  assert.equal((await f.request(path, moderator, report)).status, 200)
 })

@@ -9,7 +9,7 @@ export async function findModerationReplay(env: Env, id: string, now: number): P
   if (!physicsReplaysEnabled(env)) return null
   const row = await env.DB.prepare(`SELECT r.*, CAST(n.account_number AS TEXT) account_number, n.username AS display_name, ${replayDeletedSql()} AS deleted
     FROM physics_replays r JOIN player_profiles n ON n.player_id = r.player_id WHERE r.id = ?`).bind(id).first<ModerationReplay>()
-  return row ? { ...row, deleted: !!row.deleted, oldVersion: row.old_since !== null || row.version_key !== await physicsVersionKey(), expired: row.old_since !== null && row.old_since <= now - 7 * 86400000 } : null
+  return row ? { ...row, deleted: !!row.deleted, oldVersion: row.old_since !== null || row.version_key !== await physicsVersionKey(row.game_id), expired: row.old_since !== null && row.old_since <= now - 7 * 86400000 } : null
 }
 
 // The indexed, nonidentifying state row survives deletion of the actor's audit rows.
