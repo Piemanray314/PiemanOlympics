@@ -1,9 +1,16 @@
 // Local, headless replay of exported prototype attempts. Never calls an API.
 import { readFileSync } from 'node:fs'
 import { performance } from 'node:perf_hooks'
-import { ENGINE_VERSION } from '../src/games/physics/eliminate-basic/logic.ts'
-import { replay } from '../src/games/physics/eliminate-basic/physics.ts'
-import { recordCost, validateRecord } from '../src/games/physics/eliminate-basic/records.ts'
+import { ENGINE_VERSION, PHYSICS_REVISION } from '../src/games/physics/shared/eliminateLogic.ts'
+import { replay } from '../src/games/physics/shared/eliminatePhysics.ts'
+import { recordCost } from '../src/games/physics/shared/eliminateRecords.ts'
+import { validateRecord as basic } from '../src/games/physics/eliminate-basic/records.ts'
+import { validateRecord as tower } from '../src/games/physics/eliminate-tower/records.ts'
+import { validateRecord as stars } from '../src/games/physics/eliminate-stars/records.ts'
+import { validateRecord as arch } from '../src/games/physics/eliminate-arch/records.ts'
+import type { GameRecord } from '../src/games/physics/shared/eliminateRecords.ts'
+
+const validateRecord = (value: unknown): value is GameRecord => [basic, tower, stars, arch].some(validate => validate(value))
 
 const [file, ...args] = process.argv.slice(2)
 if (!file) throw Error('Usage: node tooling/eliminateReplay.ts archive.json [--offset 0] [--limit 25]')
@@ -22,7 +29,7 @@ for (const record of archive.records.slice(options['--offset'], options['--offse
   const started = performance.now()
   try {
     if (!validateRecord(record)) throw Error('Invalid input archive record')
-    if (record.details.engineVersion !== ENGINE_VERSION) throw Error('Original engine version is required')
+    if (record.details.engineVersion !== ENGINE_VERSION || (record.details.physicsRevision ?? 1) !== PHYSICS_REVISION) throw Error('Original engine version is required')
     const result = await replay(record.details.setup, record.details.shots, record.details.tick)
     if (result.cost !== recordCost(record) || result.cleared !== record.details.cleared) throw Error('Physics outcome differs')
     results.push({ runId: record.runId, matches: true, tick: result.tick, cost: result.cost, cleared: result.cleared, replayMs: performance.now() - started })

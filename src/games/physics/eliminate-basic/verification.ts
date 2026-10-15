@@ -1,11 +1,10 @@
-import { createSetup, ENGINE_VERSION, points } from './logic.ts'
+import { createSetup, ENGINE_VERSION, points, PHYSICS_REVISION } from './logic.ts'
 import { metadata } from './metadata.ts'
 import { recordCost, validateRecord } from './records.ts'
 import type { Difficulty } from './logic.ts'
 import type { GameRecord } from './records.ts'
 
-// Bump when simulation behavior changes without changing the engine/settings/level.
-export const PHYSICS_REVISION = 1
+export { PHYSICS_REVISION } from '../shared/eliminateLogic.ts'
 export type Verification = 'unverified' | 'validated' | 'invalidated'
 const ordered = (value: unknown): string => {
   if (Array.isArray(value)) return `[${value.map(ordered).join(',')}]`

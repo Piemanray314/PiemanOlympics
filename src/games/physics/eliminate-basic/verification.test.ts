@@ -18,6 +18,10 @@ test('replay verification checks cleared state, cost, points, end tick and exact
     assert(!replayMatches(r, { ...result, cost: 2 }))
     assert(!replayMatches(r, { ...result, tick: 601 }))
     r.score++; assert(!replayMatches(r, result)); r.score--
+    const oldMass = structuredClone(r)
+    delete oldMass.details.setup.settings.massMultipliers
+    assert(!currentRecord(oldMass))
+    assert(replayMatches(oldMass, result))
     r.details.setup.settings.gravity--; assert(!currentRecord(r))
   }
   const fingerprint = currentVersion()

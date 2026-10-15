@@ -3,6 +3,9 @@ import { metadata as flexibility } from './focus/flexibility/metadata.ts'
 import { metadata as shot } from './physics/shot-basic/metadata.ts'
 import { metadata as shotAdvanced } from './physics/shot-advanced/metadata.ts'
 import { metadata as eliminateBasic } from './physics/eliminate-basic/metadata.ts'
+import { metadata as eliminateTower } from './physics/eliminate-tower/metadata.ts'
+import { metadata as eliminateStars } from './physics/eliminate-stars/metadata.ts'
+import { metadata as eliminateArch } from './physics/eliminate-arch/metadata.ts'
 import { metadata as simple } from './reaction/simple/metadata.ts'
 import { metadata as quadrant } from './reaction/quadrant/metadata.ts'
 import { metadata as circles } from './reaction/circles/metadata.ts'
@@ -70,4 +73,7 @@ export const gameRegistry: readonly GameMetadata[] = [
   shot,
   shotAdvanced,
   eliminateBasic,
+  eliminateTower,
+  eliminateStars,
+  eliminateArch,
 ]

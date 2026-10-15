@@ -33,6 +33,7 @@ test('prototype radius cost and opposite pullback have stable bounds without sna
 })
 
 test('seven mass choices multiply original ball mass, charge their product cost and replay exactly', async () => {
+  assert.deepEqual(massMultipliers, [0.2, 0.5, 1, 1.5, 3, 8, 25])
   await initializePhysics()
   const s = new Simulation()
   const shots = massMultipliers.map((_, massIndex) => ({ tick: 0, radius: 4, massIndex, start: { x: 15 + massIndex * 18, y: 20 }, release: { x: 10 + massIndex * 18, y: 20 } }))
@@ -56,6 +57,30 @@ test('seven mass choices multiply original ball mass, charge their product cost 
     assert(Math.abs([...original.objects.values()].at(-1)!.body.mass() - Math.PI * 16) < 0.0001)
     assert.deepEqual(await replay(legacy, [shot], 0), original.signature())
   } finally { original.free() }
+})
+
+test('captured mass tables replay independently while original snapshots retain their original masses', async () => {
+  await initializePhysics()
+  const original = createSetup()
+  delete original.settings.massMultipliers
+  const explicit = structuredClone(original)
+  explicit.settings.massMultipliers = [0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8]
+  const shots = explicit.settings.massMultipliers.map((_, massIndex) => ({ tick: 0, radius: 4, massIndex, start: { x: 15 + massIndex * 18, y: 20 }, release: { x: 10 + massIndex * 18, y: 20 } }))
+  const simulation = new Simulation(original)
+  try {
+    for (const shot of shots) {
+      assert(simulation.launch(shot))
+      assert(Math.abs([...simulation.objects.values()].at(-1)!.body.mass() - Math.PI * 16 * explicit.settings.massMultipliers[shot.massIndex]) < 0.0001)
+    }
+    for (let tick = 0; tick < 300; tick++) simulation.step()
+    assert.deepEqual(await replay(explicit, shots, 300), simulation.signature())
+    assert.deepEqual(await replay(original, shots, 300), simulation.signature())
+  } finally { simulation.free() }
+  for (const values of [[1], [0, 1, 1, 1, 1, 1, 1], [1, 1, 1, NaN, 1, 1, 1], Array(7)]) {
+    const invalid = createSetup()
+    invalid.settings.massMultipliers = values
+    assert(!validSetup(invalid))
+  }
 })
 test('live collision placement rejects platforms, blocks, balls and edges; invalid placement costs nothing', async () => {
   await initializePhysics()
