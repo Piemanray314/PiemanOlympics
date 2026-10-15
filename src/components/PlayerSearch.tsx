@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api } from '../data/account.ts'
+import { publicProfileHref } from '../types/profile.ts'
 
 interface SearchResult { id: string; username: string; accountNumber: string; avatarUrl: string | null }
 export function PlayerSearch() {
@@ -33,7 +34,7 @@ export function PlayerSearch() {
     </form>
     {(busy || result) && <div role="status">{busy ? 'Searching…' : result?.error ?? (result?.players?.length === 0 ? 'No matching players.' : '')}</div>}
     {result?.players && <ul className="player-search-results">{result.players.map(player => <li key={player.id}>
-      <a href={`#profile/${player.id}`}>{player.avatarUrl && <img src={player.avatarUrl} alt="" width="28" height="28" referrerPolicy="no-referrer" />}{player.username}<span>Player #{player.accountNumber}</span></a>
+      <a href={publicProfileHref(player.accountNumber) ?? undefined}>{player.avatarUrl && <img src={player.avatarUrl} alt="" width="28" height="28" referrerPolicy="no-referrer" />}{player.username}<span>Player #{player.accountNumber}</span></a>
     </li>)}</ul>}
   </section>
 }

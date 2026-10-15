@@ -212,7 +212,7 @@ export default function Game() {
         </div>}
         {audioError && <p className="reaction-sound-audio-error" role="alert">{audioError}</p>}
         {state.phase !== 'title' && state.phase !== 'final' && <GameHud
-          top={<>Score: {(runningTenths(state.rounds, state.penaltyPoints) / 10).toFixed(1)}{state.penaltyPoints > 0 && ` · Penalty: −${state.penaltyPoints}`}</>}
+          top={<>Score: {(runningTenths(state.rounds, state.penaltyPoints) / 10).toFixed(1)}{state.penaltyPoints > 0 && ` - Penalty: −${state.penaltyPoints}`}</>}
           left={`Difficulty: ${mode.name}`} right={`Round: ${state.rounds.length + (state.phase === 'round-result' ? 0 : 1)}/5`} />}
       </div>
     </GameLayout>

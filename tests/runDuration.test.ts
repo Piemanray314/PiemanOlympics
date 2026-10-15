@@ -11,9 +11,9 @@ const record = (gameId: string, details: object = {}, difficultyId = 'normal', s
 test('every registered game has an explicitly audited duration policy', () => {
   const ids = [
     'speed-unity', 'speed-unique', 'speed-spam', 'speed-rotation', 'speed-alternate', 'speed-compare', 'speed-match-pairs', 'speed-match-remove',
-    'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound',
+    'aim-speed-aim', 'aim-tracking', 'aim-precision', 'aim-range', 'aim-shot', 'physics-shot-advanced', 'reaction-simple', 'reaction-grid', 'reaction-circles', 'reaction-sound',
     'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution',
-    'focus-jumble', 'focus-cups', 'focus-counting', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing',
+    'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing',
   ]
   assert.deepEqual(onlineGames.map(g => g.metadata.id).sort(), ids.sort())
 })
@@ -65,4 +65,8 @@ test('untimed/early-finish games have no invented floor; physical elapsed exclud
   }
   assert.equal(minimumRunDuration(record('aim-range', { durationMs: 12 })), 12)
   assert.equal(minimumRunDuration(record('color-mixing', { elapsedMs: 20 }, 'pieman')), 20)
+})
+
+test('Shot Advanced uses its replay-validated actual duration without inventing a timer', () => {
+  assert.equal(minimumRunDuration(record('physics-shot-advanced', { elapsedMs: 5600 })), 5600)
 })

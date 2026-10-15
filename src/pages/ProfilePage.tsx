@@ -6,11 +6,12 @@ import { PlayerSearch } from '../components/PlayerSearch.tsx'
 import type { PublicPlayer } from '../types/online.ts'
 import { usernameError } from '../types/username.ts'
 import { useGameFullscreen } from '../components/fullscreenContext.ts'
+import { publicProfileEndpoint, publicProfileHref } from '../types/profile.ts'
 
 export function ProfilePage() {
   const { store, account } = useAccount()
   const publicId = window.location.hash.startsWith('#profile/') ? window.location.hash.slice(9) : null
-  const [publicProfile, setPublicProfile] = useState<PublicPlayer | null>(null)
+  const [publicProfile, setPublicProfile] = useState<{ path: string; player?: PublicPlayer; error?: string } | null>(null)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -28,9 +29,14 @@ export function ProfilePage() {
   useEffect(() => {
     if (!publicId) return
     const controller = new AbortController()
-    void api<PublicPlayer>(`/api/v1/players/${encodeURIComponent(publicId)}`, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setPublicProfile(value) })
-      .catch(() => { if (!controller.signal.aborted) setMessage('Player profile unavailable.') })
+    void api<PublicPlayer>(publicProfileEndpoint(publicId), { signal: controller.signal })
+      .then(value => {
+        if (controller.signal.aborted) return
+        setPublicProfile({ path: publicId, player: value })
+        const href = publicProfileHref(value.accountNumber)
+        if (publicId === value.id && href && window.location.hash === `#profile/${publicId}`) window.location.replace(href)
+      })
+      .catch(() => { if (!controller.signal.aborted) setPublicProfile({ path: publicId, error: 'Player profile unavailable.' }) })
     return () => controller.abort()
   }, [publicId])
   async function action(work: (signal: AbortSignal) => Promise<unknown>) {
@@ -44,7 +50,7 @@ export function ProfilePage() {
   }
   if (publicId) return <section className="page-intro online-page profile-page"><h1 className="visually-hidden">Player Profile</h1>
     <a className="profile-return" href="#profile">← Return</a>
-    {publicProfile?.id === publicId ? <PlayerStatistics player={publicProfile} /> : <p role="status">{message || 'Loading profile…'}</p>}
+    {publicProfile?.path === publicId && publicProfile.player ? <PlayerStatistics player={publicProfile.player} /> : <p role="status">{publicProfile?.path === publicId ? publicProfile.error || 'Loading profile…' : 'Loading profile…'}</p>}
     <a href="#leaderboards">View global leaderboards</a><PlayerSearch /></section>
   return <section className="page-intro online-page profile-page">
     <h1 className="visually-hidden">Profile</h1>

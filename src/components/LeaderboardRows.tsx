@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react'
+import { publicProfileHref } from '../types/profile.ts'
 
-export function LeaderboardRow({ rank, id, name, avatar, highlighted, skillRank, children }: {
-  rank: number; id: string; name: string; avatar: string | null; highlighted: boolean; skillRank?: number | null; children: ReactNode
+export function LeaderboardRow({ rank, accountNumber, name, avatar, highlighted, skillRank, children }: {
+  rank: number; accountNumber: string | null; name: string; avatar: string | null; highlighted: boolean; skillRank?: number | null; children: ReactNode
 }) {
+  const href = publicProfileHref(accountNumber)
+  const label = <><span>{name}</span>
+    {skillRank !== undefined && skillRank !== null && <span className="overall-skill-rank" aria-label={`Global Skill Level rank ${skillRank}`} title="Global Skill Level rank">#{skillRank}</span>}
+  </>
   return <li className={`board-row${highlighted ? ' board-row-highlight' : ''}`} value={rank}>
     <span className="board-position" aria-label={`Position ${rank}`}>{rank}</span>
     {avatar ? <img className="board-avatar" src={avatar} alt="" width="44" height="44" referrerPolicy="no-referrer" loading="lazy" />
       : <span className="board-avatar board-avatar-placeholder" aria-hidden="true">{name.slice(0, 1)}</span>}
     <div className="board-row-content">
-      <a className="leaderboard-player" href={`#profile/${id}`}><span>{name}</span>
-        {skillRank !== undefined && skillRank !== null && <span className="overall-skill-rank" aria-label={`Global Skill Level rank ${skillRank}`} title="Global Skill Level rank">#{skillRank}</span>}
-      </a>{children}
+      {href ? <a className="leaderboard-player" href={href}>{label}</a> : <span className="leaderboard-player">{label}</span>}{children}
     </div>
   </li>
 }

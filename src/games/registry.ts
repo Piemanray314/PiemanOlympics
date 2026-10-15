@@ -1,4 +1,11 @@
 import type { GameMetadata } from '../types/game.ts'
+import { metadata as flexibility } from './focus/flexibility/metadata.ts'
+import { metadata as shot } from './physics/shot-basic/metadata.ts'
+import { metadata as shotAdvanced } from './physics/shot-advanced/metadata.ts'
+import { metadata as eliminateBasic } from './physics/eliminate-basic/metadata.ts'
+import { metadata as eliminateTower } from './physics/eliminate-tower/metadata.ts'
+import { metadata as eliminateStars } from './physics/eliminate-stars/metadata.ts'
+import { metadata as eliminateArch } from './physics/eliminate-arch/metadata.ts'
 import { metadata as simple } from './reaction/simple/metadata.ts'
 import { metadata as quadrant } from './reaction/quadrant/metadata.ts'
 import { metadata as circles } from './reaction/circles/metadata.ts'
@@ -29,8 +36,6 @@ import { metadata as lightness } from './color/lightness/metadata.ts'
 import { metadata as basic } from './timing/basic/metadata.ts'
 import { metadata as stopwatch } from './timing/stopwatch/metadata.ts'
 import { metadata as metronome } from './timing/metronome/metadata.ts'
-import { metadata as typing } from './typing/placeholder/metadata.ts'
-import { metadata as random } from './random/placeholder/metadata.ts'
 
 // Metadata only: implementations are imported separately by loaders.ts.
 export const gameRegistry: readonly GameMetadata[] = [
@@ -57,6 +62,7 @@ export const gameRegistry: readonly GameMetadata[] = [
   jumble,
   cups,
   counting,
+  flexibility,
   imposter,
   replicate,
   lightness,
@@ -64,6 +70,10 @@ export const gameRegistry: readonly GameMetadata[] = [
   basic,
   stopwatch,
   metronome,
-  typing,
-  random,
+  shot,
+  shotAdvanced,
+  eliminateBasic,
+  eliminateTower,
+  eliminateStars,
+  eliminateArch,
 ]

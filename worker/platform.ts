@@ -10,6 +10,9 @@ export interface Database {
   batch(statements: Statement[]): Promise<unknown[]>
 }
 export interface Env {
+  RECORD_ANNOUNCEMENTS_ENABLED?: string
+  DISCORD_RECORD_WEBHOOK_URL?: string
+  DISCORD_RECORD_WEBHOOK_ID?: string
   APP_ENV?: 'local' | 'staging' | 'production' | 'preview'
   DB: Database
   ASSETS?: { fetch(request: Request): Promise<Response> }
@@ -20,4 +23,7 @@ export interface Env {
   LOCAL_DEVELOPMENT?: string
   AUTH_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> }
   READ_LIMIT?: { limit(input: { key: string }): Promise<{ success: boolean }> }
+}
+export interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void
 }

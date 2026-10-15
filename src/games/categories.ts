@@ -11,7 +11,7 @@ export const gameCategories = {
   focus: 'Focus',
   calculation: 'Calculation',
   estimate: 'Estimate',
-  random: 'Random',
+  physics: 'Physics',
 } as const
 
 export type GameCategory = keyof typeof gameCategories
@@ -26,8 +26,8 @@ export const categoryAppearance = {
   audio: { icon: '♬', color: 'var(--skill-audio)', ink: '#102b40' },
   multitask: { icon: '☷', color: 'var(--skill-multitask)', ink: '#fff' },
   typing: { icon: 'Aa', color: 'var(--skill-typing)', ink: '#fff' },
-  focus: { icon: '⚖', color: 'var(--skill-puzzle)', ink: '#102b40' },
+  focus: { icon: '🞛', color: 'var(--skill-puzzle)', ink: '#102b40' },
   calculation: { icon: '±', color: 'var(--skill-calculation)', ink: '#fff' },
   estimate: { icon: '≈', color: 'var(--skill-estimate)', ink: '#102b40' },
-  random: { icon: '⚄', color: 'var(--skill-random)', ink: '#102b40' },
+  physics: { icon: '⚖︎', color: 'var(--skill-physics)', ink: '#102b40' },
 } as const satisfies Record<GameCategory, { icon: string; color: string; ink: string }>

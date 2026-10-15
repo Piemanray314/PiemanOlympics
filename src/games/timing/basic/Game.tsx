@@ -46,7 +46,7 @@ export default function Game() {
       </>}
       {state.phase === 'interrupted' && <TimingInterrupted onRetry={() => dispatch({ type: 'retry', now: performance.now() })} />}
       {state.phase === 'final' && <TimingResults score={points} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>
-        <p>Average error: {error === null ? '—' : `${error.toFixed(1)}ms`}</p><p>Hits: {hitCount} · Misses: {noteCount(state.difficulty) - hitCount}</p>
+        <p>Average error: {error === null ? '—' : `${error.toFixed(1)}ms`}</p><p>Hits: {hitCount} - Misses: {noteCount(state.difficulty) - hitCount}</p>
       </TimingResults>}
     </TimingSurface>
   </TimingShell>

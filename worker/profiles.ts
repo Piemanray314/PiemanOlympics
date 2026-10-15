@@ -2,6 +2,7 @@ import type { Env } from './platform.ts'
 import { assert, rateLimit } from './security.ts'
 import { boardRequest, boardCursors, focusedOffset } from './boardWindow.ts'
 import { usernameError } from '../src/types/username.ts'
+import { isAccountNumber } from '../src/types/profile.ts'
 
 const metrics = { skill: 'skill_units', extended: 'extended_units', games: 'lifetime_games' } as const
 export function customUsername(value: unknown) {
@@ -62,6 +63,12 @@ export async function profile(env: Env, id: string, owner = false) {
     ...(owner ? { discordUsername: row.discord_username, discordDisplayName: row.display_name, usernameNextChangeAt: row.username_changed_at === null ? null : row.username_changed_at + 86400000,
       status: row.status, automaticSubmissionEnabled: !!row.automatic_submission } : {}) }
 }
+export async function profileByNumber(env: Env, accountNumber: string) {
+  assert(isAccountNumber(accountNumber), 400, 'Invalid player number')
+  const row = await env.DB.prepare('SELECT player_id FROM player_profiles WHERE account_number = ?').bind(accountNumber).first<{ player_id: string }>()
+  assert(row, 404, 'Player unavailable')
+  return profile(env, row.player_id)
+}
 export async function changeUsername(env: Env, id: string, input: unknown, now: number) {
   const username = customUsername(input)
   await rateLimit(env, `username:${id}`, 10, now)
@@ -106,9 +113,9 @@ export async function playerRankings(env: Env, url: URL, ownId?: string) {
     (SELECT COUNT(*) FROM player_statistics r WHERE r.public_ranked = 1 AND r.lifetime_high > s.lifetime_high) +
     (SELECT COUNT(*) FROM player_statistics r WHERE r.public_ranked = 1 AND r.lifetime_high = s.lifetime_high AND r.lifetime_low > s.lifetime_low) +
     (SELECT COUNT(*) FROM player_statistics r WHERE r.public_ranked = 1 AND r.lifetime_high = s.lifetime_high AND r.lifetime_low = s.lifetime_low AND r.player_id < s.player_id)` : rankExpression(column, 's')
-  const projection = `SELECT s.player_id, CAST(s.${column} AS TEXT) value, CAST(s.lifetime_high AS TEXT) lifetime_high, s.lifetime_low, n.username, p.avatar_url, p.profile_suppressed`
+  const projection = `SELECT s.player_id, CAST(n.account_number AS TEXT) account_number, CAST(s.${column} AS TEXT) value, CAST(s.lifetime_high AS TEXT) lifetime_high, s.lifetime_low, n.username, p.avatar_url, p.profile_suppressed`
   const tables = 'FROM player_statistics s JOIN player_profiles n ON n.player_id = s.player_id JOIN players p ON p.id = s.player_id'
-  type Row = { player_id: string; value: string; lifetime_high: string; lifetime_low: number; username: string; avatar_url: string | null; profile_suppressed: number; rank?: number }
+  type Row = { player_id: string; account_number: string; value: string; lifetime_high: string; lifetime_low: number; username: string; avatar_url: string | null; profile_suppressed: number; rank?: number }
   const request = boardRequest(url)
   const targets = new Map<string, Row | null>()
   for (const id of new Set([request.focus, ownId].filter((id): id is string => !!id))) {
@@ -123,7 +130,7 @@ export async function playerRankings(env: Env, url: URL, ownId?: string) {
   const { results } = await env.DB.prepare(`${projection} ${tables} WHERE s.public_ranked = 1 ORDER BY ${order} LIMIT ? OFFSET ?`)
     .bind(request.size + 1, offset).all<Row>()
   const entry = (row: Row, rank: number) => ({ rank, value: metric === 'level' ? playerLevel(BigInt(row.lifetime_high) * 1000000000n + BigInt(row.lifetime_low)).level : metric === 'games' ? row.value : points(BigInt(row.value)),
-    player: { id: row.player_id, username: row.profile_suppressed ? 'Player' : row.username, avatarUrl: row.profile_suppressed ? null : row.avatar_url } })
+    player: { id: row.player_id, accountNumber: row.profile_suppressed ? null : row.account_number, username: row.profile_suppressed ? 'Player' : row.username, avatarUrl: row.profile_suppressed ? null : row.avatar_url } })
   const entries = results.slice(0, request.size).map((row, index) => entry(row, offset + index + 1))
   const own = ownId ? targets.get(ownId) : null
   return { metric, entries, ...boardCursors(offset, request.size, results.length > request.size), focusRank,

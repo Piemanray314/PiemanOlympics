@@ -13,5 +13,5 @@ export function RunIntegrityLabel() {
   const online = useOnlineRun()
   const run = useSyncExternalStore(online?.subscribe ?? subscribeEmpty, online?.snapshot ?? noRun)
   const flag = displayFlag([...(run?.flags ?? []), ...(impure ? ['impure' as const] : [])])
-  return flag ? <span className="run-integrity-label" role="status"> · {flag}</span> : null
+  return flag ? <span className="run-integrity-label" role="status"> : {flag}</span> : null
 }

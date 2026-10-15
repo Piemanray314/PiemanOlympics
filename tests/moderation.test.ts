@@ -33,12 +33,12 @@ async function fixture() {
     }), env)
     return { status: response.status, data: await response.json() as Record<string, unknown> }
   }
-  const seed = async (user: User, points: number, flags = '[]', impure = 0) => {
+  const seed = async (user: User, points: number, flags = '[]', impure = 0, acceptedAt = Date.now()) => {
     const id = crypto.randomUUID()
     const raw = JSON.stringify({ runId: crypto.randomUUID(), gameId: 'speed-unity', difficultyId: 'normal', scoringVersion: 2, completedAt: new Date().toISOString(), score: points, flags: JSON.parse(flags), impure: !!impure })
     await db.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,run_flags)
       VALUES (?,?,?,?, 'speed-unity','normal',2,?,?,?,?,?,'accepted',?)`)
-      .bind(id, crypto.randomUUID(), user.id, crypto.randomUUID(), points, Date.now(), raw, await hash(raw), impure, flags).run()
+      .bind(id, crypto.randomUUID(), user.id, crypto.randomUUID(), points, acceptedAt, raw, await hash(raw), impure, flags).run()
     return id
   }
   const moderator = await player(true)
@@ -69,7 +69,7 @@ test('database grants, copied names and client roles never authorize admin reads
   await f.db.prepare('INSERT INTO moderator_grants(player_id) VALUES (?)').bind(f.owner.id).run()
   await f.db.prepare('UPDATE player_profiles SET username = ? WHERE player_id = ?').bind('Piemanray314', f.owner.id).run()
   const id = await f.seed(f.owner, 140, '["likely-cheated","suspicious"]')
-  for (const path of ['/api/v1/admin/submissions', '/api/v1/admin/run-attempts', '/api/v1/admin/unknown']) {
+  for (const path of ['/api/v1/admin/submissions', `/api/v1/admin/submissions?submissionId=${id}`, '/api/v1/admin/run-attempts', '/api/v1/admin/unknown']) {
     assert.equal((await f.request(path)).status, 401)
     assert.equal((await f.request(path, f.owner, undefined, { 'X-Moderator': 'true' })).status, 403)
   }
@@ -109,6 +109,94 @@ test('flag filters include legacy Impure and all saved tags while clean review p
   assert.deepEqual(await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(id).first(), before)
   for (const query of ['flag=bad', 'gameId=missing', 'status=missing', 'cursor=-1', 'cursor=0.5']) assert.equal((await f.request('/api/v1/admin/submissions?' + query, f.moderator)).status, 400)
   assert.equal(((await f.request('/api/v1/admin/submissions?flag=all&gameId=color-lightness', f.moderator)).data.submissions as unknown[]).length, 0)
+})
+
+test('only active verified moderators receive the exact ranked submission ID on per-game boards', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const path = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time&limit=10'
+  const best = await f.seed(f.owner, 150, '[]', 0, Date.now() - 2 * 86400000)
+  const today = await f.seed(f.owner, 140)
+  await f.seed(f.owner, 14)
+  await f.seed(f.owner, 150, '[]', 0, Date.now() - 86400000) // A later tie cannot change the copied ID.
+  await f.seed(f.moderator, 1)
+  for (let i = 0; i < 11; i++) await f.seed(await f.player(), 100 - i)
+  type Entry = { rank: number; submissionId?: string; player: { id: string } }
+  for (const user of [undefined, f.owner]) {
+    const reply = await f.request(path + '&moderator=true', user, undefined, { 'X-Moderator': 'true' })
+    assert.equal(reply.status, 200)
+    assert.equal(JSON.stringify(reply.data).includes('submissionId'), false)
+  }
+  const read = async (query = path) => (await f.request(query, f.moderator)).data as { entries: Entry[]; ownEntry: Entry | null }
+  let board = await read()
+  assert.equal(board.entries.length, 10)
+  assert.equal(board.entries[0].submissionId, best)
+  assert.equal(board.ownEntry?.player.id, f.moderator.id)
+  assert.ok(board.ownEntry?.submissionId)
+  assert.ok(board.entries.every(row => !!row.submissionId))
+  assert.equal((await read(path.replace('period=all-time', 'period=daily'))).entries[0].submissionId, today)
+  board = await read(path + '&cursor=10')
+  assert.equal(board.entries[0].rank, 11)
+  assert.ok(board.entries.every(row => !!row.submissionId))
+  assert.equal((await f.act(best, 'delete-score', { confirm: 'delete-score' })).status, 200)
+  board = await read()
+  assert.notEqual(board.entries[0].submissionId, best)
+  const lookup = await f.request('/api/v1/admin/submissions?submissionId=' + board.entries[0].submissionId, f.moderator)
+  assert.equal((lookup.data.submissions as { id: string }[])[0].id, board.entries[0].submissionId)
+  assert.equal((await f.request('/api/v1/admin/submissions?submissionId=' + today, f.moderator)).status, 200)
+  assert.equal(JSON.stringify((await f.request('/api/v1/player-rankings?metric=skill', f.moderator)).data).includes('submissionId'), false)
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(f.moderator.id).run()
+  assert.equal(JSON.stringify((await f.request(path, f.moderator)).data).includes('submissionId'), false)
+  await f.db.prepare("UPDATE players SET status = 'active' WHERE id = ?").bind(f.moderator.id).run()
+  await f.db.prepare('UPDATE sessions SET expires_at = ? WHERE player_id = ?').bind(Date.now() - 1, f.moderator.id).run()
+  assert.equal(JSON.stringify((await f.request(path, f.moderator)).data).includes('submissionId'), false)
+})
+
+test('exact submission ID lookup finds cleaned runs across filters and keeps confirmed deletion reversible and audited', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const id = await f.seed(f.owner, 140, '["likely-cheated","suspicious"]', 1)
+  await f.seed(f.owner, 14)
+  const original = await f.db.prepare('SELECT record_json,points,accepted_at,payload_hash,run_flags FROM submissions WHERE id = ?').bind(id).first()
+  assert.equal((await f.act(id, 'mark-clean')).status, 200)
+  const filtered = '/api/v1/admin/submissions?status=pending-review&flag=any&gameId=color-lightness&cursor=50'
+  assert.deepEqual((await f.request(filtered, f.moderator)).data.submissions, [])
+  const lookup = `${filtered}&submissionId=${encodeURIComponent(` ${id.toUpperCase()} `)}`
+  const found = await f.request(lookup, f.moderator)
+  assert.equal(found.status, 200)
+  const rows = found.data.submissions as { id: string; flags_cleared: number; review_status: string }[]
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].id, id)
+  assert.equal(rows[0].flags_cleared, 1)
+  assert.equal(found.data.nextCursor, null)
+  assert.equal((await f.act(id, 'delete-score')).status, 400)
+  assert.equal((await f.act(id, 'delete-score', { confirm: 'delete-score' })).status, 200)
+  const deleted = await f.request(lookup, f.moderator)
+  assert.equal((deleted.data.submissions as typeof rows)[0].review_status, 'rejected')
+  assert.equal(((await f.board()).data.entries as { points: number }[])[0].points, 14)
+  assert.deepEqual(await f.db.prepare('SELECT record_json,points,accepted_at,payload_hash,run_flags FROM submissions WHERE id = ?').bind(id).first(), original)
+  const audit = await f.db.prepare("SELECT actor_id,reason FROM moderation_actions WHERE submission_id = ? AND action = 'delete-score'").bind(id).first()
+  assert.deepEqual({ ...audit }, { actor_id: f.moderator.id, reason: 'Synthetic review' })
+  assert.equal((await f.act(id, 'reinstate')).status, 200)
+  assert.equal(((await f.board()).data.entries as { points: number }[])[0].points, 140)
+})
+
+test('submission ID lookup validates complete IDs, returns no unrelated records and retains moderator authorization', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const id = await f.seed(f.owner, 14)
+  for (const value of [id.slice(0, -1), `${id}x`, "' OR 1=1 --", 'not-an-id']) {
+    assert.equal((await f.request(`/api/v1/admin/submissions?submissionId=${encodeURIComponent(value)}`, f.moderator)).status, 400)
+  }
+  const missing = await f.request(`/api/v1/admin/submissions?submissionId=${crypto.randomUUID()}`, f.moderator)
+  assert.equal(missing.status, 200)
+  assert.deepEqual(missing.data.submissions, [])
+  assert.equal(missing.data.nextCursor, null)
+  const lookup = `/api/v1/admin/submissions?submissionId=${id}`
+  assert.equal((await f.request(lookup)).status, 401)
+  assert.equal((await f.request(lookup, f.owner)).status, 403)
+  await f.db.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").bind(f.moderator.id).run()
+  assert.equal((await f.request(lookup, f.moderator)).status, 403)
 })
 
 test('confirmed score removal and repeated/concurrent restoration preserve raw records and exact ranking totals', async t => {

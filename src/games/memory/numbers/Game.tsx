@@ -42,7 +42,7 @@ export default function Game() {
           }} />
       </div>}
       {state.phase === 'active' && <>
-        <MemoryHud difficulty={state.difficulty} top={<><strong>Score: {score(state.completedRounds, state.difficulty).toFixed(1)}{score(state.completedRounds, state.difficulty) >= softcaps[state.difficulty] && ' · Softcapped'}</strong><span>Time left: {(Math.max(0, state.deadline - state.startedAt - state.elapsedMs) / 1000).toFixed(1)}s</span></>} counter={`Digits: ${config[state.difficulty].start + state.completedRounds}`} />
+        <MemoryHud difficulty={state.difficulty} top={<><strong>Score: {score(state.completedRounds, state.difficulty).toFixed(1)}{score(state.completedRounds, state.difficulty) >= softcaps[state.difficulty] && ' : Softcapped'}</strong><span>Time left: {(Math.max(0, state.deadline - state.startedAt - state.elapsedMs) / 1000).toFixed(1)}s</span></>} counter={`Digits: ${config[state.difficulty].start + state.completedRounds}`} />
         {state.stage === 'recall' && <button type="button" className="game-button memory-action" onClick={confirm}>Confirm</button>}
       </>}
       {state.phase === 'final' && <MemoryResults score={score(state.completedRounds, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>

@@ -14,7 +14,7 @@ import { ModerationPage } from './pages/ModerationPage.tsx'
 function currentPage() {
   if (window.location.hash.startsWith('#game/')) return 'game'
   if (window.location.hash.startsWith('#profile/')) return 'profile'
-  switch (window.location.hash) {
+  switch (window.location.hash.split('?')[0]) {
     case '#library': return 'library'
     case '#profile': return 'profile'
     case '#leaderboards': return 'leaderboards'
@@ -96,14 +96,14 @@ export default function App() {
         {page === 'home' && <HomePage />}
         {page === 'library' && <LibraryPage view={libraryView} onChange={setLibraryView} />}
         {page === 'profile' && <ProfilePage />}
-        {page === 'leaderboards' && <LeaderboardsPage />}
+        {page === 'leaderboards' && <LeaderboardsPage key={window.location.hash} />}
         {page === 'moderation' && <ModerationPage />}
         {page === 'privacy' && <PrivacyPage />}
         {page === 'terms' && <TermsPage />}
         {page === 'game' && <GamePage key={gameId} gameId={gameId} />}
       </main>
       {!fullscreenGame && <footer className="container site-footer">
-        <span><strong>Pieman Olympics</strong> · <span className="text-ornament" aria-hidden="true">♬ ~</span> Let’s have a little fun ! <span className="text-ornament" aria-hidden="true">~ ♬</span></span>
+        <span><strong>Pieman Olympics</strong> - <span className="text-ornament" aria-hidden="true">♬ ~</span> Let’s have a little fun ! <span className="text-ornament" aria-hidden="true">~ ♬</span></span>
         <nav aria-label="Footer navigation">
           <a href="#leaderboards">Leaderboards <span aria-hidden="true">↗</span></a>
           <a href="#privacy" aria-current={page === 'privacy' ? 'page' : undefined}>Privacy Policy</a>

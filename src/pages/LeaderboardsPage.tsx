@@ -5,10 +5,17 @@ import { PlayerRankings } from '../components/PlayerRankings.tsx'
 import { api } from '../data/account.ts'
 import type { FormEvent } from 'react'
 
-const playable = gameRegistry.filter(game => game.status === 'available')
+const playable = gameRegistry.filter(game => game.status === 'available' && !game.localOnly)
+function linkedBoard() {
+  const query = new URLSearchParams(window.location.hash.split('?')[1] ?? '')
+  const game = playable.find(value => value.id === query.get('gameId')) ?? playable[0]
+  const difficulty = query.get('difficultyId') ?? 'normal'
+  // This page displays current competitive versions only.
+  return { gameId: game.id, difficulty: ['normal', 'hard', 'pieman'].includes(difficulty) ? difficulty : 'normal' }
+}
 export function LeaderboardsPage() {
-  const [gameId, setGameId] = useState(playable[0].id)
-  const [difficulty, setDifficulty] = useState('normal')
+  const [gameId, setGameId] = useState(() => linkedBoard().gameId)
+  const [difficulty, setDifficulty] = useState(() => linkedBoard().difficulty)
   const [query, setQuery] = useState('')
   const [focus, setFocus] = useState<{ id: string; username: string; revision: number } | null>(null)
   const [search, setSearch] = useState({ busy: false, message: '' })

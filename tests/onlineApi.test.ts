@@ -1,4 +1,10 @@
 import { evidenceFixture } from '../tooling/evidenceFixture.ts'
+import { initialState as flexibilityInitial, matches as flexibilityMatches, transition as flexibilityTransition } from '../src/games/focus/flexibility/logic.ts'
+import { result as flexibilityResult } from '../src/games/focus/flexibility/records.ts'
+import { initialState as shotInitial, transition as shotTransition } from '../src/games/physics/shot-basic/logic.ts'
+import { result as shotResult } from '../src/games/physics/shot-basic/records.ts'
+import { initialState as advancedInitial, transition as advancedTransition } from '../src/games/physics/shot-advanced/logic.ts'
+import { result as advancedResult } from '../src/games/physics/shot-advanced/records.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { applyMigrations } from '../tooling/migrations.ts'
@@ -71,6 +77,67 @@ async function fixture() {
   return { db, env, app, player, request, submit, authorize, submitCurrent }
 }
 const boardPath = '/api/v1/leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'
+
+test('Shot Advanced validates raw collisions in every mode, preserves points, strips extra fields and retries once', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  for (const difficulty of ['normal', 'hard', 'pieman'] as const) {
+    const initialBalls = [{ x: 0.64332, y: 0.629775 }, { x: 1.147414, y: 0.343254 }, { x: 0.943103, y: 0.427265 }, { x: 0.430412, y: 0.590468 }]
+    let s = { ...advancedTransition({ ...advancedInitial, difficulty }, { type: 'start', now: 0, area: { width: 1.5, height: 1 } }), balls: initialBalls, initialBalls }
+    s = advancedTransition(s, { type: 'shoot', now: 100, drag: { x: -0.350131, y: 0.40288 } })
+    s = advancedTransition(s, { type: 'tick', now: 3000 })
+    for (const now of [3500, 6500, 9500]) {
+      s = advancedTransition(s, { type: 'shoot', now, drag: { x: 0.001, y: 0 } })
+      s = advancedTransition(s, { type: 'tick', now: now + 2500 })
+    }
+    assert.equal(s.phase, 'final')
+    assert.equal(s.lives, 0)
+    const raw = advancedResult(s)
+    const record = { ...raw, runId: crypto.randomUUID(), completedAt: new Date().toISOString(), antiCheatVersion: 1 as const }
+    const submitted = await f.submitCurrent(record, user)
+    assert.equal(submitted.response.status, 201, JSON.stringify(submitted.data))
+    assert.equal(record.score, difficulty === 'normal' ? 3 : difficulty === 'hard' ? 5 : 0)
+    assert.deepEqual(submissionFlags(record), [])
+    assert.deepEqual((await f.request('/api/v1/submissions', 'POST', submitted.input, user)).data, submitted.data)
+    const stored = f.db.database.prepare('SELECT record_json FROM submissions WHERE id = ?').get(String(submitted.data!.submissionId))
+    assert.deepEqual(JSON.parse(String(stored!.record_json)).details, record.details)
+    const withExtras = { ...record, details: { ...record.details, privateText: 'discard', initialBalls: initialBalls.map(p => ({ ...p, extra: 'discard' })) } }
+    assert(!JSON.stringify(validateSubmission(withExtras)).includes('discard'))
+    const forged = structuredClone(record)
+    forged.details.shots[1].atMs = 101
+    assert.throws(() => validateSubmission(forged))
+    assert.equal((await f.request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=${record.scoringVersion}&period=all-time`)).response.status, 200)
+  }
+})
+
+test('Flexibility and Shot submit all difficulties, retain raw fields, reject forged trajectories and retry idempotently', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const user = await f.player()
+  for (const difficulty of ['normal', 'hard', 'pieman'] as const) {
+    let flex = flexibilityTransition({ ...flexibilityInitial, difficulty }, { type: 'start', now: 0 }, () => 0.5)
+    for (let i = 0; i < 40; i++) flex = flexibilityTransition(flex, { type: 'input', now: (i + 1) * 200, cardId: flex.cardId, answer: flexibilityMatches(flex.card, difficulty), position: [i % 5, i] }, () => 0.5)
+    flex = flexibilityTransition(flex, { type: 'tick', now: 20000 })
+    let shot = shotTransition({ ...shotInitial, difficulty }, { type: 'start', now: 0, area: { width: 1.5, height: 1 } }, () => 0.5)
+    for (let i = 0; i < 8; i++) {
+      shot = shotTransition(shot, { type: 'shoot', now: i * 3000 + 10, drag: { x: 0.45, y: 0.25 } })
+      shot = shotTransition(shot, { type: 'tick', now: i * 3000 + 2500 }, () => 0.5)
+    }
+    for (const raw of [flexibilityResult(flex), shotResult(shot)]) {
+      const record = { ...raw, runId: crypto.randomUUID(), completedAt: new Date().toISOString(), antiCheatVersion: 1 as const }
+      const submitted = await f.submitCurrent(record, user)
+      assert.equal(submitted.response.status, 201, JSON.stringify(submitted.data))
+      assert.deepEqual((await f.request('/api/v1/submissions', 'POST', submitted.input, user)).data, submitted.data)
+      const stored = f.db.database.prepare('SELECT record_json FROM submissions WHERE id = ?').get(String(submitted.data!.submissionId))
+      assert.deepEqual(JSON.parse(String(stored!.record_json)).details, record.details)
+      assert.equal((await f.request(`/api/v1/leaderboards?gameId=${record.gameId}&difficultyId=${difficulty}&scoringVersion=1&period=all-time`)).response.status, 200)
+      const forged = structuredClone(record)
+      forged.score += 0.1
+      assert.throws(() => validateSubmission(forged))
+    }
+  }
+})
 
 test('public activity uses accepted ledger events, strips private fields and remains stable on duplicate submissions', async t => {
   const f = await fixture()

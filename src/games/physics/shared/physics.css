@@ -1,0 +1,25 @@
+.physics-surface { position: relative; display: flex; align-items: center; justify-content: center; min-height: 480px; padding: 72px 20px 64px; border: 2px solid var(--color-blue); color: #173b59; background: #b7e3ff; text-align: center; -webkit-tap-highlight-color: transparent; }
+.physics-surface[data-phase='active'], .physics-surface[data-phase='ready'] { height: clamp(480px, 65vh, 640px); padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.physics-menu, .physics-final { width: 100%; }
+.physics-menu h2 { font-size: 2.125rem; margin-bottom: 24px; }
+.physics-difficulties { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+.physics-difficulties button[aria-pressed='true'] { background: var(--color-blue-strong); color: #fff; }
+.physics-menu p { margin: 0 auto 16px; max-width: 460px; }
+.physics-description { display: grid; }
+.physics-description p { grid-area: 1 / 1; }
+.physics-description-reserve { visibility: hidden; }
+.physics-instructions { font-size: 0.875rem; }
+.physics-menu .physics-instructions p { margin-bottom: 4px; }
+.physics-play { margin-top: 20px; min-width: 130px; }
+.physics-field-region { position: absolute; inset: 70px 16px 48px; display: flex; align-items: center; justify-content: center; }
+.physics-field { display: block; flex: none; overflow: hidden; touch-action: none; outline: 1px solid var(--color-blue-strong); }
+.physics-field-background { fill: #cfe9ff; }
+.physics-charge { fill: none; stroke: #173b59; stroke-width: 0.007; pointer-events: none; }
+.physics-final h2 { margin-bottom: 24px; font-size: 1.75rem; }
+.physics-result-details { display: grid; grid-template-columns: auto auto; justify-content: center; gap: 8px 24px; margin-bottom: 24px; }
+.physics-result-details dt { text-align: left; }
+.physics-result-details dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.physics-final-score { display: block; font-size: 2rem; margin-bottom: 16px; }
+.physics-save-message { font-size: 0.8125rem; }
+.physics-result-buttons { position: absolute; bottom: 20px; left: 20px; right: 20px; display: flex; justify-content: space-between; gap: 12px; }
+@media (max-width: 600px) { .physics-surface { min-height: 480px; padding-inline: 12px; } .physics-surface[data-phase='active'], .physics-surface[data-phase='ready'] { height: 540px; } .physics-menu h2 { font-size: 1.75rem; } .physics-field-region { inset-inline: 8px; } }

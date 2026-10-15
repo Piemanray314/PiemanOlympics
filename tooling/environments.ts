@@ -53,7 +53,16 @@ export function validateConfigs(configs: Configs, ready?: 'staging' | 'productio
     assert.equal(config.main, 'worker/index.ts')
     assert.equal(config.assets.binding, 'ASSETS')
     assert.deepEqual(config.assets.run_worker_first, ['/api/*', '/auth/*'])
-    assert.deepEqual(Object.keys(config.vars ?? {}).sort(), ['APP_ENV', 'LOCAL_DEVELOPMENT', 'PUBLIC_ORIGIN', 'SUBMISSIONS_ENABLED'])
+    assert.deepEqual(Object.keys(config.vars ?? {}).sort(), ['APP_ENV', 'DISCORD_RECORD_WEBHOOK_ID', 'LOCAL_DEVELOPMENT', 'PUBLIC_ORIGIN', 'RECORD_ANNOUNCEMENTS_ENABLED', 'SUBMISSIONS_ENABLED'])
+    assert(['true', 'false'].includes(config.vars!.RECORD_ANNOUNCEMENTS_ENABLED))
+    const webhookId = config.vars!.DISCORD_RECORD_WEBHOOK_ID
+    assert(webhookId === '' || /^\d{17,20}$/.test(webhookId), `${target}: invalid webhook ID pin`)
+    if (config.vars!.RECORD_ANNOUNCEMENTS_ENABLED === 'true') assert(webhookId, `${target}: pin the approved environment webhook before enabling announcements`)
+    if (webhookId) {
+      for (const other of targets.filter(value => value !== target && value !== 'preview')) {
+        assert.notEqual(webhookId, configs[other].vars?.DISCORD_RECORD_WEBHOOK_ID, 'Each environment must use a separate Discord webhook')
+      }
+    }
     assert.equal(config.vars!.APP_ENV, target)
     assert.equal(config.vars!.LOCAL_DEVELOPMENT, target === 'local' ? 'true' : 'false')
     assert(['true', 'false'].includes(config.vars!.SUBMISSIONS_ENABLED))

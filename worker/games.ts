@@ -1,4 +1,10 @@
 import { behavioralFlags } from '../src/data/antiCheatFlags.ts'
+import { metadata as flexibility } from '../src/games/focus/flexibility/metadata.ts'
+import { validateRecord as flexibilityValidate } from '../src/games/focus/flexibility/records.ts'
+import { metadata as shot } from '../src/games/physics/shot-basic/metadata.ts'
+import { validateRecord as shotValidate } from '../src/games/physics/shot-basic/records.ts'
+import { metadata as shotAdvanced } from '../src/games/physics/shot-advanced/metadata.ts'
+import { validateRecord as shotAdvancedValidate } from '../src/games/physics/shot-advanced/records.ts'
 import type { RunRecord } from '../src/types/records.ts'
 import { assert } from './security.ts'
 import { resultDetails } from './resultDetails.ts'
@@ -65,6 +71,9 @@ import { metadata as metronome } from '../src/games/timing/metronome/metadata.ts
 import { validateRecord as metronomeValidate } from '../src/games/timing/metronome/records.ts'
 
 export const onlineGames = [
+  { metadata: flexibility, validate: flexibilityValidate, maxPoints: [50, 75, 120] },
+  { metadata: shot, validate: shotValidate, maxPoints: [80, 96, 120] },
+  { metadata: shotAdvanced, validate: shotAdvancedValidate, maxPoints: [60, 100, 125] },
   { metadata: mixing, validate: mixingValidate, maxPoints: [75,125,175] },
   { metadata: imposter, validate: imposterValidate, maxPoints: null },
   { metadata: replicate, validate: replicateValidate, maxPoints: [75,125,175] },

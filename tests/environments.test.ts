@@ -9,6 +9,20 @@ function readyConfigs() {
   return loadConfigs()
 }
 
+test('Discord announcement configs require distinct environment pins and never inline webhook secrets', () => {
+  const configs = loadConfigs()
+  configs.staging.vars!.RECORD_ANNOUNCEMENTS_ENABLED = 'true'
+  configs.staging.vars!.DISCORD_RECORD_WEBHOOK_ID = ''
+  assert.throws(() => validateConfigs(configs), /pin the approved/)
+  configs.staging.vars!.DISCORD_RECORD_WEBHOOK_ID = '111111111111111111'
+  validateConfigs(configs)
+  configs.production.vars!.DISCORD_RECORD_WEBHOOK_ID = '111111111111111111'
+  assert.throws(() => validateConfigs(configs), /separate Discord webhook/)
+  configs.production.vars!.DISCORD_RECORD_WEBHOOK_ID = '222222222222222222'
+  configs.staging.vars!.DISCORD_RECORD_WEBHOOK_URL = 'must-never-be-inline'
+  assert.throws(() => validateConfigs(configs))
+})
+
 test('checked-in environments isolate previews and retain the production identity/domain', () => {
   validateConfigs(loadConfigs())
   for (const name of ['wrangler.json', 'wrangler.jsonc', 'wrangler.toml']) {

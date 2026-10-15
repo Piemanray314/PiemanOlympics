@@ -36,7 +36,7 @@ export default function Game() {
       </div>}
       {state.phase === 'active' && <>
         {!answer && <FocusBoard columns={state.size} onInput={() => {}} tiles={state.colors.map((color, id) => ({ id, color: state.stage === 'flash' ? color : 'white', disabled: true }))} />}
-        <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.cleared, state.difficulty).toFixed(1)}{state.cleared >= 20 && ' · Softcapped'}</strong><span>{answer ? `Time left: ${(Math.max(0, state.deadline - state.startedAt - state.elapsedMs) / 1000).toFixed(1)}s` : state.stage === 'flash' ? 'Count' : 'Get ready'}</span></>}
+        <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.cleared, state.difficulty).toFixed(1)}{state.cleared >= 20 && ' : Softcapped'}</strong><span>{answer ? `Time left: ${(Math.max(0, state.deadline - state.startedAt - state.elapsedMs) / 1000).toFixed(1)}s` : state.stage === 'flash' ? 'Count' : 'Get ready'}</span></>}
           counter={`Round: ${state.cleared + 1}`} />
         {answer && <button type="button" className="game-button focus-action" onClick={confirm}>Confirm</button>}
       </>}

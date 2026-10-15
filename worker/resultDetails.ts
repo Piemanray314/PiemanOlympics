@@ -1,5 +1,8 @@
 // Retain only approved raw scoring fields; extra client text/metadata is discarded.
 const fields: Record<string, string[]> = {
+  'focus-flexibility': ['attempts', 'elapsedMs'],
+  'aim-shot': ['area', 'shots', 'elapsedMs'],
+  'physics-shot-advanced': ['area', 'initialBalls', 'shots', 'wins', 'lives', 'reason', 'elapsedMs'],
   'color-imposter': ['cleared', 'wrong', 'elapsedMs', 'board', 'selected', 'wrongCell'],
   'color-replicate': ['attempts', 'elapsedMs'],
   'color-mixing': ['attempts', 'elapsedMs'],
@@ -38,6 +41,28 @@ export function resultDetails(gameId: string, value: unknown) {
     return { averageMs: source.averageMs, rounds: (source.rounds as unknown[]).map(round => pick(round, ['reactionMs', 'awardTenths', 'penaltyPoints', ...extras])) }
   }
   const result = pick(value, fields[gameId])
+  if (gameId === 'focus-flexibility') result.attempts = (source.attempts as unknown[]).map(attempt => {
+    const clean = pick(attempt, ['card', 'answer', 'atMs', 'responseMs', 'position'])
+    clean.card = pick(clean.card, ['topWord', 'topColor', 'bottomWord', 'bottomColor'])
+    return clean
+  })
+  if (gameId === 'aim-shot') {
+    result.area = pick(source.area, ['width', 'height'])
+    result.shots = (source.shots as unknown[]).map(shot => {
+      const clean = pick(shot, ['start', 'goal', 'drag', 'stop', 'walls', 'flightMs'])
+      for (const key of ['start', 'goal', 'drag', 'stop']) clean[key] = pick(clean[key], ['x', 'y'])
+      return clean
+    })
+  }
+  if (gameId === 'physics-shot-advanced') {
+    result.area = pick(source.area, ['width', 'height'])
+    result.initialBalls = (source.initialBalls as unknown[]).map(ball => pick(ball, ['x', 'y']))
+    result.shots = (source.shots as unknown[]).map(shot => {
+      const clean = pick(shot, ['drag', 'atMs'])
+      clean.drag = pick(clean.drag, ['x', 'y'])
+      return clean
+    })
+  }
   if (gameId === 'color-imposter') {
     if (Object.hasOwn(source, 'identified')) result.identified = source.identified
     const board = pick(source.board, ['number', 'base', 'targets'])

@@ -1,6 +1,7 @@
 import { validateRunEvidence } from './evidence.ts'
 import { evidenceStatements } from './evidenceHistory.ts'
-import type { Env } from './platform.ts'
+import type { Env, ExecutionContext } from './platform.ts'
+import { announcementConfiguration, announcementStatements, checkAnnouncementWebhook, dispatchAnnouncements, deliverAnnouncements, verificationStatement } from './recordAnnouncements.ts'
 import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
 import { gameConfig, reviewStatus, submissionFlags, validateSubmission } from './games.ts'
@@ -14,7 +15,9 @@ import { onlineGames } from './games.ts'
 import { moderatorWriteGuard } from './moderators.ts'
 import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
 import { minimumRunDuration } from './runDuration.ts'
-import { changeUsername, playerRankings, profile as playerProfile, pruneDetails, searchPlayers } from './profiles.ts'
+import { physicsReplayBoard, physicsReplayDetail, prunePhysicsReplays, submitPhysicsReplay, validatePhysicsReplay } from './physicsReplays.ts'
+import { findModerationReplay, moderateReplay } from './replayModeration.ts'
+import { changeUsername, playerRankings, profile as playerProfile, profileByNumber, pruneDetails, searchPlayers } from './profiles.ts'
 
 interface Receipt { id: string; review_status: string; accepted_at: number; payload_hash: string; ticket_id: string; client_run_id: string }
 function receipt(row: Receipt) { return { submissionId: row.id, status: row.review_status, acceptedAt: new Date(row.accepted_at).toISOString() } }
@@ -25,7 +28,7 @@ function writable(current: Session | null, request: Request) {
 
 export function createWorker(providers?: Record<string, Provider>) {
   return {
-    async fetch(request: Request, env: Env): Promise<Response> {
+    async fetch(request: Request, env: Env, context?: ExecutionContext): Promise<Response> {
       const url = new URL(request.url)
       if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/')) {
         return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 })
@@ -68,12 +71,17 @@ export function createWorker(providers?: Record<string, Provider>) {
             return json({ player: current ? { ...await playerProfile(env, current.player_id, true), moderator: !!current.moderator } : null,
               csrfToken: current?.csrf_token ?? null, identities, submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
           }
-          if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
+          if (url.pathname === '/api/v1/physics-replays') return json(await physicsReplayBoard(env, url.searchParams.get('difficulty') ?? 'normal', now, url.searchParams.get('gameId') ?? undefined))
+          const physicsReplay = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})$/.exec(url.pathname)
+          if (physicsReplay) return json(await physicsReplayDetail(env, physicsReplay[1], now))
+          if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id, !!current?.moderator && current.status === 'active'))
           if (url.pathname === '/api/v1/game-percentiles') return json(await gamePercentiles(env, url))
           if (url.pathname === '/api/v1/library') return json(await librarySummary(env, url, current?.player_id ?? null))
           if (url.pathname === '/api/v1/recent-runs' || url.pathname === '/api/v1/activity') return json(await activity(env))
           if (url.pathname === '/api/v1/player-rankings') return json(await playerRankings(env, url, current?.player_id))
           if (url.pathname === '/api/v1/players') return json(await searchPlayers(env, url.searchParams.get('query') ?? '', url.searchParams.get('exact') === 'true'))
+          const numberedProfile = /^\/api\/v1\/players\/user\/([^/]+)$/.exec(url.pathname)
+          if (numberedProfile) return json(await profileByNumber(env, numberedProfile[1]))
           const profile = /^\/api\/v1\/players\/([a-f0-9-]{36})$/.exec(url.pathname)
           if (profile) {
             return json(await playerProfile(env, profile[1]))
@@ -81,6 +89,8 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/admin/submissions') {
             requireSession(current)
             assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
+            const submissionId = (url.searchParams.get('submissionId') ?? '').trim().toLowerCase()
+            assert(!submissionId || /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(submissionId), 400, 'Enter a complete submission or replay ID')
             const status = url.searchParams.get('status') ?? 'pending-review'
             assert(['all', 'pending-review', 'accepted', 'rejected', 'hidden'].includes(status), 400, 'Invalid review status')
             const offset = Number(url.searchParams.get('cursor') ?? 0)
@@ -94,12 +104,13 @@ export function createWorker(providers?: Record<string, Provider>) {
               ? "(s.run_flags != '[]' OR s.behavior_flags != '[]' OR s.impure = 1 OR s.moderation_flag IS NOT NULL)"
               : flag === 'impure' ? "(s.impure = 1 OR EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = 'impure'))"
                 : '(EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = ?) OR EXISTS(SELECT 1 FROM json_each(s.behavior_flags) WHERE value = ?))'} `
-            const rows = await env.DB.prepare(`SELECT s.*, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
+            const rows = await env.DB.prepare(`SELECT s.*, CAST(n.account_number AS TEXT) account_number, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
               FROM submissions s JOIN player_profiles n ON n.player_id = s.player_id LEFT JOIN run_evidence ev ON ev.submission_id = s.id
-              WHERE (? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})
+              WHERE ${submissionId ? 's.id = ?' : `(? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})`}
               ORDER BY s.accepted_at DESC, s.id DESC LIMIT 51 OFFSET ?`)
-              .bind(status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset).all()
-            return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
+              .bind(...(submissionId ? [submissionId, 0] : [status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset])).all()
+            const replay = submissionId ? await findModerationReplay(env, submissionId, now) : null
+            return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), replays: replay ? [replay] : [], nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
           }
           if (url.pathname === '/api/v1/admin/run-attempts') {
             requireSession(current)
@@ -107,10 +118,15 @@ export function createWorker(providers?: Record<string, Provider>) {
             const rows = await env.DB.prepare("SELECT a.id, a.target_player_id, n.username AS display_name, a.reason, a.created_at FROM moderation_actions a LEFT JOIN player_profiles n ON n.player_id = a.target_player_id WHERE a.action = 'likely-cheated-attempt' ORDER BY a.created_at DESC, a.id DESC LIMIT 50").all()
             return json({ attempts: rows.results })
           }
+          if (url.pathname === '/api/v1/admin/record-announcements') return json({ ...announcementConfiguration(env),
+            ...(url.searchParams.get('check') === 'true' ? { webhookCheck: await checkAnnouncementWebhook(env) } : {}) })
           throw new HttpError(404, 'Endpoint unavailable')
         }
         writable(current, request)
         requireSession(current)
+        if (url.pathname === '/api/v1/physics-replays' && request.method === 'POST') return json(await submitPhysicsReplay(env, current, await body(request), now))
+        const physicsValidation = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})\/validation$/.exec(url.pathname)
+        if (physicsValidation && request.method === 'POST') return json(await validatePhysicsReplay(env, current, physicsValidation[1], await body(request), now))
         if (url.pathname === '/api/v1/logout' && request.method === 'POST') {
           await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(current.token_hash).run()
           const response = json({ signedOut: true })
@@ -161,6 +177,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           assert(typeof input.reason === 'string' && input.reason.trim().length > 0 && input.reason.length <= 300, 400, 'A short moderation reason is required')
           const target = String(input.id ?? '')
           const action = String(input.action ?? '')
+          if (url.pathname === '/api/v1/admin/physics-replays') return json(await moderateReplay(env, current, input, input.reason.trim(), now))
           if (url.pathname === '/api/v1/admin/submissions') {
             if (action === 'delete-score') assert(input.confirm === 'delete-score', 400, 'Confirm score deletion')
             const statuses: Record<string, string> = { approve: 'accepted', reject: 'rejected', 'delete-score': 'rejected', hide: 'hidden', reinstate: 'accepted' }
@@ -183,6 +200,7 @@ export function createWorker(providers?: Record<string, Provider>) {
               .bind(crypto.randomUUID(), action === 'mark-clean' ? 'clear-tags-state' : 'restore-tags-state', writtenAt, writtenAt, target, ...guard.bindings))
             if (!flags) statements.push(env.DB.prepare(`UPDATE submissions SET ${hold ? 'investigation_hold' : 'review_status'} = ? WHERE id = ? AND ${guard.sql}`)
               .bind(hold ? (action === 'hold-details' ? 1 : 0) : status, target, ...guard.bindings))
+            if (status === 'accepted') statements.push(...announcementStatements(env, target, writtenAt, guard))
             const [recorded] = await env.DB.batch(statements) as { meta: { changes: number } }[]
             assert(recorded.meta.changes === 1, 403, 'Moderator authorization changed. Reauthenticate and refresh.')
           } else if (url.pathname === '/api/v1/admin/players') {
@@ -202,6 +220,7 @@ export function createWorker(providers?: Record<string, Provider>) {
             ]) as { meta: { changes: number } }[]
             assert(recorded.meta.changes === 1, 403, 'Moderator authorization changed. Reauthenticate and refresh.')
           } else throw new HttpError(404, 'Endpoint unavailable')
+          dispatchAnnouncements(env, context)
           return json({ updated: true })
         }
         assert(current.status === 'active', 403, 'Account is suspended')
@@ -297,7 +316,9 @@ export function createWorker(providers?: Record<string, Provider>) {
                 AND (t.anti_cheat_version = 0 OR ? = 1)`)
               .bind(id, record.runId, record.score, acceptedAt, recordJson, payloadHash, record.impure ? 1 : 0, status, null, JSON.stringify(submissionFlags(record)),
                 input.ticketId, current.player_id, current.token_hash, record.gameId, record.difficultyId, record.scoringVersion, acceptedAt, acceptedAt, acceptedAt - 86400000, acceptedAt, minimumMs, record.antiCheatVersion ?? 0)
-            await env.DB.batch([insert, ...await evidenceStatements(env, id, current.player_id, record)])
+            await env.DB.batch([insert, ...await evidenceStatements(env, id, current.player_id, record),
+              ...verificationStatement(env, id, ticket?.anti_cheat_version === 1 && record.antiCheatVersion === 1),
+              ...announcementStatements(env, id, acceptedAt)])
           } catch {
             const duplicate = await lookup()
             assert(duplicate, 503, 'Submission could not be saved. Retry this run.')
@@ -305,6 +326,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           const saved = await lookup()
           assert(saved, 409, 'Ticket expired or is no longer eligible')
           assert(saved.payload_hash === payloadHash && saved.ticket_id === input.ticketId && saved.client_run_id === record.runId, 409, 'Ticket or run was submitted with a different result')
+          dispatchAnnouncements(env, context)
           return json(receipt(saved), saved.id === id ? 201 : 200)
         }
         throw new HttpError(404, 'Endpoint unavailable')
@@ -327,6 +349,8 @@ export function createWorker(providers?: Record<string, Provider>) {
         env.DB.prepare('DELETE FROM deletion_receipts WHERE expires_at <= ?').bind(now),
       ])
       await pruneDetails(env, now)
+      await prunePhysicsReplays(env, now)
+      await deliverAnnouncements(env)
     },
   }
 }

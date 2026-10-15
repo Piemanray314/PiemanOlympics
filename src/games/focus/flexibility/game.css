@@ -1,0 +1,5 @@
+.flexibility-card { position: absolute; inset: 100px 16px 190px; display: flex; flex-direction: column; justify-content: center; gap: 28px; font-size: clamp(2.75rem, 8vw, 5rem); font-weight: 700; line-height: 1.15; }
+.flexibility-answers { position: absolute; bottom: 65px; left: 16px; right: 16px; display: flex; justify-content: center; gap: 24px; }
+.flexibility-answer { width: min(35%, 150px); height: 90px; font-size: 3rem; touch-action: none; }
+.flexibility-answer[data-error='true'] { background: #fd6f7b; color: #8f1525; }
+.flexibility-answer:disabled { opacity: 1; cursor: default; }

@@ -44,7 +44,8 @@ export interface SubmissionReceipt {
 }
 export interface BoardEntry {
   rank: number
-  player: { id: string; displayName: string; avatarUrl: string | null; skillRank: number | null }
+  submissionId?: string
+  player: { id: string; accountNumber: string | null; displayName: string; avatarUrl: string | null; skillRank: number | null }
   points: number
   acceptedAt: string
   tags: RunFlag[]
@@ -75,7 +76,7 @@ export interface ActivityResponse {
 export interface PlayerRankingEntry {
   rank: number
   value: string
-  player: { id: string; username: string; avatarUrl: string | null }
+  player: { id: string; accountNumber: string | null; username: string; avatarUrl: string | null }
 }
 export interface PlayerRankingResponse {
   metric: string

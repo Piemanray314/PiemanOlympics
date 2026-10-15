@@ -1,0 +1,27 @@
+/* Shared Physics CSS can load later in production or after visiting another game. */
+.physics-surface.eliminate-surface { background: #e7e7e7; }
+.physics-surface.eliminate-surface[data-phase='active'], .physics-surface.eliminate-surface[data-phase='replay'] { height: clamp(440px, 65vh, 640px); min-height: 440px; padding: 72px 12px 70px; }
+.eliminate-board { --eliminate-ui-scale: 1; display: flex; align-items: stretch; width: 100%; height: 100%; gap: calc(12px * var(--eliminate-ui-scale)); }
+.eliminate-controls { flex: 0 0 calc(82px * var(--eliminate-ui-scale)); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: calc(6px * var(--eliminate-ui-scale)); font-size: calc(0.8125rem * var(--eliminate-ui-scale)); white-space: nowrap; }
+.eliminate-sliders { display: flex; gap: calc(2px * var(--eliminate-ui-scale)); }
+.eliminate-slider { flex: 0 0 calc(40px * var(--eliminate-ui-scale)); display: flex; flex-direction: column; align-items: center; gap: calc(6px * var(--eliminate-ui-scale)); }
+.eliminate-slider output { font-size: calc(1.25rem * var(--eliminate-ui-scale)); font-weight: 700; }
+.eliminate-slider input { writing-mode: vertical-lr; direction: rtl; width: calc(24px * var(--eliminate-ui-scale)); height: calc(150px * var(--eliminate-ui-scale)); accent-color: #59b943; touch-action: none; }
+.eliminate-slider input:disabled { opacity: 0.5; }
+.eliminate-stage { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
+.eliminate-canvas { display: block; flex: none; border: 1px solid #a1a1a1; background: #f0f0f0; touch-action: none; }
+.eliminate-cost { position: absolute; top: 14px; right: 14px; padding: 4px 8px; background: #fff; font-weight: 700; pointer-events: none; }
+.eliminate-archive { padding: 18px; border: 2px solid var(--color-blue); background: white; }
+.eliminate-archive h2 { font-size: 1.125rem; margin-bottom: 12px; }
+.eliminate-archive p, .eliminate-archive li, .eliminate-save-status { font-size: 0.8125rem; }
+.eliminate-archive ol { padding-left: 18px; margin-top: 16px; }
+.eliminate-save-status { margin-top: 10px; }
+.eliminate-record { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 4px; text-align: left; }
+.eliminate-record small { color: var(--color-text-muted, #536475); font-size: 0.75rem; white-space: nowrap; }
+.eliminate-record .game-button { flex: none; padding: 5px 10px; }
+.eliminate-record .eliminate-validation.validated { color: #53a874; }
+.eliminate-record .eliminate-validation.invalidated { color: #d56d75; }
+.eliminate-record .eliminate-old { color: #747b85; }
+.eliminate-online-status { font-size: 0.8125rem; }
+.eliminate-exit { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 0.75rem; }
+@media (max-width: 600px) { .eliminate-exit { bottom: 42px; } }
