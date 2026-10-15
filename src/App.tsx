@@ -103,7 +103,7 @@ export default function App() {
         {page === 'game' && <GamePage key={gameId} gameId={gameId} />}
       </main>
       {!fullscreenGame && <footer className="container site-footer">
-        <span><strong>Pieman Olympics</strong> · <span className="text-ornament" aria-hidden="true">♬ ~</span> Let’s have a little fun ! <span className="text-ornament" aria-hidden="true">~ ♬</span></span>
+        <span><strong>Pieman Olympics</strong> - <span className="text-ornament" aria-hidden="true">♬ ~</span> Let’s have a little fun ! <span className="text-ornament" aria-hidden="true">~ ♬</span></span>
         <nav aria-label="Footer navigation">
           <a href="#leaderboards">Leaderboards <span aria-hidden="true">↗</span></a>
           <a href="#privacy" aria-current={page === 'privacy' ? 'page' : undefined}>Privacy Policy</a>

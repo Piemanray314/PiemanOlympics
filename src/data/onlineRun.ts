@@ -11,7 +11,7 @@ interface Ticket extends RankedAuthorization { readyUntil: number }
 interface OnlineState { difficulty: string; phase: string; eligibility: string; eligible: boolean; receipt: SubmissionReceipt | null; submission: string; flags: RunFlag[] }
 const preRun = new Set(['title', 'final', 'invalid'])
 export class OnlineRun {
-  private state: OnlineState = { difficulty: 'normal', phase: 'title', eligible: false, eligibility: 'Local only · Checking online availability.', receipt: null, submission: '', flags: [] }
+  private state: OnlineState = { difficulty: 'normal', phase: 'title', eligible: false, eligibility: 'Local only - Checking online availability.', receipt: null, submission: '', flags: [] }
   private ticket: Ticket | null = null
   private active: { ticket: Ticket; playerId: string; csrf: string; claimed: Promise<boolean> } | null = null
   private listeners = new Set<() => void>()
@@ -55,7 +55,7 @@ export class OnlineRun {
     this.accountKey = key
     this.cancel()
     this.active = null
-    if (!preRun.has(this.state.phase)) this.publish({ eligible: false, eligibility: 'Local only · Account or submission settings changed.' })
+    if (!preRun.has(this.state.phase)) this.publish({ eligible: false, eligibility: 'Local only - Account or submission settings changed.' })
     void this.prepare()
   }
   private cancel() {
@@ -90,22 +90,22 @@ export class OnlineRun {
     const menu = (change: Partial<OnlineState>) => { if (preRun.has(this.state.phase)) this.publish(change) }
     const account = this.account.snapshot()
     if (account.status !== 'ready') {
-      menu({ eligible: false, eligibility: 'Local only · Online services are unavailable.' })
+      menu({ eligible: false, eligibility: 'Local only - Online services are unavailable.' })
       return
     }
     if (!account.player) {
-      menu({ eligible: false, eligibility: 'Local only · Sign in to submit future runs.' })
+      menu({ eligible: false, eligibility: 'Local only - Sign in to submit future runs.' })
       return
     }
     if (!account.player.automaticSubmissionEnabled) {
-      menu({ eligible: false, eligibility: 'Local only · Automatic submission is off.' })
+      menu({ eligible: false, eligibility: 'Local only - Automatic submission is off.' })
       return
     }
     if (account.player.status !== 'active' || !account.submissionsEnabled) {
-      menu({ eligible: false, eligibility: 'Local only · Online submission is unavailable.' })
+      menu({ eligible: false, eligibility: 'Local only - Online submission is unavailable.' })
       return
     }
-    menu({ eligible: false, eligibility: 'Local only · Preparing ranked authorization. Play is available now.' })
+    menu({ eligible: false, eligibility: 'Local only - Preparing ranked authorization. Play is available now.' })
     const controller = new AbortController()
     this.controllers.add(controller)
     this.ticketController = controller
@@ -124,14 +124,14 @@ export class OnlineRun {
       const readyUntil = requestedAt + Math.min(ticket.readyForMs, AUTHORIZATION_READY_MS) - 1000
       if (readyUntil <= performance.now()) throw new Error('Expired authorization')
       this.ticket = { ...ticket, readyUntil }
-      menu({ eligible: true, eligibility: this.state.phase === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
+      menu({ eligible: true, eligibility: this.state.phase === 'final' ? 'Online eligible - Your next run will submit automatically.' : 'Online eligible - This run will submit automatically.' })
       this.expiryTimer = setTimeout(() => {
         this.ticket = null
         void this.prepare()
       }, Math.max(0, readyUntil - performance.now()))
     } catch {
       if (generation === this.generation && this.ticketController === controller) {
-        menu({ eligible: false, eligibility: 'Local only · No ranked authorization. Play is available now.' })
+        menu({ eligible: false, eligibility: 'Local only - No ranked authorization. Play is available now.' })
         this.refreshTimer = setTimeout(() => { void this.prepare() }, 60000)
       }
     } finally {
@@ -157,7 +157,7 @@ export class OnlineRun {
           await this.retryDelay(controller, attempt)
         }
       }
-      if (epoch === this.submissionGeneration && !preRun.has(this.state.phase)) this.publish({ eligible: false, eligibility: 'Local-only run · Ranked authorization could not be confirmed.' })
+      if (epoch === this.submissionGeneration && !preRun.has(this.state.phase)) this.publish({ eligible: false, eligibility: 'Local-only run - Ranked authorization could not be confirmed.' })
       return false
     } finally { this.controllers.delete(controller) }
   }
@@ -193,7 +193,7 @@ export class OnlineRun {
       this.ticket = null
       if (this.expiryTimer) clearTimeout(this.expiryTimer)
       if (this.refreshTimer) clearTimeout(this.refreshTimer)
-      this.publish({ eligible: !!this.active, eligibility: this.active ? 'Online eligible · This run will submit automatically.' : 'Local-only run · No online submission.', receipt: null, submission: '', flags: [] })
+      this.publish({ eligible: !!this.active, eligibility: this.active ? 'Online eligible - This run will submit automatically.' : 'Local-only run - No online submission.', receipt: null, submission: '', flags: [] })
     }
     this.publish({ phase: next, difficulty })
     if (next === 'title') this.publish({ flags: [] })
@@ -202,8 +202,8 @@ export class OnlineRun {
         this.active = null
         this.submissionGeneration++
       }
-      if (this.ticket && this.ticket.readyUntil > performance.now()) this.publish({ eligible: true, eligibility: next === 'final' ? 'Online eligible · Your next run will submit automatically.' : 'Online eligible · This run will submit automatically.' })
-      else this.publish({ eligible: false, eligibility: 'Local only · Preparing ranked authorization. Play is available now.' })
+      if (this.ticket && this.ticket.readyUntil > performance.now()) this.publish({ eligible: true, eligibility: next === 'final' ? 'Online eligible - Your next run will submit automatically.' : 'Online eligible - This run will submit automatically.' })
+      else this.publish({ eligible: false, eligibility: 'Local only - Preparing ranked authorization. Play is available now.' })
     }
     if (next === 'title' && previous !== 'title') {
       // Returning to a menu cancels unfinished claims/submissions, but keeps a

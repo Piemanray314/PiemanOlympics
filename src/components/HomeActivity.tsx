@@ -21,7 +21,7 @@ function ActivityRow({ entry }: { entry: ActivityEntry }) {
       </span>
       <strong className="board-value">{formatScore(entry.points, game.scorePrecision ?? 1)} Points
         {entry.gameRank !== null && <span className="activity-game-rank" aria-label={`Game leaderboard position ${entry.gameRank} when accepted`}>#{entry.gameRank}</span>}
-        {flag && <span className="run-integrity-label"> · {flag}</span>}
+        {flag && <span className="run-integrity-label"> : {flag}</span>}
       </strong>
       <time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>
     </div>

@@ -118,7 +118,7 @@ function embed(event: Event, player: PublicPlayer, skillRank: number | null) {
     fields,
     timestamp: new Date(event.created_at).toISOString(),
     ...(!player.profile_suppressed && player.avatar_url ? { thumbnail: { url: player.avatar_url } } : {}),
-    footer: { text: `All-time · Scoring v${event.scoring_version}` },
+    footer: { text: `All-time - Scoring v${event.scoring_version}` },
   }] }
 }
 

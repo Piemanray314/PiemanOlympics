@@ -105,7 +105,6 @@ export function ModerationPanel() {
       const originalFlags = [...new Set([...(JSON.parse(row.run_flags) as RunFlag[]), ...(row.impure ? ['impure' as const] : [])])]
       const score = formatScore(row.points, game?.scorePrecision ?? 1)
       return <article className="moderation-record" key={row.id}>
-        <SubmissionId id={row.id} />
         <p><a href={publicProfileHref(row.account_number) ?? undefined}><strong>{row.display_name}</strong></a> - <strong>{score} Points</strong><br />{game ? `${game.category} — ${game.name}` : row.game_id} · {row.difficulty_id} - Version {row.scoring_version}<br />{new Date(row.accepted_at).toLocaleString()} - {row.review_status}</p>
         <p className="moderation-tags">{row.flags_cleared ? 'Marked clean - tags removed' : originalFlags.length ? originalFlags.map(flag => flagNames[flag]).join(' : ') : 'No tags'}{!row.flags_cleared && row.moderation_flag && ` : Internal flag: ${row.moderation_flag}`}</p>
         <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify({ submissionId: row.id, ...JSON.parse(row.record_json), originalFlags, retainedEvidence: { positionError: row.evidence_position_error, perfect: row.evidence_perfect }, internalFlag: row.moderation_flag, tagsCleared: !!row.flags_cleared }, null, 2)}</pre></details>
@@ -141,28 +140,5 @@ export function ModerationPanel() {
       <label>Player ID<input value={targetPlayer} disabled={busy} onChange={event => setTargetPlayer(event.target.value)} /></label>
       <div className="online-actions">{['suspend', 'reinstate', 'suppress-profile', 'restore-profile'].map(action => <button type="button" className="game-button" key={action} disabled={busy || !validReason || !targetPlayer} onClick={() => void act('/api/v1/admin/players', targetPlayer, action)}>{action}</button>)}</div>
     </details>
-  </div>
-}
-
-function SubmissionId({ id }: { id: string }) {
-  const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
-  const active = useRef(true)
-  const copying = useRef(false)
-  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
-  async function copy() {
-    if (copying.current) return
-    copying.current = true
-    setState('copying')
-    try {
-      await navigator.clipboard.writeText(id)
-      if (active.current) setState('copied')
-    } catch {
-      if (active.current) setState('failed')
-    } finally { copying.current = false }
-  }
-  return <div className="moderation-submission-id">
-    <span>Submission ID: <code>{id}</code></span>
-    <button type="button" className="game-button moderation-copy" disabled={state === 'copying'} aria-label={`Copy submission ID ${id}`} onClick={() => void copy()}>Copy</button>
-    <span role="status">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed. Select the ID to copy it.' : ''}</span>
   </div>
 }

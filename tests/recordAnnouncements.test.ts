@@ -145,7 +145,7 @@ test('concurrent delivery claims once, sends a complete embed and durably dedupl
   assert.equal(Number(fields.Improvement), 2)
   assert.equal(fields['Public profile'], 'http://localhost:8787/#profile/user/1')
   assert(payloads[0].embeds[0].url.includes('#leaderboards?gameId=speed-unity&difficultyId=normal&scoringVersion=2&period=all-time'))
-  assert.equal(payloads[0].embeds[0].footer.text, 'All-time · Scoring v2')
+  assert.equal(payloads[0].embeds[0].footer.text, 'All-time - Scoring v2')
   assert(!JSON.stringify(payloads[0]).includes(String(f.events()[0].id)))
   assert.equal(f.events()[0].state, 'sent')
   assert.equal(f.events()[0].message_id, '123456789')

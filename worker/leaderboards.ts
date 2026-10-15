@@ -31,7 +31,7 @@ export function periodBounds(period: string, now: number) {
   }
   return { start: start.getTime(), end: end.getTime() }
 }
-export async function leaderboard(env: Env, url: URL, now: number, ownId?: string) {
+export async function leaderboard(env: Env, url: URL, now: number, ownId?: string, moderator = false) {
   const id = url.searchParams.get('gameId')
   const difficulty = url.searchParams.get('difficultyId')
   const version = Number(url.searchParams.get('scoringVersion'))
@@ -67,7 +67,7 @@ export async function leaderboard(env: Env, url: URL, now: number, ownId?: strin
   const own = ownId ? targets.get(ownId) : null
   const rows = results.slice(0, request.size)
   const ranks = await skillRanks(env, [...new Set([...rows.map(row => row.player_id), ...(own ? [own.player_id] : [])])])
-  const entry = (row: Row, rank: number) => ({ rank,
+  const entry = (row: Row, rank: number) => ({ rank, ...(moderator ? { submissionId: row.id } : {}),
     player: { id: row.player_id, accountNumber: row.profile_suppressed ? null : row.account_number, displayName: row.profile_suppressed ? 'Player' : row.display_name, avatarUrl: row.profile_suppressed ? null : row.avatar_url, skillRank: ranks.get(row.player_id) ?? null },
     points: row.points, acceptedAt: new Date(row.accepted_at).toISOString(), tags: row.flags_cleared ? [] : [...new Set([...(JSON.parse(row.run_flags) as RunFlag[]), ...(JSON.parse(row.behavior_flags) as RunFlag[]), ...(row.impure ? ['impure' as const] : [])])] })
   return {

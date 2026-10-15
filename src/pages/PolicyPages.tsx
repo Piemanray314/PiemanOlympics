@@ -5,7 +5,7 @@ function PolicyContact() {
 export function PrivacyPage() {
   return <article className="page-intro policy-page">
     <h1>Privacy Policy</h1>
-    <p className="muted">Draft for review · Not yet effective</p>
+    <p className="muted">Draft for review - Not yet effective</p>
     <PolicyContact />
     <section>
       <h2>Guest play and Discord accounts</h2>
@@ -46,7 +46,7 @@ export function PrivacyPage() {
 export function TermsPage() {
   return <article className="page-intro policy-page">
     <h1>Terms of Service</h1>
-    <p className="muted">Draft for review · Not yet effective</p>
+    <p className="muted">Draft for review - Not yet effective</p>
     <PolicyContact />
     <section>
       <h2>Accounts and guest play</h2>

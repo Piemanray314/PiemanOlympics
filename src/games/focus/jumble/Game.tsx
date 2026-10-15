@@ -21,7 +21,7 @@ export default function Game() {
           label: `Square ${tile.id + 1}`, color: tile.id === state.wrong ? 'light-gray' : tile.blue && (state.stage === 'show' || state.stage === 'failure' || state.selected.includes(tile.id)) ? 'sky-blue' : 'white',
         }))} />
         <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.cleared, state.difficulty)}</strong><span>{state.stage === 'show' ? 'Memorize' : state.stage === 'recall' ? 'Recall' : state.stage === 'failure' ? 'Incorrect square' : 'Keep track'}</span></>}
-          counter={`Round: ${state.cleared + 1}/25 · Blue: ${blueCount(state.cleared + 1, state.difficulty)}`} />
+          counter={`Round: ${state.cleared + 1}/25 - Blue: ${blueCount(state.cleared + 1, state.difficulty)}`} />
       </>}
       {state.phase === 'final' && <FocusResults score={score(state.cleared, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>
         <dl className="focus-result-details"><dt>Boards cleared</dt><dd>{state.cleared}</dd></dl>

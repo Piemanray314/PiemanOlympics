@@ -33,7 +33,7 @@ export default function Game() {
           {state.balls.map((ball, i) => <circle key={i} data-ball={i} className={`advanced-ball advanced-ball-${i === 0 ? 'white' : i === 3 ? 'orange' : 'red'}`} cx={ball.x} cy={ball.y} r={ballRadius()} />)}
           <ShotCharge ball={state.balls[0]} charge={state.charge} />
         </ShotField>
-        <GameHud top={<><strong>Points: {points.toFixed(1)}{points >= config[state.difficulty].soft && ' · Softcapped'}</strong><span>{state.stage === 'moving' ? 'Balls in motion' : 'Pull back to shoot'}{` · Lives: ${state.lives}`}</span></>} left={`Difficulty: ${difficultyNames[state.difficulty]}`} right={`Shot: ${state.shots.length + (state.stage === 'aim' ? 1 : 0)}`} />
+        <GameHud top={<><strong>Points: {points.toFixed(1)}{points >= config[state.difficulty].soft && ' : Softcapped'}</strong><span>{state.stage === 'moving' ? 'Balls in motion' : 'Pull back to shoot'}{` - Lives: ${state.lives}`}</span></>} left={`Difficulty: ${difficultyNames[state.difficulty]}`} right={`Shot: ${state.shots.length + (state.stage === 'aim' ? 1 : 0)}`} />
       </>}
       {state.phase === 'invalid' && <PhysicsInvalid reason={state.reason} onReturn={() => dispatch({ type: 'menu' })} onPlay={play} />}
       {state.phase === 'final' && <PhysicsResults score={points} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>

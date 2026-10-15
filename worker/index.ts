@@ -73,7 +73,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/physics-replays') return json(await physicsReplayBoard(env, url.searchParams.get('difficulty') ?? 'normal', now))
           const physicsReplay = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})$/.exec(url.pathname)
           if (physicsReplay) return json(await physicsReplayDetail(env, physicsReplay[1], now))
-          if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id))
+          if (url.pathname === '/api/v1/leaderboards') return json(await leaderboard(env, url, now, current?.player_id, !!current?.moderator && current.status === 'active'))
           if (url.pathname === '/api/v1/game-percentiles') return json(await gamePercentiles(env, url))
           if (url.pathname === '/api/v1/library') return json(await librarySummary(env, url, current?.player_id ?? null))
           if (url.pathname === '/api/v1/recent-runs' || url.pathname === '/api/v1/activity') return json(await activity(env))

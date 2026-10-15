@@ -44,6 +44,7 @@ export interface SubmissionReceipt {
 }
 export interface BoardEntry {
   rank: number
+  submissionId?: string
   player: { id: string; accountNumber: string | null; displayName: string; avatarUrl: string | null; skillRank: number | null }
   points: number
   acceptedAt: string

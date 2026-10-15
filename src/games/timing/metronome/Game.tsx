@@ -72,7 +72,7 @@ export default function Game() {
       </>}
       {state.phase === 'interrupted' && <TimingInterrupted onRetry={() => void play(true)} error={error} />}
       {state.phase === 'final' && <TimingResults score={points} saveOutcome={saveOutcome} onReturn={menu} onPlay={() => void play()}>
-        <p>Average interval error: {averageError(state.clicks, state.bpm)!.toFixed(1)}ms</p><p>{state.bpm} BPM · 20 taps</p>
+        <p>Average interval error: {averageError(state.clicks, state.bpm)!.toFixed(1)}ms</p><p>{state.bpm} BPM - 20 taps</p>
       </TimingResults>}
     </TimingSurface>
   </TimingShell>

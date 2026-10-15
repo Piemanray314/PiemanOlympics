@@ -38,8 +38,8 @@ export default function Game() {
               onClick={event => { if (state.stage === 'choose' && event.detail === 0) input() }} />
           })}
         </svg></div>
-        <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.wins, state.difficulty).toFixed(1)}{state.wins >= softcapWins(state.difficulty) && ' · Softcapped'}</strong><span>{state.stage === 'choose' ? `Select ${state.asked === 'gray' ? 'Gray' : 'Red'}` : state.stage === 'fade-out' || state.stage === 'reveal' ? state.won ? 'Correct!' : 'Incorrect cup' : 'Keep track'}</span></>}
-          counter={`Round: ${state.wins + 1} · Cups: ${c.cups}`} />
+        <FocusHud difficulty={state.difficulty} top={<><strong>Score: {score(state.wins, state.difficulty).toFixed(1)}{state.wins >= softcapWins(state.difficulty) && ' : Softcapped'}</strong><span>{state.stage === 'choose' ? `Select ${state.asked === 'gray' ? 'Gray' : 'Red'}` : state.stage === 'fade-out' || state.stage === 'reveal' ? state.won ? 'Correct!' : 'Incorrect cup' : 'Keep track'}</span></>}
+          counter={`Round: ${state.wins + 1} - Cups: ${c.cups}`} />
       </>}
       {state.phase === 'final' && <FocusResults score={score(state.wins, state.difficulty)} precision={metadata.scorePrecision} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>
         <dl className="focus-result-details"><dt>Rounds passed</dt><dd>{state.wins}</dd></dl>{state.wins >= softcapWins(state.difficulty) && <p>Softcapped</p>}

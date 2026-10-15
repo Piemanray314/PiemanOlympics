@@ -6,10 +6,12 @@ import { formatScore } from '../types/records.ts'
 import { displayFlag } from '../data/runFlags.ts'
 import { useAccount } from './accountContext.ts'
 import { LeaderboardControls, LeaderboardRow } from './LeaderboardRows.tsx'
+import { LeaderboardCopyButton } from './LeaderboardCopyButton.tsx'
 
 const scopes = ['Global', 'Friends', 'Team'] as const
 export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global Leaderboard', focusId = '', focusRevision = 0 }: { gameId: string; difficulty: string; version: number; title?: string; focusId?: string; focusRevision?: number }) {
   const { account } = useAccount()
+  const moderator = !!account.player?.moderator && account.player.status === 'active'
   const [period, setPeriod] = useState('all-time')
   const [page, setPage] = useState({ identity: '', cursor: '0', focused: true })
   const [refresh, setRefresh] = useState(0)
@@ -20,7 +22,7 @@ export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global
   const currentPage = pageForBoard(page, identity)
   if (currentPage !== page) setPage(currentPage)
   const { focused, cursor } = currentPage
-  const key = `${gameId}:${difficulty}:${version}:${period}:${cursor}:${focused ? focusKey : ''}:${refresh}:${account.player?.id ?? ''}`
+  const key = `${gameId}:${difficulty}:${version}:${period}:${cursor}:${focused ? focusKey : ''}:${refresh}:${account.player?.id ?? ''}:${moderator}`
   useEffect(() => {
     if (scope !== 0) return
     const controller = new AbortController()
@@ -34,8 +36,9 @@ export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global
   const current = result?.key === key ? result : null
   const row = (entry: BoardEntry) => <LeaderboardRow key={entry.player.id} rank={entry.rank} accountNumber={entry.player.accountNumber} name={entry.player.displayName} avatar={entry.player.avatarUrl}
     skillRank={entry.player.skillRank} highlighted={entry.player.id === account.player?.id || entry.player.id === focusId}>
-    <strong className="board-value">{formatScore(entry.points, current!.board!.precision)} Points{displayFlag(entry.tags) && <span className="run-integrity-label"> · {displayFlag(entry.tags)}</span>}</strong>
-    <time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>
+    <strong className="board-value">{formatScore(entry.points, current!.board!.precision)} Points{displayFlag(entry.tags) && <span className="run-integrity-label"> : {displayFlag(entry.tags)}</span>}</strong>
+    <div className="board-submission-actions"><time dateTime={entry.acceptedAt}>{new Date(entry.acceptedAt).toLocaleString()}</time>
+      {moderator && entry.submissionId && <LeaderboardCopyButton key={entry.submissionId} id={entry.submissionId} />}</div>
   </LeaderboardRow>
   return <section className="leaderboard-panel" aria-label={title}>
     <div className="game-board-heading"><h2>{title}</h2>
@@ -43,7 +46,7 @@ export function GlobalLeaderboard({ gameId, difficulty, version, title = 'Global
         <option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="yearly">Yearly</option><option value="all-time">All Time</option>
       </select></label><button type="button" className="game-button board-square" aria-label="Refresh leaderboard" title="Refresh leaderboard" disabled={scope !== 0} onClick={() => setRefresh(value => value + 1)}>↻</button></div>
     </div>
-    <p className="leaderboard-note">One best eligible score per player · UTC periods</p>
+    <p className="leaderboard-note">One best eligible score per player - UTC periods</p>
     {scope !== 0 ? <p className="board-unavailable" role="status">{scopes[scope]} leaderboards are not available yet.</p> : !current ? <p role="status">Loading global scores…</p> : current.error ? <p role="status">{current.error}</p>
       : current.board && <>
         {focused && focusId && current.board.focusRank === null && <p className="muted">This player has no eligible score for these filters.</p>}

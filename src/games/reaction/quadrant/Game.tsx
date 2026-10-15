@@ -191,7 +191,7 @@ export default function Game() {
           <div className="reaction-quadrant-result-buttons"><button className="game-button" type="button" onClick={() => dispatch({ type: 'menu' })}>Return</button><button type="button" className="game-button" onClick={() => beginRound('start')}>Play Again</button></div>
         </div>}
         {state.phase !== 'title' && state.phase !== 'final' && <GameHud
-          top={<>Score: {(runningTenths(state.rounds, state.penaltyPoints) / 10).toFixed(1)}{state.penaltyPoints > 0 && ` · Penalty: −${state.penaltyPoints}`}</>}
+          top={<>Score: {(runningTenths(state.rounds, state.penaltyPoints) / 10).toFixed(1)}{state.penaltyPoints > 0 && ` - Penalty: −${state.penaltyPoints}`}</>}
           left={`Difficulty: ${mode.name}`} right={`Round: ${state.rounds.length + (state.phase === 'round-result' ? 0 : 1)}/5`} />}
       </div>
     </GameLayout>
