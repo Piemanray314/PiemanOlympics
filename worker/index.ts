@@ -88,6 +88,8 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/admin/submissions') {
             requireSession(current)
             assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
+            const submissionId = (url.searchParams.get('submissionId') ?? '').trim().toLowerCase()
+            assert(!submissionId || /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(submissionId), 400, 'Enter a complete submission ID')
             const status = url.searchParams.get('status') ?? 'pending-review'
             assert(['all', 'pending-review', 'accepted', 'rejected', 'hidden'].includes(status), 400, 'Invalid review status')
             const offset = Number(url.searchParams.get('cursor') ?? 0)
@@ -103,9 +105,9 @@ export function createWorker(providers?: Record<string, Provider>) {
                 : '(EXISTS(SELECT 1 FROM json_each(s.run_flags) WHERE value = ?) OR EXISTS(SELECT 1 FROM json_each(s.behavior_flags) WHERE value = ?))'} `
             const rows = await env.DB.prepare(`SELECT s.*, CAST(n.account_number AS TEXT) account_number, n.username AS display_name, ev.position_error AS evidence_position_error, ev.perfect AS evidence_perfect, ${flagsClearedSql} AS flags_cleared
               FROM submissions s JOIN player_profiles n ON n.player_id = s.player_id LEFT JOIN run_evidence ev ON ev.submission_id = s.id
-              WHERE (? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})
+              WHERE ${submissionId ? 's.id = ?' : `(? = 'all' OR s.review_status = ?) AND (? = '' OR s.game_id = ?) AND (${flagFilter})`}
               ORDER BY s.accepted_at DESC, s.id DESC LIMIT 51 OFFSET ?`)
-              .bind(status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset).all()
+              .bind(...(submissionId ? [submissionId, 0] : [status, status, gameId, gameId, ...(['suspicious', 'likely-cheated'].includes(flag) ? [flag, flag] : []), offset])).all()
             return json({ submissions: rows.results.slice(0, 50).map(row => ({ ...row, original_run_flags: row.run_flags, run_flags: JSON.stringify([...new Set([...JSON.parse(String(row.run_flags)), ...JSON.parse(String(row.behavior_flags))])]) })), nextCursor: rows.results.length > 50 ? String(offset + 50) : null })
           }
           if (url.pathname === '/api/v1/admin/run-attempts') {

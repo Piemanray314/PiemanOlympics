@@ -14,6 +14,8 @@ export function ModerationPanel() {
   const [status, setStatus] = useState('accepted')
   const [flag, setFlag] = useState('any')
   const [game, setGame] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const [submissionId, setSubmissionId] = useState('')
   const [attempts, setAttempts] = useState<{ key: string; rows: RejectedAttempt[] } | null>(null)
   const [cursor, setCursor] = useState('0')
   const [version, setVersion] = useState(0)
@@ -25,10 +27,10 @@ export function ModerationPanel() {
   const [busy, setBusy] = useState(false)
   const actionController = useRef<AbortController | null>(null)
   const acting = useRef(false)
-  const key = `${account.player?.id}:${status}:${flag}:${game}:${cursor}:${version}`
+  const key = `${account.player?.id}:${status}:${flag}:${game}:${cursor}:${version}:${submissionId}`
   useEffect(() => {
     const controller = new AbortController()
-    const query = new URLSearchParams({ status, flag, gameId: game, cursor })
+    const query = new URLSearchParams(submissionId ? { submissionId } : { status, flag, gameId: game, cursor })
     void api<{ submissions: Review[]; nextCursor: string | null }>(`/api/v1/admin/submissions?${query}`, { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setResult({ ...value, key }) })
       .catch(error => {
@@ -41,7 +43,7 @@ export function ModerationPanel() {
       .then(value => { if (!controller.signal.aborted) setAttempts({ key, rows: value.attempts }) })
       .catch(() => { if (!controller.signal.aborted) setMessage('Could not load rejected score attempts.') })
     return () => controller.abort()
-  }, [status, flag, game, cursor, key])
+  }, [status, flag, game, cursor, key, submissionId])
   useEffect(() => () => actionController.current?.abort(), [])
   async function reauthenticate() {
     if (acting.current) return
@@ -76,14 +78,20 @@ export function ModerationPanel() {
   const validReason = reason.trim().length > 0
   return <div className="moderation-panel">
     <p>Review flagged runs, remove scores from online rankings, or mark their tags clean. Browser records are independent. Every change requires a reason and is audited.</p>
+    <form onSubmit={event => { event.preventDefault(); filter(() => setSubmissionId(searchInput.trim())) }} aria-label="Search moderation by submission ID">
+      <label>Submission ID<input type="search" value={searchInput} maxLength={64} disabled={busy} onChange={event => setSearchInput(event.target.value)} placeholder="Paste a submission ID" aria-describedby="moderation-search-help" /></label>
+      <div className="online-actions"><button type="submit" className="game-button" disabled={busy || !searchInput.trim()}>Search</button>
+        <button type="button" className="game-button" disabled={busy || (!searchInput && !submissionId)} onClick={() => filter(() => { setSearchInput(''); setSubmissionId('') })}>Clear search</button></div>
+      <p id="moderation-search-help" className="moderation-tags">Search by full submission ID across all games, flags and review statuses, including runs marked clean or deleted.</p>
+    </form>
     <div className="moderation-filters">
-      <label>Review status<select disabled={busy} value={status} onChange={event => filter(() => setStatus(event.target.value))}>
+      <label>Review status<select disabled={busy || !!submissionId} value={status} onChange={event => filter(() => setStatus(event.target.value))}>
         <option value="accepted">Accepted</option><option value="pending-review">Pending review</option><option value="rejected">Deleted / rejected</option><option value="hidden">Hidden</option><option value="all">All statuses</option>
       </select></label>
-      <label>Flags<select disabled={busy} value={flag} onChange={event => filter(() => setFlag(event.target.value))}>
+      <label>Flags<select disabled={busy || !!submissionId} value={flag} onChange={event => filter(() => setFlag(event.target.value))}>
         <option value="any">Any flagged run</option><option value="impure">Impure</option><option value="suspicious">Suspicious</option><option value="likely-cheated">Likely Cheated</option><option value="all">All runs, including clean</option>
       </select></label>
-      <label>Game<select disabled={busy} value={game} onChange={event => filter(() => setGame(event.target.value))}>
+      <label>Game<select disabled={busy || !!submissionId} value={game} onChange={event => filter(() => setGame(event.target.value))}>
         <option value="">All games</option>{gameRegistry.filter(game => game.status === 'available' && !game.localOnly).map(game => <option key={game.id} value={game.id}>{game.category} — {game.name}</option>)}
       </select></label>
     </div>
@@ -97,8 +105,9 @@ export function ModerationPanel() {
       const originalFlags = [...new Set([...(JSON.parse(row.run_flags) as RunFlag[]), ...(row.impure ? ['impure' as const] : [])])]
       const score = formatScore(row.points, game?.scorePrecision ?? 1)
       return <article className="moderation-record" key={row.id}>
-        <p><a href={publicProfileHref(row.account_number) ?? undefined}><strong>{row.display_name}</strong></a> · <strong>{score} Points</strong><br />{game ? `${game.category} — ${game.name}` : row.game_id} · {row.difficulty_id} · Version {row.scoring_version}<br />{new Date(row.accepted_at).toLocaleString()} · {row.review_status}</p>
-        <p className="moderation-tags">{row.flags_cleared ? 'Marked clean · tags removed' : originalFlags.length ? originalFlags.map(flag => flagNames[flag]).join(' · ') : 'No tags'}{!row.flags_cleared && row.moderation_flag && ` · Internal flag: ${row.moderation_flag}`}</p>
+        <SubmissionId id={row.id} />
+        <p><a href={publicProfileHref(row.account_number) ?? undefined}><strong>{row.display_name}</strong></a> - <strong>{score} Points</strong><br />{game ? `${game.category} — ${game.name}` : row.game_id} · {row.difficulty_id} - Version {row.scoring_version}<br />{new Date(row.accepted_at).toLocaleString()} - {row.review_status}</p>
+        <p className="moderation-tags">{row.flags_cleared ? 'Marked clean - tags removed' : originalFlags.length ? originalFlags.map(flag => flagNames[flag]).join(' : ') : 'No tags'}{!row.flags_cleared && row.moderation_flag && ` : Internal flag: ${row.moderation_flag}`}</p>
         <details><summary>Run information{row.details_pruned_at && ' (compact record)'}</summary><pre>{JSON.stringify({ submissionId: row.id, ...JSON.parse(row.record_json), originalFlags, retainedEvidence: { positionError: row.evidence_position_error, perfect: row.evidence_perfect }, internalFlag: row.moderation_flag, tagsCleared: !!row.flags_cleared }, null, 2)}</pre></details>
         {row.investigation_hold === 1 && <p>Investigation hold: details will not be pruned.</p>}
         <div className="online-actions">
@@ -116,15 +125,15 @@ export function ModerationPanel() {
         <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, row.investigation_hold ? 'release-details' : 'hold-details')}>{row.investigation_hold ? 'Release detail hold' : 'Hold details for investigation'}</button>
       </article>
     })}
-    {result?.key === key && !result.failed && result.submissions.length === 0 && <p>No runs match these filters.</p>}
+    {result?.key === key && !result.failed && result.submissions.length === 0 && <p>{submissionId ? 'No run found with that submission ID.' : 'No runs match these filters.'}</p>}
     <div className="online-actions">
       {result?.key === key && result.nextCursor && <button type="button" className="game-button" disabled={busy} onClick={() => { setCursor(result.nextCursor!); setConfirm(null) }}>Next page</button>}
       {cursor !== '0' && <button type="button" className="game-button" disabled={busy} onClick={() => { setCursor('0'); setConfirm(null) }}>First page</button>}
     </div>
-    <details><summary>Latest rejected score attempts · Likely Cheated</summary>
+    <details><summary>Latest rejected score attempts : Likely Cheated</summary>
       <p>These negative or above-maximum attempts were rejected before saving a score.</p>
       {attempts?.key === key && (attempts.rows.length === 0 ? <p>No rejected score attempts.</p> : attempts.rows.map(attempt => <article className="moderation-record" key={attempt.id}>
-        <p>{attempt.display_name ?? attempt.target_player_id} · {new Date(attempt.created_at).toLocaleString()}</p><pre>{JSON.stringify(JSON.parse(attempt.reason), null, 2)}</pre>
+        <p>{attempt.display_name ?? attempt.target_player_id} - {new Date(attempt.created_at).toLocaleString()}</p><pre>{JSON.stringify(JSON.parse(attempt.reason), null, 2)}</pre>
         <button type="button" className="game-button" disabled={busy} onClick={() => setTargetPlayer(attempt.target_player_id)}>Select player</button>
       </article>))}
     </details>
@@ -132,5 +141,28 @@ export function ModerationPanel() {
       <label>Player ID<input value={targetPlayer} disabled={busy} onChange={event => setTargetPlayer(event.target.value)} /></label>
       <div className="online-actions">{['suspend', 'reinstate', 'suppress-profile', 'restore-profile'].map(action => <button type="button" className="game-button" key={action} disabled={busy || !validReason || !targetPlayer} onClick={() => void act('/api/v1/admin/players', targetPlayer, action)}>{action}</button>)}</div>
     </details>
+  </div>
+}
+
+function SubmissionId({ id }: { id: string }) {
+  const [state, setState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle')
+  const active = useRef(true)
+  const copying = useRef(false)
+  useEffect(() => { active.current = true; return () => { active.current = false } }, [])
+  async function copy() {
+    if (copying.current) return
+    copying.current = true
+    setState('copying')
+    try {
+      await navigator.clipboard.writeText(id)
+      if (active.current) setState('copied')
+    } catch {
+      if (active.current) setState('failed')
+    } finally { copying.current = false }
+  }
+  return <div className="moderation-submission-id">
+    <span>Submission ID: <code>{id}</code></span>
+    <button type="button" className="game-button moderation-copy" disabled={state === 'copying'} aria-label={`Copy submission ID ${id}`} onClick={() => void copy()}>Copy</button>
+    <span role="status">{state === 'copied' ? 'Copied' : state === 'failed' ? 'Copy failed. Select the ID to copy it.' : ''}</span>
   </div>
 }

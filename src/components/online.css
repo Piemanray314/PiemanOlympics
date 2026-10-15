@@ -85,6 +85,8 @@
 .moderation-panel input, .moderation-panel select { width: 100%; min-width: 0; }
 .moderation-record { overflow-wrap: anywhere; }
 .moderation-tags { font-size: .85rem; color: var(--color-muted); }
+.moderation-submission-id { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .85rem; }
+.moderation-copy { padding: 6px 10px; font-size: .85rem; }
 .moderation-confirm { padding: 16px; margin: 12px 0; border: 1px solid #b42121; background: #fff3f3; }
 .moderation-confirm p { margin-top: 0; }
 @media (max-width: 650px) { .moderation-filters { grid-template-columns: 1fr; } }
