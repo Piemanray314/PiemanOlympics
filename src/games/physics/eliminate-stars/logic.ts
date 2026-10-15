@@ -1,6 +1,7 @@
 import { metadata } from './metadata.ts'
 import { materialSetup, scoringDifficulties } from '../shared/eliminateLogic.ts'
 import type { Difficulty, Setup } from '../shared/eliminateLogic.ts'
+export { initialState, transition } from '../shared/eliminateLogic.ts'
 
 export const SCORING_VERSION: number = metadata.scoringVersion
 export const difficulties = scoringDifficulties({ normal: 10, hard: 15, pieman: 25 })
