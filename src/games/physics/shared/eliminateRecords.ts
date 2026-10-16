@@ -13,6 +13,13 @@ const ordered = (value: unknown): string => {
   return JSON.stringify(value)
 }
 export const recordCost = (record: GameRecord) => record.details.shots.reduce((sum, shot) => sum + shotCost(shot, record.details.setup.settings), 0)
+export function currentEliminateSetup(record: GameRecord, setup: Setup) {
+  if (ordered(record.details.setup) === ordered(setup)) return true
+  if (record.details.shots.some(shot => shot.explosive)) return false
+  // Adding an optional explosion does not change ordinary shots or the level.
+  const ordinary = (value: Setup) => ({ ...value, settings: { ...value.settings, explosionModel: undefined } })
+  return ordered(ordinary(record.details.setup)) === ordered(ordinary(setup))
+}
 
 // Every game owns its identity, scoring and setup. The archive retains the full captured level.
 export function createEliminateRecords(metadata: GameMetadata & { scoringVersion: number }, createSetup: (difficulty?: Difficulty) => Setup, points: (difficulty: Difficulty, cost: number) => number) {
@@ -67,7 +74,7 @@ export function createEliminateRecords(metadata: GameMetadata & { scoringVersion
   function currentRecord(record: GameRecord) {
     return record.scoringVersion === metadata.scoringVersion && record.details.engineVersion === ENGINE_VERSION
       && (record.details.physicsRevision ?? 1) === PHYSICS_REVISION
-      && ordered(record.details.setup) === ordered(createSetup(record.difficultyId as Difficulty))
+      && currentEliminateSetup(record, createSetup(record.difficultyId as Difficulty))
   }
   function replayMatches(record: GameRecord, result: { tick: number; cost: number; cleared: number }) {
     return validateRecord(record) && record.details.status === 'cleared' && result.tick === record.details.tick

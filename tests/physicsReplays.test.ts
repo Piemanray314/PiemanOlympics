@@ -8,7 +8,7 @@ import { createWorker } from '../worker/index.ts'
 import { canonical, hash, randomToken } from '../worker/security.ts'
 import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
 import { cookieName } from '../worker/security.ts'
-import { physicsVersionKey, prunePhysicsReplays } from '../worker/physicsReplays.ts'
+import { compatiblePhysicsVersions, physicsVersionKey, prunePhysicsReplays } from '../worker/physicsReplays.ts'
 import { createSetup, ENGINE_VERSION, points } from '../src/games/physics/eliminate-basic/logic.ts'
 import type { Difficulty } from '../src/games/physics/eliminate-basic/logic.ts'
 import type { GameRecord } from '../src/games/physics/eliminate-basic/records.ts'
@@ -604,6 +604,117 @@ test('points migration preserves existing history and credits retained unverifie
   assert.equal(db.database.prepare("SELECT review_status FROM submissions WHERE id = 'deleted'").get()!.review_status, 'hidden')
   assert.equal(db.database.prepare("SELECT COUNT(*) n FROM submissions WHERE id = 'tampered'").get()!.n, 0)
   assert.equal(db.database.prepare('SELECT COUNT(*) n FROM discord_record_events').get()!.n, 0)
+  assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(), [])
+  assert.equal(db.database.prepare('PRAGMA quick_check').get()!.quick_check, 'ok')
+})
+
+test('ordinary shots remain current across the optional explosion addition, but changed levels and physics do not', () => {
+  for (const game of physicsReplayGames) for (const difficulty of ['normal', 'hard', 'pieman'] as const) {
+    const value = gameRecord(game, difficulty)
+    delete value.details.setup.settings.explosionModel
+    const original = canonical(value)
+    assert(game.currentRecord(value), game.metadata.id + '/' + difficulty)
+    assert.equal(canonical(value), original, 'Compatibility must not rewrite replay inputs')
+    for (const mutate of [
+      (r: GameRecord) => { r.details.setup.level.blocks[0].x++ },
+      (r: GameRecord) => { r.details.setup.settings.gravity++ },
+      (r: GameRecord) => { r.details.setup.settings.massMultipliers = [1, 1, 1, 1, 1, 1, 1] },
+      (r: GameRecord) => { r.details.engineVersion = 'old' },
+      (r: GameRecord) => { r.details.physicsRevision = 99 },
+      (r: GameRecord) => { r.scoringVersion++ },
+    ]) { const changed = structuredClone(value); mutate(changed); assert(!game.currentRecord(changed)) }
+    value.details.setup.settings.explosionModel = 1
+    value.details.shots[0].explosive = true
+    assert(!game.currentRecord(value), 'Changed explosion strength still needs original physics')
+  }
+})
+
+test('compatible replay versions share a current Top 10, preserve original evidence and remain validatable', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const owner = await f.player(), moderator = await f.player(true)
+  const value = record(1)
+  delete value.details.setup.settings.explosionModel
+  const [current, ordinary] = await compatiblePhysicsVersions()
+  const text = canonical(value), payloadHash = await hash(text), now = Date.now()
+  f.db.database.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,physics_version)
+    VALUES ('11111111-1111-4111-8111-111111111111','compatible-ticket',?,?,?,'normal',6,?,?,?, ?,0,'accepted',?)`)
+    .run(owner.id, value.runId, value.gameId, value.score, now, text, payloadHash, ordinary)
+  f.db.database.prepare(`INSERT INTO physics_replays(id,player_id,game_id,difficulty_id,version_key,client_run_id,points,cost,completed_at,accepted_at,record_json,payload_hash,old_since)
+    VALUES ('11111111-1111-4111-8111-111111111111',?,?,'normal',?,?,?,?,?,?,?,?,NULL)`)
+    .run(owner.id, value.gameId, ordinary, value.runId, value.score, value.details.cost!, value.completedAt, now, text, payloadHash)
+  const id = '11111111-1111-4111-8111-111111111111'
+  const receipt = f.db.database.prepare('SELECT * FROM submissions WHERE id=?').get(id)
+  const board = await f.board()
+  assert.equal(board.versionKey, current)
+  assert.equal(board.entries[0].oldVersion, false)
+  assert.equal(board.oldEntries.length, 0)
+  assert.equal(f.db.database.prepare('SELECT old_since FROM physics_replays WHERE id=?').get(id)!.old_since, null)
+  const detail = await f.detail(id)
+  assert.equal(detail.versionKey, ordinary)
+  assert.equal(detail.payloadHash, payloadHash)
+  assert.deepEqual(detail.record, value)
+  assert.equal(detail.entry.oldVersion, false)
+  const report = { payloadHash, versionKey: ordinary, validation: 'validated' }
+  assert.equal((await f.request(`/api/v1/physics-replays/${id}/validation`, moderator, report)).status, 200)
+  assert.equal((await f.upload(owner, record(2))).status, 200)
+  assert.equal((await f.board()).entries.length, 1)
+  assert.equal((await f.board()).entries[0].id, id, 'Worse new replay must not displace the old better clear')
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 1)
+  await prunePhysicsReplays(f.env, now + 8 * 86400000)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 1)
+  assert.deepEqual(f.db.database.prepare('SELECT * FROM submissions WHERE id=?').get(id), receipt)
+  // Rejecting the current winner must fall back to a compatible ordinary clear.
+  assert.equal((await f.upload(owner, record(0))).status, 200)
+  const winner = (await f.board()).entries[0]
+  const evidence = await f.detail(winner.id)
+  assert.equal((await f.request(`/api/v1/physics-replays/${winner.id}/validation`, moderator, { payloadHash: evidence.payloadHash, versionKey: evidence.versionKey, validation: 'invalidated' })).status, 200)
+  assert.equal(f.db.database.prepare('SELECT skill_units FROM player_statistics WHERE player_id=?').get(owner.id)!.skill_units, 730)
+})
+
+test('compatibility migration restores unchanged level points without altering original receipts, replays or lifetime history', async t => {
+  const db = new LocalDatabase(); t.after(() => db.close())
+  const directory = new URL('../migrations/', import.meta.url)
+  for (const name of readdirSync(directory).filter(n => n.endsWith('.sql') && n < '0020').sort()) db.database.exec(readFileSync(new URL(name, directory), 'utf8'))
+  db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES ('preserve','Preserved',1,1)")
+  db.database.exec("INSERT INTO deletion_receipts VALUES ('deleted-player',1,2678400001)")
+  for (const [index, game] of physicsReplayGames.entries()) {
+    const value = gameRecord(game, 'normal')
+    delete value.details.setup.settings.explosionModel
+    const version = (await compatiblePhysicsVersions(value.gameId))[1]
+    const text = canonical(value), payloadHash = await hash(text)
+    db.database.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,physics_version)
+      VALUES (?,?,'preserve',?,?,'normal',?,?,1000,?,?,0,'accepted',?)`)
+      .run('legacy-'+index, 'ticket-'+index, value.runId, value.gameId, value.scoringVersion, value.score, text, payloadHash, version)
+    db.database.prepare(`INSERT INTO physics_replays(id,player_id,game_id,difficulty_id,version_key,client_run_id,points,cost,completed_at,accepted_at,record_json,payload_hash,old_since)
+      VALUES (?,'preserve',?,'normal',?,?,?,?,?,1000,?,?,1000)`)
+      .run('legacy-'+index, value.gameId, version, value.runId, value.score, value.details.cost!, value.completedAt, text, payloadHash)
+  }
+  db.database.exec(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,physics_version)
+    VALUES ('old-layout','old-ticket','preserve','old-run','physics-eliminate-basic','hard',6,100,1000,'{}','old-hash',0,'accepted','unrelated-old-layout')`)
+  const originals = db.database.prepare('SELECT * FROM submissions ORDER BY id').all()
+  const replays = db.database.prepare('SELECT * FROM physics_replays ORDER BY id').all()
+  const profiles = db.database.prepare('SELECT * FROM player_profiles').all()
+  const receipts = db.database.prepare('SELECT * FROM deletion_receipts').all()
+  const before = db.database.prepare("SELECT * FROM player_statistics WHERE player_id='preserve'").get()!
+  assert.equal(before.skill_units, 0)
+  db.database.exec(readFileSync(new URL('0020_eliminate_compatible_versions.sql', directory), 'utf8'))
+  assert.deepEqual(db.database.prepare('SELECT * FROM submissions ORDER BY id').all(), originals)
+  assert.deepEqual(db.database.prepare('SELECT * FROM physics_replays ORDER BY id').all().map(r => ({ ...r })), replays.map(r => ({ ...r, old_since: null })))
+  assert.deepEqual(db.database.prepare('SELECT * FROM player_profiles').all(), profiles)
+  assert.deepEqual(db.database.prepare('SELECT * FROM deletion_receipts').all(), receipts)
+  const after = db.database.prepare("SELECT * FROM player_statistics WHERE player_id='preserve'").get()!
+  for (const key of ['lifetime_games', 'lifetime_high', 'lifetime_low']) assert.equal(after[key], before[key])
+  const expected = physicsReplayGames.reduce((sum, game) => sum + game.recordPoints(gameRecord(game, 'normal')) * 10, 0)
+  assert.equal(after.skill_units, expected)
+  assert.equal(after.extended_units, expected)
+  assert.equal(db.database.prepare("SELECT COUNT(*) n FROM player_bests WHERE submission_id='old-layout'").get()!.n, 0)
+  for (const game of physicsReplayGames) {
+    const [current, ordinary] = await compatiblePhysicsVersions(game.metadata.id)
+    assert(db.database.prepare('SELECT 1 FROM physics_compatible_versions WHERE game_id=? AND physics_version=? AND current_version=?').get(game.metadata.id, ordinary, current))
+  }
+  db.database.exec("UPDATE profile_scoring SET physics_version='future-level' WHERE game_id='physics-eliminate-basic'")
+  assert.equal(db.database.prepare("SELECT COUNT(*) n FROM player_bests WHERE game_id='physics-eliminate-basic'").get()!.n, 0)
+  assert.throws(() => db.database.exec("UPDATE submissions SET physics_version='changed' WHERE id='legacy-0'"), /cannot change/)
   assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(), [])
   assert.equal(db.database.prepare('PRAGMA quick_check').get()!.quick_check, 'ok')
 })
