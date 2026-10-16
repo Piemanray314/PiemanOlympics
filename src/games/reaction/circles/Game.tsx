@@ -5,6 +5,7 @@ import { saveMessages } from '../../../components/gameMessages'
 import { GameHud } from '../../../components/GameHud'
 import { GameLayout } from '../../../components/GameLayout'
 import { QuickRetryStart } from '../../../components/QuickRetryStart.tsx'
+import { gamePointer } from '../../../components/gamePresentation.ts'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { createRunId, loadGameRecords, personalTopTen, saveGameRecord } from '../../../data/gameRecords.ts'
 import type { SaveOutcome } from '../../../types/records.ts'
@@ -90,7 +91,8 @@ export default function Game() {
     const next = transition(previous, { type: action })
     if (next === previous) return
     stop()
-    if (surface.current) surface.current.style.minHeight = `${surface.current.getBoundingClientRect().height}px`
+    const viewScale = Number(getComputedStyle(surface.current!).getPropertyValue('--game-view-scale')) || 1
+    if (surface.current) surface.current.style.minHeight = `${surface.current.getBoundingClientRect().height / viewScale}px`
     if (action === 'start') {
       runId.current = createRunId()
       submitted.current = false
@@ -102,7 +104,7 @@ export default function Game() {
     const bounds = element.getBoundingClientRect()
     // clientWidth/Height round fractional CSS pixels and can put a tangent circle
     // just outside the SVG. Measure the actual inner dimensions instead.
-    const schedule = generateSchedule(next.difficulty, bounds.width - 2 * element.clientLeft, bounds.height - 2 * element.clientTop)
+    const schedule = generateSchedule(next.difficulty, bounds.width / viewScale - 2 * element.clientLeft, bounds.height / viewScale - 2 * element.clientTop)
     playfieldSize.current = { width: bounds.width, height: bounds.height }
     cancelSchedule.current = executeSchedule(schedule, {
       now: () => performance.now(), request: (callback) => requestAnimationFrame(callback), cancel: (id) => cancelAnimationFrame(id),
@@ -147,7 +149,9 @@ export default function Game() {
     if (phase === 'waiting' || phase === 'red') {
       const bounds = board.current?.getBoundingClientRect()
       if (!bounds) return
-      const circle = circleAtPoint(event.clientX - bounds.left, event.clientY - bounds.top, visibleCircles.current)
+      const viewScale = Number(getComputedStyle(board.current!).getPropertyValue('--game-view-scale')) || 1
+      const point = gamePointer(event.clientX, event.clientY, bounds, bounds.width / viewScale, bounds.height / viewScale)
+      const circle = circleAtPoint(point.x, point.y, visibleCircles.current)
       dispatch({ type: 'input', now: performance.now(), circle })
     }
   }

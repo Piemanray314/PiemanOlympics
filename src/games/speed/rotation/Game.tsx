@@ -1,4 +1,5 @@
 import { observe } from './telemetry.ts'
+import { gameFieldSizeChanged, gamePointer } from '../../../components/gamePresentation.ts'
 import { useEffect, useRef } from 'react'
 import { SpeedShell, RunHud } from '../shared/SpeedShell'
 import { SpeedMenu, SpeedResults } from '../shared/SpeedUI'
@@ -21,13 +22,20 @@ export default function Game() {
     let frame = 0
     let width = element.clientWidth
     let height = element.clientHeight
+    let display = element.getBoundingClientRect()
     const resize = () => {
       const nextWidth = element.clientWidth
       const nextHeight = element.clientHeight
-      if (current.current.phase === 'active' && (nextWidth !== width || nextHeight !== height)) dispatch({ type: 'invalidate', now: performance.now(), reason: 'The playfield changed size.' })
+      const nextDisplay = element.getBoundingClientRect()
+      if (current.current.phase === 'active' && gameFieldSizeChanged(
+        { width, height, displayWidth: display.width, displayHeight: display.height },
+        { width: nextWidth, height: nextHeight, displayWidth: nextDisplay.width, displayHeight: nextDisplay.height },
+      )) dispatch({ type: 'invalidate', now: performance.now(), reason: 'The playfield changed size.' })
       width = nextWidth
       height = nextHeight
-      const scale = Math.min(2, window.devicePixelRatio || 1)
+      display = nextDisplay
+      const viewScale = Number(getComputedStyle(element).getPropertyValue('--game-view-scale')) || 1
+      const scale = Math.min(2, (window.devicePixelRatio || 1) * viewScale)
       element.width = Math.round(width * scale)
       element.height = Math.round(height * scale)
       element.getContext('2d')?.setTransform(scale, 0, 0, scale, 0, 0)
@@ -35,6 +43,8 @@ export default function Game() {
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(element)
+    window.addEventListener('resize', resize)
+    window.visualViewport?.addEventListener('resize', resize)
     const invalidate = () => { if (current.current.phase === 'active') dispatch({ type: 'invalidate', now: performance.now(), reason: 'The window lost focus or the tab was hidden.' }) }
     const visibility = () => { if (document.hidden) invalidate() }
     window.addEventListener('blur', invalidate)
@@ -82,6 +92,8 @@ export default function Game() {
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
+      window.removeEventListener('resize', resize)
+      window.visualViewport?.removeEventListener('resize', resize)
       window.removeEventListener('blur', invalidate)
       document.removeEventListener('visibilitychange', visibility)
       if (pointer.current !== null && element.hasPointerCapture(pointer.current)) element.releasePointerCapture(pointer.current)
@@ -103,20 +115,20 @@ export default function Game() {
             if (!event.isPrimary || event.button !== 0 || current.current.phase !== 'ready') return
             event.preventDefault()
             const box = event.currentTarget.getBoundingClientRect()
-            const point = { x: event.clientX - box.left, y: event.clientY - box.top }
+            const point = gamePointer(event.clientX, event.clientY, box, event.currentTarget.clientWidth, event.currentTarget.clientHeight)
             const now = performance.now()
             pointer.current = event.pointerId
             lastFrame.current = now
             trail.current = [{ ...point, at: now }]
             event.currentTarget.setPointerCapture(event.pointerId)
-            dispatch({ type: 'hold', now, point, width: box.width, height: box.height })
+            dispatch({ type: 'hold', now, point, width: event.currentTarget.clientWidth, height: event.currentTarget.clientHeight })
           }} onPointerMove={(event) => {
             if (event.pointerId !== pointer.current || current.current.phase !== 'active') return
             event.preventDefault()
             const box = event.currentTarget.getBoundingClientRect()
             const coalesced = event.nativeEvent.getCoalescedEvents?.() ?? []
             for (const sample of coalesced.length ? coalesced : [event.nativeEvent]) {
-              const point = { x: sample.clientX - box.left, y: sample.clientY - box.top }
+              const point = gamePointer(sample.clientX, sample.clientY, box, event.currentTarget.clientWidth, event.currentTarget.clientHeight)
               const now = Math.min(performance.now(), Math.max(current.current.lastAt, sample.timeStamp))
               trail.current.push({ ...point, at: now })
               dispatch({ type: 'move', point, now })

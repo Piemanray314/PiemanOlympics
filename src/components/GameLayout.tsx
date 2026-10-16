@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
 import { QuickRetry } from '../data/quickRetry.ts'
 import { QuickRetryContext } from './quickRetryContext.ts'
+import { useGamePresentation } from './useGamePresentation.ts'
 import type { ReactNode } from 'react'
 import { RunIntegrityLabel } from './RunIntegrityLabel'
 import { useGameLeaderboardLayout } from './useGameLeaderboardLayout.ts'
@@ -17,8 +18,9 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
   onMenu?: () => void
   onlineStatus?: { eligible: boolean; description: ReactNode; submission: string }
 }) {
-  const grid = useGameLeaderboardLayout()
   const { screen, state: fullscreen, error } = useGameFullscreen()
+  const presentation = useGamePresentation(fullscreen.active)
+  const grid = useGameLeaderboardLayout()
   const run = useOnlineRun()
   const online = useOnlineRunState()
   const [retry] = useState(() => new QuickRetry(flushSync))
@@ -38,7 +40,7 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
   const eligible = onlineStatus?.eligible ?? online?.eligible
   const submission = onlineStatus?.submission ?? online?.submission
   return (
-    <section className="game-page" aria-labelledby="game-page-title">
+    <section className="game-page" aria-labelledby="game-page-title" ref={presentation}>
       <header className="game-page-header">
         <a className="game-button" href="#library">← Return to Library</a>
         <h1 id="game-page-title">{title}</h1>
