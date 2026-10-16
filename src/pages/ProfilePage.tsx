@@ -81,7 +81,7 @@ export function ProfilePage() {
         <p>Linked login providers: {account.identities.map(identity => identity.provider).join(', ')}</p>
         <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(signal => store.logout(signal))}>Sign out</button>
           <button className="game-button" disabled={busy} onClick={() => void action(signal => store.login('reauth', signal))}>Reauthenticate with Discord</button></div>
-        <p>Account deletion and moderation require recent reauthentication.</p>
+        <p>Account deletion and moderation require Discord authentication in this tab. It lasts until you close the tab or sign out.</p>
         {!confirmDelete ? <button className="game-button" disabled={busy} onClick={() => setConfirmDelete(true)}>Delete online account…</button> : <div>
           <p>Delete your online profile, linked identities, sessions and submitted scores? Your browser records stay in this browser. Recovery copies expire according to the environment’s backup retention policy.</p>
           <div className="online-actions"><button className="game-button" disabled={busy} onClick={() => void action(async signal => {

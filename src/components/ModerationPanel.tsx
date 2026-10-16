@@ -82,6 +82,7 @@ export function ModerationPanel() {
   const validReason = reason.trim().length > 0
   return <div className="moderation-panel">
     <p>Review flagged runs, remove scores from online rankings, or mark their tags clean. Browser records are independent. Every change requires a reason and is audited.</p>
+    <p className="moderation-tags">Discord authentication lasts for this tab. Refreshing keeps it; closing the tab or signing out ends it.</p>
     <form onSubmit={event => { event.preventDefault(); filter(() => setSubmissionId(searchInput.trim())) }} aria-label="Search moderation by submission or replay ID">
       <label>Submission or replay ID<input type="search" value={searchInput} maxLength={64} disabled={busy} onChange={event => setSearchInput(event.target.value)} placeholder="Paste a submission or replay ID" aria-describedby="moderation-search-help" /></label>
       <div className="online-actions"><button type="submit" className="game-button" disabled={busy || !searchInput.trim()}>Search</button>

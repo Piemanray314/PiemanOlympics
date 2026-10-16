@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { readFileSync, readdirSync } from 'node:fs'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
@@ -34,12 +35,12 @@ async function fixture() {
       .bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : id, now).run()
     await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), id, csrf, now, now, now + 86400000, now).run()
-    return { id, token, csrf }
+    return { id, token, csrf, authenticatedAt: now, reauth: await tabAuthenticationProof(await hash(token), now) }
   }
   type User = Awaited<ReturnType<typeof player>>
   const request = async (path: string, user?: User, input?: unknown, extra?: Record<string, string>) => app.fetch(new Request(env.PUBLIC_ORIGIN + path, {
     method: input === undefined ? 'GET' : 'POST', headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json',
-      ...(user ? { Cookie: `${cookieName(env)}=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      ...(user ? { Cookie: `${cookieName(env)}=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}), ...extra },
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
   }), env)
   const upload = async (user: User, value = record()) => request('/api/v1/physics-replays', user, { record: value, versionKey: await physicsVersionKey(value.gameId) })

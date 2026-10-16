@@ -2,7 +2,7 @@ import { validateRunEvidence } from './evidence.ts'
 import { evidenceStatements } from './evidenceHistory.ts'
 import type { Env, ExecutionContext } from './platform.ts'
 import { announcementConfiguration, announcementStatements, checkAnnouncementWebhook, dispatchAnnouncements, deliverAnnouncements, verificationStatement } from './recordAnnouncements.ts'
-import { completeOAuth, discordProvider, recent, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
+import { completeOAuth, discordProvider, requireReauthentication, requireSession, session, startOAuth, type Provider, type Session } from './auth.ts'
 import { assert, body, canonical, hash, HttpError, json, rateLimit, sameOrigin, setCookie } from './security.ts'
 import { gameConfig, reviewStatus, submissionFlags, validateSubmission } from './games.ts'
 import type { RunRecord } from '../src/types/records.ts'
@@ -134,7 +134,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           return response
         }
         if (url.pathname === '/api/v1/me' && request.method === 'DELETE') {
-          recent(current, now)
+          requireReauthentication(current)
           const input = await body(request)
           assert(input.confirm === 'delete-account', 400, 'Confirm account deletion')
           await env.DB.batch([
@@ -160,7 +160,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           return json(await changeUsername(env, current.player_id, input.username, now))
         }
         if (url.pathname === '/api/v1/me/identities' && request.method === 'DELETE') {
-          recent(current, now)
+          requireReauthentication(current)
           const input = await body(request)
           assert(typeof input.provider === 'string', 400, 'Expected provider')
           const deleted = await env.DB.prepare(`DELETE FROM player_identities WHERE player_id = ? AND provider_key = ?
@@ -171,7 +171,7 @@ export function createWorker(providers?: Record<string, Provider>) {
         }
         if (url.pathname.startsWith('/api/v1/admin/') && request.method === 'POST') {
           assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
-          recent(current, now)
+          requireReauthentication(current)
           await rateLimit(env, `moderate:${current.player_id}`, 60, now)
           const input = await body(request)
           assert(typeof input.reason === 'string' && input.reason.trim().length > 0 && input.reason.length <= 300, 400, 'A short moderation reason is required')

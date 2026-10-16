@@ -8,6 +8,7 @@ import { physicsReplayFixture } from './physicsReplayFixture.ts'
 import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
 import { physicsVersionKey } from '../worker/physicsReplays.ts'
 import { hash, randomToken } from '../worker/security.ts'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { validateRecord } from '../src/games/physics/eliminate-basic/records.ts'
 import { Playback } from '../src/games/physics/eliminate-basic/playback.ts'
 import { replayMatches } from '../src/games/physics/eliminate-basic/verification.ts'
@@ -27,9 +28,9 @@ function sql(query: string): { results: Record<string, unknown>[] }[] {
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: resolve(directory, 'native.log'), XDG_CONFIG_HOME: resolve(directory, 'config') },
   }))
 }
-const users = await Promise.all([false, true].map(async moderator => ({ id: crypto.randomUUID(), token: randomToken(), csrf: randomToken(), moderator })))
+const users = await Promise.all([false, true].map(async moderator => ({ id: crypto.randomUUID(), token: randomToken(), csrf: randomToken(), moderator, authenticatedAt: Date.now() })))
 for (const user of users) {
-  const now = Date.now()
+  const now = user.authenticatedAt
   sql(`INSERT INTO players(id, display_name, created_at, updated_at) VALUES ('${user.id}', 'Synthetic replay smoke', ${now}, ${now});
     INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES ('${crypto.randomUUID()}', '${user.id}', 'discord', '${user.moderator ? 'local-moderator-fixture' : user.id}', ${now});
     INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at)
@@ -38,7 +39,7 @@ for (const user of users) {
 const base = 'http://localhost:8793'
 async function request(path: string, input?: unknown, user?: typeof users[number]) {
   return fetch(base + path, { method: input === undefined ? 'GET' : 'POST', headers: { Origin: 'http://localhost:5173', 'Content-Type': 'application/json',
-    ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}) }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) })
+    ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': await tabAuthenticationProof(await hash(user.token), user.authenticatedAt) } : {}) }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) })
 }
 try {
   const record = await physicsReplayFixture(), versionKey = await physicsVersionKey()

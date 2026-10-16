@@ -1,7 +1,7 @@
 import type { Env } from './platform.ts'
 import type { Session } from './auth.ts'
 import type { PhysicsReplayEntry } from '../src/types/physicsReplay.ts'
-import { recent } from './auth.ts'
+import { requireReauthentication } from './auth.ts'
 import { assert, canonical, hash, rateLimit } from './security.ts'
 import { moderatorWriteGuard } from './moderators.ts'
 import { physicsReplayGame, physicsReplayGames, defaultPhysicsGameId } from './physicsReplayGames.ts'
@@ -119,7 +119,7 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
 export async function validatePhysicsReplay(env: Env, current: Session, id: string, input: Record<string, unknown>, now: number) {
   enabled(env)
   assert(current.moderator && current.status === 'active', 403, 'Moderator access required')
-  recent(current, now)
+  requireReauthentication(current)
   await rateLimit(env, `moderate:${current.player_id}`, 60, now)
   assert(input.validation === 'validated' || input.validation === 'invalidated', 400, 'Invalid validation result')
   const detail = await physicsReplayDetail(env, id, now)

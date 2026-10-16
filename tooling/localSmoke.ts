@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { hash, randomToken } from '../worker/security.ts'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { unityScore } from '../src/games/speed/unity/logic.ts'
 import { minimumRunDuration } from '../worker/runDuration.ts'
 import type { RunRecord } from '../src/types/records.ts'
@@ -26,7 +27,7 @@ const users = await Promise.all([false, true, false, false, false, false, false]
   const id = crypto.randomUUID()
   const token = randomToken()
   const csrf = randomToken()
-  return { id, token, csrf, moderator, tokenHash: await hash(token) }
+  return { id, token, csrf, moderator, tokenHash: await hash(token), reauth: await tabAuthenticationProof(await hash(token), now) }
 }))
 const sql = users.map(user => `
   INSERT INTO players(id, display_name, created_at, updated_at) VALUES ('${user.id}', 'Disposable smoke player', ${now}, ${now});
@@ -46,7 +47,7 @@ try {
 async function request(path: string, method = 'GET', value?: unknown, user = users[0]) {
   if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...value as object }
   const response = await fetch(`${base}${path}`, { method, headers: {
-    Origin: origin, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json',
+    Origin: origin, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth, 'Content-Type': 'application/json',
   }, ...(value === undefined ? {} : { body: JSON.stringify(value) }) })
   const data = await response.json() as Record<string, unknown>
   assert.ok(response.ok, `Local API ${method} ${path}: ${response.status} ${JSON.stringify(data)}`)

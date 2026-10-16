@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { createWorker } from '../worker/index.ts'
@@ -22,13 +23,13 @@ async function fixture() {
       .bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : id, now).run()
     await db.prepare('INSERT INTO sessions(token_hash,player_id,csrf_token,created_at,last_active_at,expires_at,authenticated_at) VALUES (?,?,?,?,?,?,?)')
       .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
-    return { id, token, csrf }
+    return { id, token, csrf, authenticatedAt: now, reauth: await tabAuthenticationProof(await hash(token), now) }
   }
   type User = Awaited<ReturnType<typeof player>>
   const request = async (path: string, user?: User, input?: unknown, extra?: Record<string, string>) => {
     const response = await app.fetch(new Request(env.PUBLIC_ORIGIN + path, {
       method: input === undefined ? 'GET' : 'POST',
-      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}), ...extra },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     }), env)
     return { status: response.status, data: await response.json() as Record<string, unknown> }
@@ -109,6 +110,25 @@ test('flag filters include legacy Impure and all saved tags while clean review p
   assert.deepEqual(await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(id).first(), before)
   for (const query of ['flag=bad', 'gameId=missing', 'status=missing', 'cursor=-1', 'cursor=0.5']) assert.equal((await f.request('/api/v1/admin/submissions?' + query, f.moderator)).status, 400)
   assert.equal(((await f.request('/api/v1/admin/submissions?flag=all&gameId=color-lightness', f.moderator)).data.submissions as unknown[]).length, 0)
+})
+
+test('tab authorization survives the old cutoff but missing, forged and other-session proofs cannot moderate', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const id = await f.seed(f.owner, 140, '["suspicious"]')
+  const input = { id, action: 'mark-clean', reason: 'Reviewed in this tab' }
+  for (const proof of ['', f.moderator.csrf, f.owner.reauth, 'x'.repeat(64)]) {
+    assert.equal((await f.request('/api/v1/admin/submissions', f.moderator, input, { 'X-Reauthentication-Token': proof })).status, 403)
+  }
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions').first<{ n: number }>())!.n, 0)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 2 * 60 * 60 * 1000)
+  assert.equal((await f.act(id, 'mark-clean')).status, 200)
+  assert.deepEqual(((await f.board()).data.entries as { tags: string[] }[])[0].tags, [])
+  const me = (await f.request('/api/v1/me', f.moderator)).data
+  assert(!JSON.stringify(me).includes(f.moderator.reauth))
+  assert.equal((await f.request('/api/v1/logout', f.moderator, {})).status, 200)
+  assert.equal((await f.act(id, 'restore-flags')).status, 401)
 })
 
 test('only active verified moderators receive the exact ranked submission ID on per-game boards', async t => {
@@ -252,7 +272,7 @@ test('deleting a moderator removes identifying audit entries while keeping the e
   const id = await f.seed(f.owner, 140, '["likely-cheated","suspicious"]')
   assert.equal((await f.act(id, 'mark-clean')).status, 200)
   const response = await createWorker().fetch(new Request(f.env.PUBLIC_ORIGIN + '/api/v1/me', { method: 'DELETE',
-    headers: { Origin: f.env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', Cookie: `po_local_session=${f.moderator.token}`, 'X-CSRF-Token': f.moderator.csrf }, body: JSON.stringify({ confirm: 'delete-account' }),
+    headers: { Origin: f.env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', Cookie: `po_local_session=${f.moderator.token}`, 'X-CSRF-Token': f.moderator.csrf, 'X-Reauthentication-Token': f.moderator.reauth }, body: JSON.stringify({ confirm: 'delete-account' }),
   }), f.env)
   assert.equal(response.status, 200)
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions WHERE actor_id = ?').bind(f.moderator.id).first<{ n: number }>())!.n, 0)

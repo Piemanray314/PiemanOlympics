@@ -26,12 +26,13 @@ export function moderatorForAccount(playerId: string, discordSubject: string | n
 export function moderatorWriteGuard(current: Session, env: Env, now: number) {
   const subject = moderatorSubject(current.player_id, env)
   assert(subject, 403, 'Moderator access required')
+  assert(current.reauthenticated, 403, 'Reauthenticate with Discord in this tab before continuing')
   // Recheck within the mutation transaction: suspension, logout and identity unlinking win races.
   return {
     sql: `EXISTS(SELECT 1 FROM sessions ms JOIN players mp ON mp.id = ms.player_id
       JOIN player_identities mi ON mi.player_id = mp.id AND mi.provider_key = 'discord'
       WHERE ms.token_hash = ? AND ms.player_id = ? AND mi.provider_subject = ? AND mp.status = 'active'
-        AND ms.expires_at > ? AND ms.last_active_at > ? AND ms.authenticated_at > ?)`,
-    bindings: [current.token_hash, current.player_id, subject, now, now - 86400000, now - 600000],
+        AND ms.expires_at > ? AND ms.last_active_at > ? AND ms.authenticated_at = ?)`,
+    bindings: [current.token_hash, current.player_id, subject, now, now - 86400000, current.authenticated_at],
   }
 }
