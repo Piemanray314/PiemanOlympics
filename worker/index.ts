@@ -124,7 +124,11 @@ export function createWorker(providers?: Record<string, Provider>) {
         }
         writable(current, request)
         requireSession(current)
-        if (url.pathname === '/api/v1/physics-replays' && request.method === 'POST') return json(await submitPhysicsReplay(env, current, await body(request), now))
+        if (url.pathname === '/api/v1/physics-replays' && request.method === 'POST') {
+          const result = await submitPhysicsReplay(env, current, await body(request), now)
+          dispatchAnnouncements(env, context)
+          return json(result)
+        }
         const physicsValidation = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})\/validation$/.exec(url.pathname)
         if (physicsValidation && request.method === 'POST') return json(await validatePhysicsReplay(env, current, physicsValidation[1], await body(request), now))
         if (url.pathname === '/api/v1/logout' && request.method === 'POST') {

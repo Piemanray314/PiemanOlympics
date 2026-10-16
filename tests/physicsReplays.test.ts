@@ -9,11 +9,12 @@ import { canonical, hash, randomToken } from '../worker/security.ts'
 import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
 import { cookieName } from '../worker/security.ts'
 import { compatiblePhysicsVersions, physicsVersionKey, prunePhysicsReplays } from '../worker/physicsReplays.ts'
+import { deliverAnnouncements } from '../worker/recordAnnouncements.ts'
 import { createSetup, ENGINE_VERSION, points } from '../src/games/physics/eliminate-basic/logic.ts'
 import type { Difficulty } from '../src/games/physics/eliminate-basic/logic.ts'
 import type { GameRecord } from '../src/games/physics/eliminate-basic/records.ts'
 import type { PhysicsReplayBoard, PhysicsReplayDetail } from '../src/types/physicsReplay.ts'
-import type { Env } from '../worker/platform.ts'
+import type { Env, ExecutionContext } from '../worker/platform.ts'
 
 function record(costIndex = 0, difficulty: Difficulty = 'normal'): GameRecord {
   const now = Date.now() - 1000
@@ -38,16 +39,170 @@ async function fixture() {
     return { id, token, csrf, authenticatedAt: now, reauth: await tabAuthenticationProof(await hash(token), now) }
   }
   type User = Awaited<ReturnType<typeof player>>
-  const request = async (path: string, user?: User, input?: unknown, extra?: Record<string, string>) => app.fetch(new Request(env.PUBLIC_ORIGIN + path, {
+  const request = async (path: string, user?: User, input?: unknown, extra?: Record<string, string>, context?: ExecutionContext) => app.fetch(new Request(env.PUBLIC_ORIGIN + path, {
     method: input === undefined ? 'GET' : 'POST', headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json',
       ...(user ? { Cookie: `${cookieName(env)}=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}), ...extra },
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
-  }), env)
+  }), env, context)
   const upload = async (user: User, value = record()) => request('/api/v1/physics-replays', user, { record: value, versionKey: await physicsVersionKey(value.gameId) })
   const board = async (gameId = 'physics-eliminate-basic', difficulty = 'normal') => (await (await request('/api/v1/physics-replays?' + new URLSearchParams({ gameId, difficulty }))).json()) as PhysicsReplayBoard
   const detail = async (id: string) => (await (await request(`/api/v1/physics-replays/${id}`)).json()) as PhysicsReplayDetail
   return { db, env, app, player, request, upload, board, detail }
 }
+
+const announcementEvents = (f: Awaited<ReturnType<typeof fixture>>) => f.db.database.prepare('SELECT * FROM discord_record_events ORDER BY sequence').all()
+function enableReplayAnnouncements(f: Awaited<ReturnType<typeof fixture>>, delivery = false) {
+  f.env.RECORD_ANNOUNCEMENTS_ENABLED = 'true'
+  if (delivery) {
+    f.env.DISCORD_RECORD_WEBHOOK_ID = '111111111111111111'
+    f.env.DISCORD_RECORD_WEBHOOK_URL = 'https://discord.com/api/webhooks/111111111111111111/synthetic-test-token'
+  }
+}
+
+test('Eliminate announces fresh Unverified numerical records across all games and difficulties, including self improvements but never ties or first scores', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  enableReplayAnnouncements(f)
+  for (const game of physicsReplayGames) for (const mode of ['normal', 'hard', 'pieman'] as const) {
+    const owner = await f.player(), other = await f.player()
+    const before = announcementEvents(f).length
+    const first = gameRecord(game, mode, 2)
+    assert.equal((await f.upload(owner, first)).status, 200)
+    assert.equal(announcementEvents(f).length, before)
+    const improvement = gameRecord(game, mode, 1)
+    assert.equal((await f.upload(owner, improvement)).status, 200)
+    assert.equal((await f.upload(owner, improvement)).status, 200)
+    assert.equal((await f.upload(other, gameRecord(game, mode, 1))).status, 200)
+    assert.equal((await f.upload(owner, gameRecord(game, mode, 0))).status, 200)
+    const events = announcementEvents(f).slice(before)
+    assert.deepEqual(events.map(e => [e.new_score, e.previous_score]), [[improvement.score, first.score], [improvement.score + 1, improvement.score]])
+    assert(events.every(e => e.game_id === game.metadata.id && e.difficulty_id === mode && e.state === 'pending'))
+    const row = (await f.board(game.metadata.id, mode)).entries[0]
+    assert.equal(row.validation, 'unverified')
+    assert.equal(f.db.database.prepare('SELECT announcement_verified FROM submissions WHERE id = ?').get(row.id)!.announcement_verified, 0, 'An announcement must not claim moderator verification')
+  }
+})
+
+test('concurrent Eliminate uploads and duplicate retries serialize record events with immutable prior highs', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  enableReplayAnnouncements(f)
+  const owner = await f.player(), other = await f.player()
+  await f.upload(owner, record(2))
+  const next = record(1), best = record(0)
+  const replies = await Promise.all([f.upload(owner, next), f.upload(other, record(1)), f.upload(owner, best), f.upload(owner, best)])
+  assert(replies.every(response => response.status === 200))
+  const events = announcementEvents(f)
+  assert(events.length >= 1 && events.length <= 2)
+  assert.equal(new Set(events.map(e => e.id)).size, events.length)
+  assert.equal(new Set(events.map(e => e.submission_id)).size, events.length)
+  assert.equal(events[0].previous_score, 72)
+  assert.equal(events.at(-1)!.new_score, 74)
+  assert(events.every((event, i) => Number(event.new_score) > Number(event.previous_score) && (!i || event.previous_score === events[i - 1].new_score)))
+})
+
+test('Eliminate retries do not backfill old records, and impure or rejected uploads never announce', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const user = await f.player()
+  await f.upload(user, record(2))
+  const old = record(1)
+  await f.upload(user, old)
+  enableReplayAnnouncements(f)
+  await f.upload(user, old)
+  assert.equal(announcementEvents(f).length, 0)
+  const forged = record(0); forged.score++
+  assert.equal((await f.upload(user, forged)).status, 400)
+  const impure = record(0); impure.impure = true
+  assert.equal((await f.upload(user, impure)).status, 200)
+  assert.equal(announcementEvents(f).length, 0)
+  assert.equal(f.db.database.prepare('SELECT announcement_checked FROM submissions WHERE client_run_id = ?').get(impure.runId)!.announcement_checked, 1)
+})
+
+test('Eliminate announcement comparisons exclude incompatible physics and include compatible ordinary-shot receipts', async t => {
+  for (const compatible of [false, true]) {
+    const f = await fixture(); t.after(() => f.db.close())
+    enableReplayAnnouncements(f)
+    const owner = await f.player(), other = await f.player()
+    const [current, ordinary] = await compatiblePhysicsVersions()
+    const previous = compatible ? 72 : 999
+    f.db.database.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,physics_version,announcement_checked)
+      VALUES ('prior','physics:prior',?,'prior-run','physics-eliminate-basic','normal',6,?,1,'{}','prior-hash',0,'accepted',?,1)`)
+      .run(other.id, previous, compatible ? ordinary : 'incompatible-level')
+    const value = record(1)
+    assert.equal((await f.upload(owner, value)).status, 200)
+    assert.equal(announcementEvents(f).length, compatible ? 1 : 0)
+    if (compatible) {
+      assert.equal(announcementEvents(f)[0].previous_score, 72)
+      assert.equal(f.db.database.prepare('SELECT physics_version FROM profile_scoring WHERE game_id = ?').get(value.gameId)!.physics_version, current)
+    } else {
+      assert.equal((await f.upload(owner, record(0))).status, 200)
+      assert.equal(announcementEvents(f)[0].previous_score, 73)
+    }
+  }
+})
+
+test('Eliminate receipt and announcement creation roll back together on an outbox failure', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  enableReplayAnnouncements(f)
+  const user = await f.player()
+  await f.upload(user, record(2))
+  f.db.database.exec("CREATE TRIGGER fail_outbox BEFORE INSERT ON discord_record_events BEGIN SELECT RAISE(ABORT, 'Synthetic outbox failure'); END")
+  const next = record(1)
+  assert.equal((await f.upload(user, next)).status, 503)
+  assert.equal(f.db.database.prepare('SELECT id FROM submissions WHERE client_run_id = ?').get(next.runId), undefined)
+  assert.equal((await f.board()).entries[0].points, 72)
+  assert.equal(announcementEvents(f).length, 0)
+})
+
+test('Eliminate delivery accepts Unverified clears, retries rate limits and cancels invalidated or outdated records', async t => {
+  for (const outcome of ['rate-limit', 'invalidated', 'old-version', 'catalog-mismatch']) {
+    const f = await fixture(); t.after(() => f.db.close())
+    enableReplayAnnouncements(f, true)
+    const user = await f.player()
+    await f.upload(user, record(2))
+    await f.upload(user, record(1))
+    const event = announcementEvents(f)[0]
+    if (outcome === 'invalidated') await f.db.prepare("UPDATE submissions SET review_status = 'rejected' WHERE id = ?").bind(event.submission_id).run()
+    if (outcome === 'old-version') await f.db.prepare("UPDATE profile_scoring SET physics_version = 'future-level' WHERE game_id = 'physics-eliminate-basic'").run()
+    if (outcome === 'catalog-mismatch') {
+      const current = await physicsVersionKey()
+      f.db.database.prepare('INSERT INTO physics_compatible_versions VALUES (?, ?, ?)').run('physics-eliminate-basic', current, 'a'.repeat(64))
+      f.db.database.prepare('UPDATE profile_scoring SET physics_version = ? WHERE game_id = ?').run('a'.repeat(64), 'physics-eliminate-basic')
+    }
+    let calls = 0
+    await deliverAnnouncements(f.env, async () => { calls++; return Response.json({ retry_after: 1 }, { status: 429 }) }, () => 1000)
+    assert.equal(calls, outcome === 'rate-limit' ? 1 : 0)
+    assert.equal(announcementEvents(f)[0].state, outcome === 'rate-limit' ? 'pending' : 'cancelled')
+    if (outcome === 'rate-limit') {
+      await deliverAnnouncements(f.env, async (_, input) => {
+        const body = JSON.parse(String(input?.body))
+        assert.equal(body.embeds[0].fields[0].value, 'Eliminate Basic · Normal')
+        assert(body.embeds[0].url.includes('gameId=physics-eliminate-basic'))
+        return Response.json({ id: '123' })
+      }, () => 3000)
+      assert.equal(announcementEvents(f)[0].state, 'sent')
+    }
+  }
+})
+
+test('Eliminate upload dispatches Discord in waitUntil after commit without waiting for delivery', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  enableReplayAnnouncements(f, true)
+  const user = await f.player()
+  await f.upload(user, record(2))
+  let release!: (response: Response) => void
+  let started!: () => void
+  const sending = new Promise<void>(resolve => { started = resolve })
+  t.mock.method(globalThis, 'fetch', async () => { started(); return new Promise<Response>(resolve => { release = resolve }) })
+  const pending: Promise<unknown>[] = []
+  const value = record(1)
+  const reply = await f.request('/api/v1/physics-replays', user, { record: value, versionKey: await physicsVersionKey() }, undefined, { waitUntil: promise => pending.push(promise) })
+  assert.equal(reply.status, 200)
+  assert.equal(pending.length, 1)
+  await sending
+  assert.equal(f.db.database.prepare('SELECT review_status FROM submissions WHERE client_run_id = ?').get(value.runId)!.review_status, 'accepted')
+  release(Response.json({ id: '123' }))
+  await Promise.all(pending)
+  assert.equal(announcementEvents(f)[0].state, 'sent')
+})
 
 test('migration adds only bounded replay storage and preserves all existing tables and records', t => {
   const db = new LocalDatabase()

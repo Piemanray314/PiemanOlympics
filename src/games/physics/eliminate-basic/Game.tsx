@@ -44,6 +44,7 @@ export default function Game() {
   const [saved, setSaved] = useState(() => loadArchive(storage))
   const [saveMessage, setSaveMessage] = useState('')
   const [replayMessage, setReplayMessage] = useState('')
+  const [globalReplayMessage, setGlobalReplayMessage] = useState('')
   const canvas = useRef<HTMLCanvasElement>(null)
   const session = useRef<Session | null>(null)
   const playback = useRef<{ player: Playback; record: GameRecord; global?: PhysicsReplayDetail; moderatorId: string | null; reported: boolean } | null>(null)
@@ -137,6 +138,7 @@ export default function Game() {
     persist(session.current)
     setHud({ cost: 0, remaining: simulation.remaining, shots: 0 })
     setReplayMessage('')
+    setGlobalReplayMessage('')
   }
   const menu = useCallback(() => {
     replayRequest.current++
@@ -146,6 +148,7 @@ export default function Game() {
     playback.current?.player.free()
     playback.current = null
     setReplayMessage('')
+    setGlobalReplayMessage('')
     movePhase('title')
   }, [finish, movePhase])
   useEffect(() => {
@@ -251,8 +254,9 @@ export default function Game() {
             persist(session.current!)
           }
         } catch (error) {
+          const setMessage = playback.current?.global ? setGlobalReplayMessage : setReplayMessage
           menu()
-          setReplayMessage(error instanceof Error ? error.message : 'Replay failed.')
+          setMessage(error instanceof Error ? error.message : 'Replay failed.')
           return
         }
       } else last = 0
@@ -291,8 +295,9 @@ export default function Game() {
     setTimeout(() => URL.revokeObjectURL(url), 0)
   }
   const viewReplay = (record: GameRecord, global?: PhysicsReplayDetail) => {
-    if (!canViewReplay(phaseRef.current) || playback.current) { setReplayMessage(REPLAY_WARNING); return }
-    if (!ready) { setReplayMessage('Physics is still loading. Try again shortly.'); return }
+    const setMessage = global ? setGlobalReplayMessage : setReplayMessage
+    if (!canViewReplay(phaseRef.current) || playback.current) { setMessage(REPLAY_WARNING); return }
+    if (!ready) { setMessage('Physics is still loading. Try again shortly.'); return }
     try {
       if (!validateRecord(record)) throw new ReplayInputError('Replay inputs are invalid.')
       if (record.details.engineVersion !== ENGINE_VERSION || (record.details.physicsRevision ?? 1) !== PHYSICS_REVISION) throw Error('Old version: this attempt needs its original physics engine to replay.')
@@ -300,25 +305,26 @@ export default function Game() {
       session.current?.simulation.free()
       playback.current = { player, record, global, moderatorId, reported: false }
       setHud({ cost: player.simulation.totalCost, remaining: player.simulation.remaining, shots: player.shotsPlayed })
-      setReplayMessage('')
+      setMessage('')
       movePhase('replay')
     } catch (error) {
       if (error instanceof ReplayInputError && global) void validateReplay(global, false, moderatorId)
-      setReplayMessage(error instanceof Error ? error.message : 'Replay failed.')
+      setMessage(error instanceof Error ? error.message : 'Replay failed.')
     }
   }
   const viewGlobalReplay = async (entry: PhysicsReplayEntry) => {
-    if (!canViewReplay(phaseRef.current) || playback.current || replayLoading.current) { setReplayMessage(REPLAY_WARNING); return }
+    if (!canViewReplay(phaseRef.current) || playback.current || replayLoading.current) { setGlobalReplayMessage(REPLAY_WARNING); return }
+    setGlobalReplayMessage('')
     const request = ++replayRequest.current
     replayLoading.current = true
     try {
       const detail = await loadReplay(entry.id)
       if (!alive.current || request !== replayRequest.current) return
-      if (!canViewReplay(phaseRef.current)) { setReplayMessage(REPLAY_WARNING); return }
+      if (!canViewReplay(phaseRef.current)) { setGlobalReplayMessage(REPLAY_WARNING); return }
       if (!validateRecord(detail.record) || detail.record.score !== detail.entry.points || recordCost(detail.record) !== detail.entry.cost) { void validateReplay(detail, false, moderatorId); throw Error('Replay inputs or points are invalid.') }
       if (!detail.entry.oldVersion && !currentRecord(detail.record)) throw Error('Physics or level updated. Refresh to view this replay.')
       viewReplay(detail.record, detail)
-    } catch (error) { if (alive.current && request === replayRequest.current) setReplayMessage(error instanceof Error ? error.message : 'Replay could not load.') }
+    } catch (error) { if (alive.current && request === replayRequest.current) setGlobalReplayMessage(error instanceof Error ? error.message : 'Replay could not load.') }
     finally { if (request === replayRequest.current) replayLoading.current = false }
   }
   return <GameLayout title={metadata.name} onMenu={phase === 'replay' ? undefined : menu}
@@ -326,7 +332,7 @@ export default function Game() {
     personalRecords={<PhysicsPersonalLeaderboard records={saved.records.filter(r => r.difficultyId === difficulty && r.scoringVersion >= 5)} mode={difficulties[difficulty].name}
       unavailable={!saved.available} recordPoints={recordPoints} recordCost={recordCost} currentRecord={currentRecord} onExport={exportRuns} message={replayMessage}
       onPlay={r => { if (replayLoading.current) setReplayMessage(REPLAY_WARNING); else viewReplay(r) }} />}
-    onlineLeaderboard={<PhysicsGlobalLeaderboard board={globalBoard} mode={difficulties[difficulty].name} message={globalMessage} onPlay={entry => { void viewGlobalReplay(entry) }} />}>
+    onlineLeaderboard={<PhysicsGlobalLeaderboard board={globalBoard} mode={difficulties[difficulty].name} message={globalReplayMessage || globalMessage} onPlay={entry => { void viewGlobalReplay(entry) }} />}>
     <QuickRetryStart onPlay={start} />
     <div className="physics-surface eliminate-surface" data-phase={phase} onPointerDownCapture={event => { if (event.target !== canvas.current) suppressClick.current = false }} onKeyDownCapture={() => { suppressClick.current = false }} onClickCapture={event => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation() } }}>
       {phase === 'title' && <div className="physics-menu"><h2>{metadata.name}</h2><div className="physics-difficulties">{(Object.keys(difficulties) as Difficulty[]).map(mode => <button key={mode} className="game-button" aria-pressed={difficulty === mode} onClick={() => {
