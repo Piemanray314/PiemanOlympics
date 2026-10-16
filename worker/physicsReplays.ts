@@ -12,6 +12,13 @@ import type { GameRecord } from '../src/games/physics/shared/eliminateRecords.ts
 
 export const physicsReplaysEnabled = (env: Env) => env.APP_ENV === 'staging' || env.APP_ENV === 'production' || env.APP_ENV === 'local' && env.LOCAL_DEVELOPMENT === 'true'
 export const physicsVersionKey = (gameId: string = defaultPhysicsGameId) => hash(physicsReplayGame(gameId).currentVersion())
+export async function compatiblePhysicsVersions(gameId: string = defaultPhysicsGameId) {
+  const current = physicsReplayGame(gameId).currentVersion()
+  const ordinary = JSON.parse(current)
+  for (const setup of ordinary.setups) delete setup.settings.explosionModel
+  return [await hash(current), await hash(canonical(ordinary))]
+}
+const versionSlots = '?, ?'
 const week = 7 * 86400000
 export const replayDeletedSql = (alias = 'r') => `EXISTS(SELECT 1 FROM moderation_actions rd WHERE rd.id = 'physics-replay:' || ${alias}.id AND rd.action = 'delete-replay-state')`
 const order = "(r.validation = 'invalidated'), r.points DESC, r.cost, r.completed_at, r.client_run_id, r.id"
@@ -30,11 +37,12 @@ export async function markOldPhysicsReplays(env: Env, now: number, gameId?: stri
   if (!physicsReplaysEnabled(env)) return
   // Never reset an existing expiry, including after a code rollback.
   for (const game of gameId ? [physicsReplayGame(gameId)] : physicsReplayGames) {
-    const version = await physicsVersionKey(game.metadata.id)
+    const versions = await compatiblePhysicsVersions(game.metadata.id)
+    const version = versions[0]
     await env.DB.prepare('UPDATE profile_scoring SET physics_version = ?, scoring_version = ? WHERE game_id = ? AND (physics_version IS NOT ? OR scoring_version != ?)')
       .bind(version, game.metadata.scoringVersion, game.metadata.id, version, game.metadata.scoringVersion).run()
-    await env.DB.prepare('UPDATE physics_replays SET old_since = ? WHERE game_id = ? AND version_key != ? AND old_since IS NULL')
-      .bind(now, game.metadata.id, version).run()
+    await env.DB.prepare(`UPDATE physics_replays SET old_since = ? WHERE game_id = ? AND version_key NOT IN (${versionSlots}) AND old_since IS NULL`)
+      .bind(now, game.metadata.id, ...versions).run()
   }
 }
 export async function prunePhysicsReplays(env: Env, now: number) {
@@ -48,22 +56,26 @@ export async function physicsReplayBoard(env: Env, difficulty: string, now: numb
   assert(['normal', 'hard', 'pieman'].includes(difficulty), 400, 'Invalid difficulty')
   await markOldPhysicsReplays(env, now, metadata.id)
   const version = await physicsVersionKey(metadata.id)
+  const versions = await compatiblePhysicsVersions(metadata.id)
   const select = `SELECT r.*, n.username, p.avatar_url, CAST(n.account_number AS TEXT) account_number FROM physics_replays r ${visible}
     AND r.game_id = ? AND r.difficulty_id = ?`
   const [current, old] = await Promise.all([
-    env.DB.prepare(`${select} AND r.version_key = ? AND r.old_since IS NULL ORDER BY ${order} LIMIT 10`).bind(metadata.id, difficulty, version).all<Row>(),
-    env.DB.prepare(`${select} AND (r.version_key != ? OR r.old_since IS NOT NULL) AND (r.old_since IS NULL OR r.old_since > ?) ORDER BY r.accepted_at DESC LIMIT 30`)
-      .bind(metadata.id, difficulty, version, now - week).all<Row>(),
+    env.DB.prepare(`SELECT * FROM (SELECT r.*, n.username, p.avatar_url, CAST(n.account_number AS TEXT) account_number,
+      ROW_NUMBER() OVER(PARTITION BY r.player_id ORDER BY ${order}) player_position FROM physics_replays r ${visible}
+      AND r.game_id = ? AND r.difficulty_id = ? AND r.version_key IN (${versionSlots}) AND r.old_since IS NULL) r
+      WHERE player_position = 1 ORDER BY ${order} LIMIT 10`).bind(metadata.id, difficulty, ...versions).all<Row>(),
+    env.DB.prepare(`${select} AND (r.version_key NOT IN (${versionSlots}) OR r.old_since IS NOT NULL) AND (r.old_since IS NULL OR r.old_since > ?) ORDER BY r.accepted_at DESC LIMIT 30`)
+      .bind(metadata.id, difficulty, ...versions, now - week).all<Row>(),
   ])
-  return { gameId: metadata.id, entries: current.results.map(row => entry(row, version)), oldEntries: old.results.map(row => ({ ...entry(row, version), oldVersion: true })), versionKey: version }
+  return { gameId: metadata.id, entries: current.results.map(row => ({ ...entry(row, version), oldVersion: false })), oldEntries: old.results.map(row => ({ ...entry(row, version), oldVersion: true })), versionKey: version }
 }
 export async function physicsReplayDetail(env: Env, id: string, now: number) {
   enabled(env)
   const row = await env.DB.prepare(`SELECT r.*, n.username, p.avatar_url, CAST(n.account_number AS TEXT) account_number FROM physics_replays r ${visible}
     AND r.id = ? AND (r.old_since IS NULL OR r.old_since > ?)`).bind(id, now - week).first<Row>()
   assert(row, 404, 'Replay unavailable')
-  const version = await physicsVersionKey(row.game_id)
-  return { entry: { ...entry(row, version), oldVersion: row.old_since !== null || row.version_key !== version }, record: JSON.parse(row.record_json), payloadHash: row.payload_hash, versionKey: row.version_key }
+  const versions = await compatiblePhysicsVersions(row.game_id)
+  return { entry: { ...entry(row, versions[0]), oldVersion: row.old_since !== null || !versions.includes(row.version_key) }, record: JSON.parse(row.record_json), payloadHash: row.payload_hash, versionKey: row.version_key }
 }
 export async function submitPhysicsReplay(env: Env, current: Session, input: Record<string, unknown>, now: number) {
   enabled(env)
@@ -92,6 +104,7 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
   assert(text.length <= 60000, 413, 'Replay is too large to upload. Its local record is preserved.')
   const payloadHash = await hash(text)
   const version = String(input.versionKey)
+  const versions = await compatiblePhysicsVersions(metadata.id)
   await markOldPhysicsReplays(env, now, metadata.id)
   const receipt = await env.DB.prepare('SELECT id, payload_hash FROM submissions WHERE player_id = ? AND client_run_id = ?')
     .bind(current.player_id, record.runId).first<{ id: string; payload_hash: string }>()
@@ -123,9 +136,11 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
       WHERE physics_replays.client_run_id != excluded.client_run_id AND (${replayDeletedSql('physics_replays')} OR physics_replays.validation = 'invalidated' OR physics_replays.old_since IS NOT NULL
         OR excluded.points > physics_replays.points OR excluded.points = physics_replays.points AND excluded.cost < physics_replays.cost)`)
       .bind(id, current.player_id, metadata.id, record.difficultyId, version, record.runId, record.score, recordCost(record), record.completedAt, now, text, payloadHash, ...receiptBindings),
-    env.DB.prepare(`DELETE FROM physics_replays WHERE game_id = ? AND difficulty_id = ? AND version_key = ? AND id NOT IN
-      (SELECT r.id FROM physics_replays r WHERE r.game_id = ? AND r.difficulty_id = ? AND r.version_key = ? ORDER BY ${replayDeletedSql()}, ${order} LIMIT 10) AND ${receiptGuard}`)
-      .bind(metadata.id, record.difficultyId, version, metadata.id, record.difficultyId, version, ...receiptBindings),
+    env.DB.prepare(`DELETE FROM physics_replays WHERE game_id = ? AND difficulty_id = ? AND version_key IN (${versionSlots}) AND id NOT IN
+      (SELECT r.id FROM (SELECT r.*, ROW_NUMBER() OVER(PARTITION BY r.player_id ORDER BY ${replayDeletedSql()}, ${order}) player_position
+        FROM physics_replays r WHERE r.game_id = ? AND r.difficulty_id = ? AND r.version_key IN (${versionSlots})) r
+        WHERE player_position = 1 ORDER BY ${replayDeletedSql()}, ${order} LIMIT 10) AND ${receiptGuard}`)
+      .bind(metadata.id, record.difficultyId, ...versions, metadata.id, record.difficultyId, ...versions, ...receiptBindings),
   ])
   const session = await env.DB.prepare(`SELECT 1 AS eligible WHERE ${eligible}`).bind(...bindings).first()
   assert(session, 403, 'Account settings changed. Replay was not uploaded.')
