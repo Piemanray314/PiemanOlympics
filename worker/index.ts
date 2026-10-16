@@ -12,7 +12,7 @@ import { librarySummary } from './library.ts'
 import { activity } from './activity.ts'
 import { flagsClearedSql, flagStateActions } from './moderationFlags.ts'
 import { onlineGames } from './games.ts'
-import { moderatorWriteGuard } from './moderators.ts'
+import { defaultModerationReason, moderatorWriteGuard } from './moderators.ts'
 import { AUTHORIZATION_READY_MS, AUTHORIZATION_VERSION, RUN_COMPLETION_MS } from '../src/data/rankedAuthorization.ts'
 import { minimumRunDuration } from './runDuration.ts'
 import { physicsReplayBoard, physicsReplayDetail, prunePhysicsReplays, submitPhysicsReplay, validatePhysicsReplay } from './physicsReplays.ts'
@@ -69,7 +69,7 @@ export function createWorker(providers?: Record<string, Provider>) {
           if (url.pathname === '/api/v1/me') {
             const identities = current ? (await env.DB.prepare('SELECT provider_key AS provider FROM player_identities WHERE player_id = ?').bind(current.player_id).all()).results : []
             return json({ player: current ? { ...await playerProfile(env, current.player_id, true), moderator: !!current.moderator } : null,
-              csrfToken: current?.csrf_token ?? null, identities, submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
+              csrfToken: current?.csrf_token ?? null, identities, moderationDefaultReason: defaultModerationReason(current, env), submissionsEnabled: env.SUBMISSIONS_ENABLED === 'true', discordConfigured: !!(providers?.discord || (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET)) })
           }
           if (url.pathname === '/api/v1/physics-replays') return json(await physicsReplayBoard(env, url.searchParams.get('difficulty') ?? 'normal', now, url.searchParams.get('gameId') ?? undefined))
           const physicsReplay = /^\/api\/v1\/physics-replays\/([a-f0-9-]{36})$/.exec(url.pathname)
@@ -174,10 +174,12 @@ export function createWorker(providers?: Record<string, Provider>) {
           requireReauthentication(current)
           await rateLimit(env, `moderate:${current.player_id}`, 60, now)
           const input = await body(request)
-          assert(typeof input.reason === 'string' && input.reason.trim().length > 0 && input.reason.length <= 300, 400, 'A short moderation reason is required')
+          const reason = input.reason === undefined || typeof input.reason === 'string' && !input.reason.trim()
+            ? defaultModerationReason(current, env) ?? '' : input.reason
+          assert(typeof reason === 'string' && reason.trim().length > 0 && reason.length <= 300, 400, 'A short moderation reason is required')
           const target = String(input.id ?? '')
           const action = String(input.action ?? '')
-          if (url.pathname === '/api/v1/admin/physics-replays') return json(await moderateReplay(env, current, input, input.reason.trim(), now))
+          if (url.pathname === '/api/v1/admin/physics-replays') return json(await moderateReplay(env, current, input, reason.trim(), now))
           if (url.pathname === '/api/v1/admin/submissions') {
             if (action === 'delete-score') assert(input.confirm === 'delete-score', 400, 'Confirm score deletion')
             const statuses: Record<string, string> = { approve: 'accepted', reject: 'rejected', 'delete-score': 'rejected', hide: 'hidden', reinstate: 'accepted' }
@@ -191,7 +193,7 @@ export function createWorker(providers?: Record<string, Provider>) {
             const guard = moderatorWriteGuard(current, env, writtenAt)
             const audit = env.DB.prepare(`INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at)
               SELECT ?, ?, s.player_id, s.id, ?, ?, ? FROM submissions s WHERE s.id = ? AND ${guard.sql}`)
-              .bind(crypto.randomUUID(), current.player_id, action, input.reason.trim(), writtenAt, target, ...guard.bindings)
+              .bind(crypto.randomUUID(), current.player_id, action, reason.trim(), writtenAt, target, ...guard.bindings)
             const statements = [audit]
             if (flags) statements.push(env.DB.prepare(`INSERT INTO moderation_actions(id, actor_id, target_player_id, submission_id, action, reason, created_at)
               SELECT ?, NULL, s.player_id, s.id, ?, 'Tag display state', MAX(?, COALESCE((SELECT MAX(a.created_at) + 1
@@ -214,7 +216,7 @@ export function createWorker(providers?: Record<string, Provider>) {
             const [recorded] = await env.DB.batch([
               env.DB.prepare(`INSERT INTO moderation_actions(id, actor_id, target_player_id, action, reason, created_at)
                 SELECT ?, ?, p.id, ?, ?, ? FROM players p WHERE p.id = ? AND ${guard.sql}`)
-                .bind(crypto.randomUUID(), current.player_id, action, input.reason.trim(), writtenAt, target, ...guard.bindings),
+                .bind(crypto.randomUUID(), current.player_id, action, reason.trim(), writtenAt, target, ...guard.bindings),
               env.DB.prepare(`UPDATE players SET ${column} = ? WHERE id = ? AND ${guard.sql}`).bind(value, target, ...guard.bindings),
               env.DB.prepare(`DELETE FROM sessions WHERE player_id = ? AND ? = ? AND ${guard.sql}`).bind(target, action, 'suspend', ...guard.bindings),
             ]) as { meta: { changes: number } }[]

@@ -29,6 +29,9 @@ export function ModerationPanel() {
   const [busy, setBusy] = useState(false)
   const actionController = useRef<AbortController | null>(null)
   const acting = useRef(false)
+  const playerPanel = useRef<HTMLDetailsElement | null>(null)
+  const playerInput = useRef<HTMLInputElement | null>(null)
+  const effectiveReason = reason.trim() || account.moderationDefaultReason || ''
   const key = `${account.player?.id}:${status}:${flag}:${game}:${cursor}:${version}:${submissionId}`
   useEffect(() => {
     const controller = new AbortController()
@@ -60,7 +63,7 @@ export function ModerationPanel() {
     finally { acting.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
   async function act(path: string, id: string, action: string, extra: { payloadHash?: string } = {}) {
-    if (acting.current || !reason.trim()) return
+    if (acting.current || !effectiveReason) return
     acting.current = true
     const controller = new AbortController()
     actionController.current = controller
@@ -68,7 +71,7 @@ export function ModerationPanel() {
     setMessage('')
     setSuccessMessage('')
     try {
-      await store.write(path, 'POST', { id, action, reason, ...extra, ...(['delete-score', 'delete-replay'].includes(action) ? { confirm: action } : {}) }, controller.signal)
+      await store.write(path, 'POST', { id, action, reason: effectiveReason, ...extra, ...(['delete-score', 'delete-replay'].includes(action) ? { confirm: action } : {}) }, controller.signal)
       if (controller.signal.aborted) return
       setConfirm(null)
       setVersion(value => value + 1)
@@ -79,7 +82,12 @@ export function ModerationPanel() {
     finally { acting.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
   function filter(change: () => void) { change(); setCursor('0'); setConfirm(null); setMessage(''); setSuccessMessage('') }
-  const validReason = reason.trim().length > 0
+  function selectPlayer(id: string) {
+    setTargetPlayer(id)
+    if (playerPanel.current) playerPanel.current.open = true
+    playerInput.current?.focus()
+  }
+  const validReason = effectiveReason.length > 0
   return <div className="moderation-panel">
     <p>Review flagged runs, remove scores from online rankings, or mark their tags clean. Browser records are independent. Every change requires a reason and is audited.</p>
     <p className="moderation-tags">Discord authentication lasts for this tab. Refreshing keeps it; closing the tab or signing out ends it.</p>
@@ -100,7 +108,8 @@ export function ModerationPanel() {
         <option value="">All games</option>{gameRegistry.filter(game => game.status === 'available' && !game.localOnly).map(game => <option key={game.id} value={game.id}>{game.category} — {game.name}</option>)}
       </select></label>
     </div>
-    <label>Reason for change<input value={reason} maxLength={300} disabled={busy} onChange={event => setReason(event.target.value)} placeholder="Why is this action appropriate?" /></label>
+    <label>Reason for change<input value={reason} maxLength={300} disabled={busy} onChange={event => setReason(event.target.value)} placeholder={account.moderationDefaultReason ?? 'Why is this action appropriate?'} aria-describedby="moderation-reason-help" /></label>
+    <p id="moderation-reason-help" className="moderation-tags">{account.moderationDefaultReason ? `Optional for your account. Leave blank to use “${account.moderationDefaultReason}”.` : 'Enter a reason to enable moderation changes.'}</p>
     <div className="online-actions"><button type="button" className="game-button" disabled={busy} onClick={() => { setConfirm(null); setVersion(value => value + 1); setMessage(''); setSuccessMessage('') }}>Refresh</button>
       <button type="button" className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void reauthenticate()}>Reauthenticate with Discord</button></div>
     {message && <p role="status">{message}</p>}
@@ -120,7 +129,7 @@ export function ModerationPanel() {
           {row.review_status === 'pending-review' && <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, 'approve')}>Approve score</button>}
           {['rejected', 'hidden'].includes(row.review_status) && <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, 'reinstate')}>Restore score</button>}
           {(originalFlags.length > 0 || row.moderation_flag) && <button type="button" className="game-button" disabled={busy || !validReason} onClick={() => void act('/api/v1/admin/submissions', row.id, row.flags_cleared ? 'restore-flags' : 'mark-clean')}>{row.flags_cleared ? 'Restore tags' : 'Mark clean'}</button>}
-          <button type="button" className="game-button" disabled={busy} onClick={() => setTargetPlayer(row.player_id)}>Select player</button>
+          <button type="button" className="game-button" disabled={busy} onClick={() => selectPlayer(row.player_id)}>Select player</button>
         </div>
         {confirm === row.id && <div className="moderation-confirm" role="group" aria-label="Confirm score deletion">
           <p>Delete {row.display_name}’s {score}-point {game?.name ?? row.game_id} ({row.difficulty_id}) score from online rankings and totals? The original record is retained and can be restored.</p>
@@ -138,7 +147,7 @@ export function ModerationPanel() {
       <div className="online-actions">
         {row.deleted ? <button type="button" className="game-button" disabled={busy || !validReason || row.expired} onClick={() => void act('/api/v1/admin/physics-replays', row.id, 'restore-replay', { payloadHash: row.payload_hash })}>Restore replay</button>
           : <button type="button" className="game-button" disabled={busy} onClick={() => setConfirm(`replay:${row.id}`)}>Delete replay…</button>}
-        <button type="button" className="game-button" disabled={busy} onClick={() => setTargetPlayer(row.player_id)}>Select player</button>
+        <button type="button" className="game-button" disabled={busy} onClick={() => selectPlayer(row.player_id)}>Select player</button>
       </div>
       {confirm === `replay:${row.id}` && <div className="moderation-confirm" role="group" aria-label="Confirm replay deletion">
         <p>Delete {row.display_name}’s {row.points}-point Eliminate Basic ({row.difficulty_id}) replay from the global board? The original replay can be restored while retained.</p>
@@ -155,11 +164,11 @@ export function ModerationPanel() {
       <p>These negative or above-maximum attempts were rejected before saving a score.</p>
       {attempts?.key === key && (attempts.rows.length === 0 ? <p>No rejected score attempts.</p> : attempts.rows.map(attempt => <article className="moderation-record" key={attempt.id}>
         <p>{attempt.display_name ?? attempt.target_player_id} - {new Date(attempt.created_at).toLocaleString()}</p><pre>{JSON.stringify(JSON.parse(attempt.reason), null, 2)}</pre>
-        <button type="button" className="game-button" disabled={busy} onClick={() => setTargetPlayer(attempt.target_player_id)}>Select player</button>
+        <button type="button" className="game-button" disabled={busy} onClick={() => selectPlayer(attempt.target_player_id)}>Select player</button>
       </article>))}
     </details>
-    <details><summary>Player moderation</summary>
-      <label>Player ID<input value={targetPlayer} disabled={busy} onChange={event => setTargetPlayer(event.target.value)} /></label>
+    <details ref={playerPanel}><summary>Player moderation</summary>
+      <label>Player ID<input ref={playerInput} value={targetPlayer} disabled={busy} onChange={event => setTargetPlayer(event.target.value)} /></label>
       <div className="online-actions">{['suspend', 'reinstate', 'suppress-profile', 'restore-profile'].map(action => <button type="button" className="game-button" key={action} disabled={busy || !validReason || !targetPlayer} onClick={() => void act('/api/v1/admin/players', targetPlayer, action)}>{action}</button>)}</div>
     </details>
   </div>

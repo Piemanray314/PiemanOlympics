@@ -23,6 +23,11 @@ export function moderatorForAccount(playerId: string, discordSubject: string | n
   return expected !== null && expected === discordSubject
 }
 
+export function defaultModerationReason(current: Session | null, env: Env): string | null {
+  return current?.moderator && current.status === 'active' && moderatorSubject(current.player_id, env) === ownerDiscord
+    ? 'Decided by Piemanray314' : null
+}
+
 export function moderatorWriteGuard(current: Session, env: Env, now: number) {
   const subject = moderatorSubject(current.player_id, env)
   assert(subject, 403, 'Moderator access required')
