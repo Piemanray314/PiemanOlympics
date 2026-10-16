@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { useQuickRetryStart } from '../../../components/quickRetryContext.ts'
 import { GameHud } from '../../../components/GameHud'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { saveMessages } from '../../../components/gameMessages'
@@ -19,6 +20,7 @@ export function AimMenu({ title, difficulty, descriptions, maxPoints, instructio
   title: string; difficulty: Difficulty; descriptions: Record<Difficulty, string>; maxPoints: number; instructions: ReactNode
   onDifficulty: (difficulty: Difficulty) => void; onPlay: () => void
 }) {
+  useQuickRetryStart(onPlay)
   return <div className="aim-menu"><h2>{title}</h2>
     <div className="aim-difficulties" aria-label="Difficulty">{(Object.keys(difficultyNames) as Difficulty[]).map(mode =>
       <button type="button" className="game-button" key={mode} aria-pressed={mode === difficulty} onClick={() => onDifficulty(mode)}>{difficultyNames[mode]}</button>)}</div>

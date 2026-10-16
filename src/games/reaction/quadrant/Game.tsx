@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'rea
 import { saveMessages } from '../../../components/gameMessages'
 import { GameHud } from '../../../components/GameHud'
 import { GameLayout } from '../../../components/GameLayout'
+import { QuickRetryStart } from '../../../components/QuickRetryStart.tsx'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { createRunId, loadGameRecords, personalTopTen, saveGameRecord } from '../../../data/gameRecords.ts'
 import type { SaveOutcome } from '../../../types/records.ts'
@@ -141,6 +142,7 @@ export default function Game() {
     <GameLayout title={metadata.name} onMenu={() => dispatch({ type: 'menu' })}
       personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={mode.name} unavailable={!stored.available} />}
       onlineLeaderboard={<OnlineLeaderboard />}>
+      <QuickRetryStart onPlay={() => beginRound('start')} />
       <div ref={surface} className="reaction-game reaction-quadrant-surface" data-phase={state.phase} tabIndex={-1}
         aria-label="Reaction Quadrant play area"
         onPointerDown={pointerDown} onPointerUp={pointerUp}

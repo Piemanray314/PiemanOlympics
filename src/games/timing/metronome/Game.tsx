@@ -63,7 +63,7 @@ export default function Game() {
     <TimingSurface phase={state.phase} label="Metronome timing play area" onInput={() => dispatch({ type: 'input', now: performance.now() })}
       pulse={state.elapsedMs - state.pulseAt < 120 && ['warmup', 'active'].includes(state.phase)}>
       {state.phase === 'title' && <TimingMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={maxPoints[state.difficulty]}
-        onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={() => void play()}
+        onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={() => void play()} prepareRetry={() => audio.current?.ensureReady()}
         instructions={<><p>Listen to the beat, then tap 20 times after the countdown.</p>{state.difficulty === 'pieman' && <p>The metronome fades away. Keep the rhythm.</p>}</>} />}
       {state.phase === 'preparing' && <p role="status">Preparing audio…</p>}
       {(state.phase === 'warmup' || state.phase === 'active') && <>

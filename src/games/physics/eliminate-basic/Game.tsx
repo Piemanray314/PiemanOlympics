@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { QuickRetryStart } from '../../../components/QuickRetryStart.tsx'
 import { GameHud } from '../../../components/GameHud'
 import { LeaderboardCopyButton } from '../../../components/LeaderboardCopyButton.tsx'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
@@ -314,6 +315,7 @@ export default function Game() {
     onlineStatus={{ eligible: !!uploadPlayerId, submission: globalMessage, description: <p className="eliminate-online-status">{uploadPlayerId ? 'Online eligible - Completed clears submit automatically to Global Top 10.' : 'Local play - Sign in and enable automatic submission for Global Top 10.'}</p> }}
     personalRecords={<section className="leaderboard-panel eliminate-archive"><h2>Local Top 10</h2><p>{difficulties[difficulty].name} - Highest points wins</p><p>{saved.available ? 'Ten best cleared replays per difficulty.' : 'Existing archive is unavailable and has been preserved.'}</p><button className="game-button" onClick={exportRuns}>Export saved inputs</button><p role="alert">{replayMessage}</p><ol>{saved.records.filter(r => r.difficultyId === difficulty && r.scoringVersion >= 5).map((r, index) => <li key={r.runId}><div className="eliminate-record"><span><strong>{recordPoints(r)} points</strong> <small>(Cost: {recordCost(r)})</small>{!currentRecord(r) && <small className="eliminate-old"> - Old version</small>}</span><button className="game-button" aria-label={`Play replay ${index + 1}`} onClick={() => { if (replayLoading.current) setReplayMessage(REPLAY_WARNING); else viewReplay(r) }}>▶</button></div></li>)}</ol></section>}
     onlineLeaderboard={<section className="leaderboard-panel eliminate-archive"><h2>Global Top 10</h2><p>{difficulties[difficulty].name} - Best clear per player</p><p role="status">{globalMessage}</p><ol>{globalBoard?.entries.map(globalRow)}</ol>{globalBoard && globalBoard.entries.length === 0 && <p>No global replays yet.</p>}{!!globalBoard?.oldEntries.length && <><h3>Old version</h3><p>Retained for one week after an update.</p><ol>{globalBoard.oldEntries.map(globalRow)}</ol></>}</section>}>
+    <QuickRetryStart onPlay={start} />
     <div className="physics-surface eliminate-surface" data-phase={phase} onPointerDownCapture={event => { if (event.target !== canvas.current) suppressClick.current = false }} onKeyDownCapture={() => { suppressClick.current = false }} onClickCapture={event => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation() } }}>
       {phase === 'title' && <div className="physics-menu"><h2>{metadata.name}</h2><div className="physics-difficulties">{(Object.keys(difficulties) as Difficulty[]).map(mode => <button key={mode} className="game-button" aria-pressed={difficulty === mode} onClick={() => {
         replayRequest.current++

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type Poin
 import { saveMessages } from '../../../components/gameMessages'
 import { GameHud } from '../../../components/GameHud'
 import { GameLayout } from '../../../components/GameLayout'
+import { QuickRetryStart } from '../../../components/QuickRetryStart.tsx'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { createRunId, loadGameRecords, personalTopTen, saveGameRecord } from '../../../data/gameRecords.ts'
 import type { SaveOutcome } from '../../../types/records.ts'
@@ -144,6 +145,7 @@ export default function Game() {
     <GameLayout title={metadata.name} onMenu={() => dispatch({ type: 'menu' })}
       personalRecords={<PersonalLeaderboard records={records} precision={metadata.scorePrecision} mode={mode.name} unavailable={!stored.available} />}
       onlineLeaderboard={<OnlineLeaderboard />}>
+      <QuickRetryStart onPlay={() => beginRound('start')} />
       <div ref={surface} className="reaction-game reaction-surface" data-phase={state.phase} data-color="blue"
         role={active ? 'button' : undefined} tabIndex={active ? 0 : -1}
         aria-label={active ? 'Reaction play area. React only to red. Space also works.' : undefined}

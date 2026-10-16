@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useQuickRetryStart } from '../../../components/quickRetryContext.ts'
 import { saveMessages } from '../../../components/gameMessages'
 import { GameHud } from '../../../components/GameHud'
 import type { SaveOutcome } from '../../../types/records.ts'
@@ -15,6 +16,7 @@ export function SpeedMenu({ title, difficulty, descriptions, instructions, maxPo
   onPlay: () => void
   timing?: string
 }) {
+  useQuickRetryStart(onPlay)
   return <div className="speed-menu">
     <h2>{title}</h2>
     <div className="speed-difficulties" aria-label="Difficulty">{(Object.keys(difficultyNames) as Difficulty[]).map((mode) => (

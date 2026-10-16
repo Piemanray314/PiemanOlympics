@@ -1,4 +1,8 @@
 import { OnlineRunStatus } from './OnlineRunStatus.tsx'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
+import { QuickRetry } from '../data/quickRetry.ts'
+import { QuickRetryContext } from './quickRetryContext.ts'
 import type { ReactNode } from 'react'
 import { RunIntegrityLabel } from './RunIntegrityLabel'
 import { useGameLeaderboardLayout } from './useGameLeaderboardLayout.ts'
@@ -17,7 +21,20 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
   const { screen, state: fullscreen, error } = useGameFullscreen()
   const run = useOnlineRun()
   const online = useOnlineRunState()
-  const titleScreen = online?.phase === 'title'
+  const [retry] = useState(() => new QuickRetry(flushSync))
+  const retrying = useSyncExternalStore(retry.subscribe, retry.getSnapshot)
+  useEffect(() => {
+    const cancel = () => retry.cancel()
+    const visibility = () => { if (document.hidden) cancel() }
+    window.addEventListener('blur', cancel)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      retry.cancel(false)
+      window.removeEventListener('blur', cancel)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [retry])
+  const titleScreen = !retrying && online?.phase === 'title'
   const eligible = onlineStatus?.eligible ?? online?.eligible
   const submission = onlineStatus?.submission ?? online?.submission
   return (
@@ -33,8 +50,13 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
         <span className={`game-fullscreen-eligibility${eligible ? ' eligible' : ''}`} role="status">Leaderboard {eligible ? 'eligible' : 'ineligible'}</span>
       </div>}
       <div className="game-page-grid" ref={grid}>
-        <div className="game-play-region" inert={fullscreen.pending || undefined}>{children}
-          {onMenu && <button type="button" className="game-button game-menu-back" aria-label="Return to difficulty select" title="Cancel this run and return to difficulty select" onClick={onMenu}>←</button>}
+        <div className="game-play-region" data-retrying={retrying || undefined} inert={fullscreen.pending || undefined}>
+          <QuickRetryContext value={retry}>{children}</QuickRetryContext>
+          {!retrying && onMenu && <>
+            <button type="button" className="game-button game-menu-back" aria-label="Return to difficulty select" title="Cancel this run and return to difficulty select" onClick={onMenu}>←</button>
+            <button type="button" className="game-button game-menu-back game-quick-retry" aria-label="Retry this game" title="Restart this game on the same difficulty" onClick={() => retry.request(() => flushSync(onMenu))}>↻</button>
+          </>}
+          {retrying && <div className="game-retrying" role="status"><small>retrying...</small></div>}
           {titleScreen && run && <div className="game-fullscreen-control">
             <button type="button" className="game-button" aria-pressed={fullscreen.active} onClick={() => screen.toggle(run.gameId)}>Fullscreen: {fullscreen.active ? 'On' : 'Off'}</button>
             {error && <p role="status">{error}</p>}
