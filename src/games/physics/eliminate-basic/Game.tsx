@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { QuickRetryStart } from '../../../components/QuickRetryStart.tsx'
 import { GameHud } from '../../../components/GameHud'
-import { LeaderboardCopyButton } from '../../../components/LeaderboardCopyButton.tsx'
+import { PhysicsGlobalLeaderboard, PhysicsPersonalLeaderboard, PhysicsReplayStatus } from '../../../components/PhysicsReplayBoards.tsx'
 import { useRunIntegrity } from '../../../components/runIntegrityContext'
 import { useOnlineRun } from '../../../components/onlineRunContext.ts'
 import { usePhysicsReplays } from '../../../components/usePhysicsReplays.ts'
@@ -19,7 +20,7 @@ import '../shared/physics.css'
 import './game.css'
 
 const storage = { getItem: (key: string) => localStorage.getItem(key), setItem: (key: string, value: string) => localStorage.setItem(key, value) }
-interface Gesture { pointerId: number; radius: number; massIndex: number; start: Point; release: Point }
+interface Gesture { pointerId: number; radius: number; massIndex: number; explosive: boolean; start: Point; release: Point }
 interface Session { simulation: Simulation; record: GameRecord; checkpoint: number; authorization: PhysicsReplayAuthorization | null }
 
 export default function Game() {
@@ -29,13 +30,15 @@ export default function Game() {
   const phaseRef = useRef<Phase>(initialState.phase)
   const [difficulty, setDifficulty] = useState<Difficulty>('normal')
   const difficultyRef = useRef<Difficulty>('normal')
-  const { board: globalBoard, message: globalMessage, submit, captureUpload, loadReplay, validate: validateReplay, uploadPlayerId, moderatorId } = usePhysicsReplays(difficulty, currentVersion())
+  const { board: globalBoard, message: globalMessage, submit, captureUpload, loadReplay, validate: validateReplay, uploadPlayerId, moderatorId, needsReauthentication, reauthenticate } = usePhysicsReplays(difficulty, currentVersion())
   const [ready, setReady] = useState(false)
   const [engineError, setEngineError] = useState('')
   const [radius, setRadius] = useState(4)
   const radiusRef = useRef(radius)
   const [massIndex, setMassIndex] = useState(DEFAULT_MASS_INDEX)
   const massRef = useRef(massIndex)
+  const [explosive, setExplosive] = useState(false)
+  const explosiveRef = useRef(explosive)
   const [aiming, setAiming] = useState(false)
   const [hud, setHud] = useState({ cost: 0, remaining: setup.level.blocks.length, shots: 0 })
   const [saved, setSaved] = useState(() => loadArchive(storage))
@@ -184,6 +187,15 @@ export default function Game() {
         else context.fillRect(-object.width / 2, -object.height / 2, object.width, object.height)
         context.restore()
       }
+      for (const blast of simulation.explosions()) {
+        const progress = (simulation.tick - blast.tick + 1) / 24
+        context.globalAlpha = (1 - progress) * 0.45
+        context.fillStyle = '#ed9b32'
+        context.beginPath()
+        context.arc(blast.x, blast.y, blast.radius * Math.sqrt(progress), 0, Math.PI * 2)
+        context.fill()
+        context.globalAlpha = 1
+      }
       const preview = gesture.current
       if (preview) {
         const blocked = simulation.obstructed(preview.start, preview.radius)
@@ -309,11 +321,13 @@ export default function Game() {
     } catch (error) { if (alive.current && request === replayRequest.current) setReplayMessage(error instanceof Error ? error.message : 'Replay could not load.') }
     finally { if (request === replayRequest.current) replayLoading.current = false }
   }
-  const globalRow = (entry: PhysicsReplayEntry) => <li key={entry.id}><div className="eliminate-record"><span><a href={`#profile/user/${entry.player.accountNumber}`}>{entry.player.name}</a><br /><strong>{entry.points} points</strong> <small>(Cost: {entry.cost})</small><br /><small className={`eliminate-validation ${entry.validation}`}>{entry.validation === 'validated' ? 'Validated' : entry.validation === 'invalidated' ? 'Invalidated' : 'Unverified'}</small>{entry.oldVersion && <small className="eliminate-old"> - Old version</small>}</span>{moderatorId && <LeaderboardCopyButton key={entry.id} id={entry.id} kind="replay" />}<button className="game-button" aria-label={`Play replay by ${entry.player.name}`} onClick={() => { void viewGlobalReplay(entry) }}>▶</button></div></li>
   return <GameLayout title={metadata.name} onMenu={phase === 'replay' ? undefined : menu}
-    onlineStatus={{ eligible: !!uploadPlayerId, submission: globalMessage, description: <p className="eliminate-online-status">{uploadPlayerId ? 'Online eligible - Completed clears submit automatically to Global Top 10.' : 'Local play - Sign in and enable automatic submission for Global Top 10.'}</p> }}
-    personalRecords={<section className="leaderboard-panel eliminate-archive"><h2>Local Top 10</h2><p>{difficulties[difficulty].name} - Highest points wins</p><p>{saved.available ? 'Ten best cleared replays per difficulty.' : 'Existing archive is unavailable and has been preserved.'}</p><button className="game-button" onClick={exportRuns}>Export saved inputs</button><p role="alert">{replayMessage}</p><ol>{saved.records.filter(r => r.difficultyId === difficulty && r.scoringVersion >= 5).map((r, index) => <li key={r.runId}><div className="eliminate-record"><span><strong>{recordPoints(r)} points</strong> <small>(Cost: {recordCost(r)})</small>{!currentRecord(r) && <small className="eliminate-old"> - Old version</small>}</span><button className="game-button" aria-label={`Play replay ${index + 1}`} onClick={() => { if (replayLoading.current) setReplayMessage(REPLAY_WARNING); else viewReplay(r) }}>▶</button></div></li>)}</ol></section>}
-    onlineLeaderboard={<section className="leaderboard-panel eliminate-archive"><h2>Global Top 10</h2><p>{difficulties[difficulty].name} - Best clear per player</p><p role="status">{globalMessage}</p><ol>{globalBoard?.entries.map(globalRow)}</ol>{globalBoard && globalBoard.entries.length === 0 && <p>No global replays yet.</p>}{!!globalBoard?.oldEntries.length && <><h3>Old version</h3><p>Retained for one week after an update.</p><ol>{globalBoard.oldEntries.map(globalRow)}</ol></>}</section>}>
+    onlineStatus={{ eligible: !!uploadPlayerId, submission: globalMessage, description: <PhysicsReplayStatus eligible={!!uploadPlayerId} message={globalMessage} needsReauthentication={needsReauthentication} onReauthenticate={() => { void reauthenticate() }} /> }}
+    personalRecords={<PhysicsPersonalLeaderboard records={saved.records.filter(r => r.difficultyId === difficulty && r.scoringVersion >= 5)} mode={difficulties[difficulty].name}
+      unavailable={!saved.available} recordPoints={recordPoints} recordCost={recordCost} currentRecord={currentRecord} onExport={exportRuns} message={replayMessage}
+      onPlay={r => { if (replayLoading.current) setReplayMessage(REPLAY_WARNING); else viewReplay(r) }} />}
+    onlineLeaderboard={<PhysicsGlobalLeaderboard board={globalBoard} mode={difficulties[difficulty].name} message={globalMessage} onPlay={entry => { void viewGlobalReplay(entry) }} />}>
+    <QuickRetryStart onPlay={start} />
     <div className="physics-surface eliminate-surface" data-phase={phase} onPointerDownCapture={event => { if (event.target !== canvas.current) suppressClick.current = false }} onKeyDownCapture={() => { suppressClick.current = false }} onClickCapture={event => { if (suppressClick.current) { suppressClick.current = false; event.preventDefault(); event.stopPropagation() } }}>
       {phase === 'title' && <div className="physics-menu"><h2>{metadata.name}</h2><div className="physics-difficulties">{(Object.keys(difficulties) as Difficulty[]).map(mode => <button key={mode} className="game-button" aria-pressed={difficulty === mode} onClick={() => {
         replayRequest.current++
@@ -322,10 +336,10 @@ export default function Game() {
         difficultyRef.current = selected
         setDifficulty(selected)
         online?.advance('title', 'title', selected)
-      }}>{difficulties[mode].name}</button>)}</div><p>{metadata.description}</p><div className="physics-instructions"><p>Choose a ball size and mass. Hold anywhere clear, pull back, then release.</p><p>Red previews cannot be launched. Size and mass costs multiply.</p><p>{difficulties[difficulty].material.replace(/^./, color => color.toUpperCase())} blocks - One level - Compare total cost.</p><p>Max total points: {difficulties[difficulty].maxPoints}</p></div><button className="game-button physics-play" disabled={!ready} onClick={start}>{ready ? 'Play' : 'Loading physics…'}</button>{engineError && <p role="alert">{engineError}</p>}</div>}
+      }}>{difficulties[mode].name}</button>)}</div><p>{metadata.description}</p><div className="physics-instructions"><p>Choose a ball size and mass. Hold anywhere clear, pull back, then release.</p><p>Red previews cannot be launched. Size and mass costs multiply. Explosive balls burst on first contact; higher costs make stronger blasts.</p><p>{difficulties[difficulty].material.replace(/^./, color => color.toUpperCase())} blocks - One level - Compare total cost.</p><p>Max total points: {difficulties[difficulty].maxPoints}</p></div><button className="game-button physics-play" disabled={!ready} onClick={start}>{ready ? 'Play' : 'Loading physics…'}</button>{engineError && <p role="alert">{engineError}</p>}</div>}
       {(phase === 'active' || phase === 'replay') && <>
         <div className="eliminate-cost">Cost: {hud.cost}</div>
-        <div className="eliminate-board">{phase === 'active' && <div className="eliminate-controls"><div className="eliminate-sliders">
+        <div className="eliminate-board">{phase === 'active' && <div className="eliminate-controls"><label className="eliminate-explosive"><input type="checkbox" checked={explosive} disabled={aiming} onChange={event => { if (gesture.current) return; explosiveRef.current = event.target.checked; setExplosive(event.target.checked) }} />Explosive</label><div className="eliminate-sliders">
           <div className="eliminate-slider"><label htmlFor="eliminate-size">Size</label><output htmlFor="eliminate-size">{radius}</output><input id="eliminate-size" aria-label="Ball radius" type="range" min={settings.minRadius} max={settings.maxRadius} step="1" value={radius} disabled={aiming} onChange={event => { if (gesture.current) return; const value = Number(event.target.value); radiusRef.current = value; setRadius(value) }} /></div>
           <div className="eliminate-slider"><label htmlFor="eliminate-mass">Mass</label><output htmlFor="eliminate-mass">{massMultipliers[massIndex]}x</output><input id="eliminate-mass" aria-label="Ball mass" aria-valuetext={`${massMultipliers[massIndex]}x`} type="range" min="0" max={optionCosts.length - 1} step="1" value={massIndex} disabled={aiming} onChange={event => { if (gesture.current) return; const value = Number(event.target.value); massRef.current = value; setMassIndex(value) }} /></div>
         </div><span className="eliminate-selection-cost">Cost: {shotCost({ radius, massIndex })}</span></div>}
@@ -335,7 +349,7 @@ export default function Game() {
               if (gesture.current || !event.isPrimary || event.button !== 0 || phaseRef.current !== 'active') return
               event.preventDefault()
               const start = locate(event.clientX, event.clientY)
-              gesture.current = { pointerId: event.pointerId, radius: radiusRef.current, massIndex: massRef.current, start, release: start }
+              gesture.current = { pointerId: event.pointerId, radius: radiusRef.current, massIndex: massRef.current, explosive: explosiveRef.current, start, release: start }
               suppressClick.current = true
               event.currentTarget.setPointerCapture(event.pointerId)
               setAiming(true)
@@ -346,7 +360,7 @@ export default function Game() {
               const current = session.current
               if (!aim || aim.pointerId !== event.pointerId || !current || phaseRef.current !== 'active') return
               event.preventDefault()
-              const shot: Shot = { tick: current.simulation.tick, radius: aim.radius, massIndex: aim.massIndex, start: aim.start, release: locate(event.clientX, event.clientY) }
+              const shot: Shot = { tick: current.simulation.tick, radius: aim.radius, massIndex: aim.massIndex, ...(aim.explosive ? { explosive: true } : {}), start: aim.start, release: locate(event.clientX, event.clientY) }
               cancelGesture()
               if (current.simulation.launch(shot)) {
                 current.record.details.shots.push(shot)
@@ -356,7 +370,7 @@ export default function Game() {
             }} onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (gesture.current) cancelGesture() }} /></div>
         </div>
         <GameHud top={<span>Blocks left: {hud.remaining}</span>} left={`${phase === 'replay' ? 'Replay - ' : ''}${difficulties[difficulty].name}`} right={`Shots: ${hud.shots}`} />
-        {phase === 'replay' && <button className="game-button eliminate-exit" onClick={menu}>Exit replay</button>}
+        {phase === 'replay' && <div className="eliminate-exit"><span role="status">Viewing replay.</span><button className="game-button" onClick={menu}>Exit replay</button></div>}
       </>}
       {phase === 'final' && <div className="physics-final"><h2>{hud.remaining === 0 ? 'All blocks eliminated!' : 'Attempt ended'}</h2><dl className="physics-result-details"><dt>Points</dt><dd>{points(difficulty, hud.cost)}</dd><dt>Total cost</dt><dd>{hud.cost}</dd><dt>Blocks left</dt><dd>{hud.remaining}</dd><dt>Shots</dt><dd>{hud.shots}</dd></dl><p role="status">{saveMessage}</p><div className="physics-result-buttons"><button className="game-button" onClick={menu}>Return</button><button className="game-button" onClick={start}>Play Again</button></div></div>}
     </div>

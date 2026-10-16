@@ -14,7 +14,7 @@ export function transition(state: PhaseState, action: { type: string; difficulty
 }
 export interface Point { x: number; y: number }
 export interface Rectangle extends Point { width: number; height: number; material?: Material; density?: number }
-export interface Shot { tick: number; radius: number; massIndex?: number; start: Point; release: Point }
+export interface Shot { tick: number; radius: number; massIndex?: number; explosive?: boolean; start: Point; release: Point }
 export const optionCosts = [1, 2, 3, 5, 8, 12, 20] as const
 export const massMultipliers = [0.2, 0.5, 1, 1.5, 3, 8, 25] as const
 const originalMassMultipliers = [0.6, 0.8, 1, 1.2, 1.4, 1.6, 1.8] as const
@@ -24,13 +24,13 @@ export interface Settings {
   width: number; height: number; dt: number; gravity: number; lengthUnit: number
   friction: number; restitution: number; solverIterations: number
   maxDrag: number; launchScale: number; minRadius: number; maxRadius: number
-  costModel?: CostModel; ballDensity?: number; massMultipliers?: readonly number[]
+  costModel?: CostModel; ballDensity?: number; massMultipliers?: readonly number[]; explosionModel?: 1 | 2
 }
 export const settings: Settings = {
   width: 150, height: 100, dt: 1 / 60, gravity: 200, lengthUnit: 10,
   friction: 0.6, restitution: 0.15, solverIterations: 4,
   maxDrag: 50, launchScale: 5, minRadius: 2, maxRadius: 8,
-  costModel: 'size-mass', ballDensity: 1, massMultipliers,
+  costModel: 'size-mass', ballDensity: 1, massMultipliers, explosionModel: 2,
 }
 export type Setup = { settings: Settings; level: { id: string; platforms: Rectangle[]; blocks: Rectangle[] } }
 export const precise = (p: Point): Point => ({ x: Math.round(p.x * 10000) / 10000, y: Math.round(p.y * 10000) / 10000 })
@@ -49,6 +49,11 @@ export function shotCost(shot: Pick<Shot, 'radius' | 'massIndex'>, config = sett
 export function shotDensity(shot: Pick<Shot, 'massIndex'>, config = settings) {
   return (config.ballDensity ?? 1) * (config.costModel === 'size-mass' ? (config.massMultipliers ?? originalMassMultipliers)[shot.massIndex!] : 1)
 }
+// Captured models preserve original replay strength; model 2 doubles impulse only.
+export function explosionPower(totalCost: number, config = settings) {
+  const strength = totalCost / 35
+  return { radius: 3 + 17 * Math.sqrt(strength), impulse: (config.explosionModel === 2 ? 3600 : 1800) * strength * strength }
+}
 export function velocity(shot: Shot, config = settings): Point {
   const x = shot.start.x - shot.release.x
   const y = shot.start.y - shot.release.y
@@ -63,6 +68,7 @@ export function validShot(value: unknown, config = settings): value is Shot {
   return !!s && Number.isSafeInteger(s.tick) && s.tick >= 0
     && Number.isInteger(s.radius) && s.radius >= config.minRadius && s.radius <= config.maxRadius
     && (config.costModel === 'size-mass' ? Number.isInteger(s.massIndex) && s.massIndex! >= 0 && s.massIndex! < massMultipliers.length : s.massIndex === undefined)
+    && (s.explosive === undefined || typeof s.explosive === 'boolean' && (!s.explosive || config.explosionModel === 1 || config.explosionModel === 2))
     && !!point(s.start) && !!point(s.release)
     && s.start.x >= s.radius && s.start.x <= config.width - s.radius && s.start.y >= s.radius && s.start.y <= config.height - s.radius
     && (s.start.x !== s.release.x || s.start.y !== s.release.y)
@@ -81,6 +87,7 @@ export function validSetup(value: unknown): value is Setup {
     || config.costModel !== undefined && !['square', 'fibonacci', 'size-mass'].includes(config.costModel)
     || config.costModel === 'size-mass' && (config.minRadius < 2 || config.maxRadius > 8)
     || config.ballDensity !== undefined && (!Number.isFinite(config.ballDensity) || config.ballDensity <= 0)
+    || config.explosionModel !== undefined && config.explosionModel !== 1 && config.explosionModel !== 2
     || config.massMultipliers !== undefined && (!Array.isArray(config.massMultipliers) || config.massMultipliers.length !== optionCosts.length
       || !Array.from(config.massMultipliers).every(value => Number.isFinite(value) && value > 0))) return false
   const rectangle = (r: Rectangle) => r && [r.x, r.y, r.width, r.height].every(Number.isFinite) && r.width > 0 && r.height > 0

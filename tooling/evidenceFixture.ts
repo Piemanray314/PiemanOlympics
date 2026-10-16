@@ -25,17 +25,22 @@ export async function evidenceFixture(game: string, difficulty = 'normal') {
     if (game === 'speed/match-remove') {
       for (let i = 0; state.phase !== 'final'; i++) step({ type: 'input', id: state.target, now: i + 1, random: () => 0 })
     } else if (game === 'speed/spam') {
-      step({ type: 'input', now: 0, token: difficulty === 'pieman' ? `key:${state.letter}` : 'pointer:0', zone: state.red, key: state.letter })
+      step({ type: 'input', now: 0, token: difficulty === 'pieman' ? `key:${state.letter}` : 'pointer:0', pressToken: 'fixture', zone: state.red, key: state.letter })
+      step({ type: 'press-end', token: 'fixture', now: 20 })
       for (let i = 1; i < 10; i++) {
         step({ type: 'tick', now: i * 1000 })
-        step({ type: 'input', now: i * 1000 + 1, token: difficulty === 'pieman' ? `key:${state.letter}` : 'pointer:0', zone: state.red, key: state.letter })
+        step({ type: 'input', now: i * 1000 + 1, token: difficulty === 'pieman' ? `key:${state.letter}` : 'pointer:0', pressToken: 'fixture', zone: state.red, key: state.letter })
+        step({ type: 'press-end', token: 'fixture', now: i * 1000 + 21 })
       }
       step({ type: 'tick', now: 10000 })
     } else if (game === 'speed/rotation') {
       step({ type: 'hold', now: 0, point: { x: 30, y: 30 }, width: 300, height: 200 })
       for (let now = 100; now <= 10000; now += 100) step({ type: 'tick', now })
     } else if (game === 'speed/alternate' || game === 'speed/compare') {
-      for (let i = 0; i < 12; i++) step({ type: 'input', now: i * 100, zone: game === 'speed/alternate' ? state.red : state.numbers.indexOf(Math.max(...state.numbers)), point: [i, i] })
+      for (let i = 0; i < 12; i++) {
+        step({ type: 'input', now: i * 100, zone: game === 'speed/alternate' ? state.red : state.numbers.indexOf(Math.max(...state.numbers)), point: [i, i], pressToken: 'fixture' })
+        if (game === 'speed/alternate') step({ type: 'press-end', token: 'fixture', now: i * 100 + 20 })
+      }
       step({ type: 'tick', now: game === 'speed/alternate' ? 10000 : 15000 })
     } else if (game === 'aim/tracking') {
       step({ type: 'input', now: 0, point: { x: state.target.x, y: state.target.y } })
@@ -71,7 +76,7 @@ export async function evidenceFixture(game: string, difficulty = 'normal') {
       step({ type: 'input', now: state.elapsedMs + 11000, id: (chosen + 1) % logic.settings(1, difficulty).cups, round: 0 })
       while (state.phase === 'active') step({ type: 'tick', now: state.deadline })
     } else if (game === 'color/imposter') {
-      for (const target of [...state.board.targets]) step({ type: 'input', cell: target.cell, round: state.board.number, now: 100 })
+      for (const target of [...state.board.targets]) step({ type: 'input', cell: target.cell, board: state.board.number, point: [0.5, 0.5], now: 100 })
       step({ type: 'tick', now: 30000 })
     } else if (game === 'timing/basic') step({ type: 'tick', now: logic.duration(state.spawns, difficulty) + 1 })
     else if (game === 'timing/stopwatch') {
@@ -85,4 +90,37 @@ export async function evidenceFixture(game: string, difficulty = 'normal') {
   const record: RunRecord = { ...records.result(state), antiCheatVersion: 1, telemetry: collector.evidence, runId: crypto.randomUUID(), completedAt: new Date().toISOString() }
   if (!records.validateRecord(record)) throw new Error(`Fixture failed scoring validation: ${game}/${difficulty}`)
   return { record, state, collector }
+}
+
+// Completed, deterministic patterns for client/server detector parity and native D1 checks.
+export async function inputPatternFixture(game: 'speed/spam' | 'speed/alternate' | 'color/imposter', pattern: 'balanced' | 'concentrated' | 'interval' = 'balanced') {
+  const logic = await import(new URL(`../src/games/${game}/logic.ts`, import.meta.url).href)
+  const records = await import(new URL(`../src/games/${game}/records.ts`, import.meta.url).href)
+  const telemetry = await import(new URL(`../src/games/${game}/telemetry.ts`, import.meta.url).href)
+  let state = typeof logic.initialState === 'function' ? logic.initialState() : { ...logic.initialState }
+  const collector = createEvidence(0)
+  const step = (action: object) => {
+    const next = logic.transition(state, action, () => 0.5)
+    telemetry.observe(state, next, action, collector)
+    state = next
+  }
+  step({ type: 'start', now: 0, random: () => 0.5 })
+  const count = game === 'speed/spam' ? 80 : game === 'speed/alternate' ? 40 : 31
+  let now = 0
+  for (let i = 0; i < count; i++) {
+    if (game === 'color/imposter') {
+      now += pattern === 'interval' ? 700 + i % 4 * 50 : i % 2 ? 700 : 1000
+      step({ type: 'input', cell: state.board.targets[0].cell, board: state.board.number, now,
+        point: pattern === 'concentrated' ? [0.5, 0.5] : [0.2, 0.2] })
+    } else {
+      now = i * (game === 'speed/spam' ? 125 : 240)
+      step(game === 'speed/spam' ? { type: 'input', token: 'key:KeyA', pressToken: 'key:KeyA', now }
+        : { type: 'input', zone: state.red, point: [i, i], pressToken: 'pointer:1', now })
+      step({ type: 'press-end', token: game === 'speed/spam' ? 'key:KeyA' : 'pointer:1', now: now + (pattern === 'concentrated' ? 22 : 12 + i % 4 * 10) })
+    }
+  }
+  step({ type: 'tick', now: game === 'color/imposter' ? 30000 : 10000 })
+  const record: RunRecord = { ...records.result(state), antiCheatVersion: 1, telemetry: collector.evidence, runId: crypto.randomUUID(), completedAt: new Date().toISOString() }
+  if (state.phase !== 'final' || !records.validateRecord(record)) throw new Error(`Invalid input pattern fixture: ${game}/${pattern}`)
+  return record
 }

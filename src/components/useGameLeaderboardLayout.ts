@@ -11,19 +11,22 @@ export function useGameLeaderboardLayout() {
     const measure = () => {
       frame = 0
       const rootStyle = getComputedStyle(document.documentElement)
+      const gridStyle = getComputedStyle(grid)
+      const viewScale = Number(gridStyle.getPropertyValue('--game-view-scale')) || 1
+      const layoutWidth = parseFloat(gridStyle.getPropertyValue('--game-layout-width')) || document.documentElement.clientWidth / viewScale
       const pixels = (name: string) => parseFloat(rootStyle.getPropertyValue(name))
       const gutter = pixels('--space-4')
       const padding = pixels('--space-5')
       const gameWidth = pixels('--content-width') - 2 * padding
-      const sideWidth = (document.documentElement.clientWidth - 2 * gutter - gameWidth - 2 * (padding + gutter)) / 2
+      const sideWidth = (layoutWidth - 2 * gutter - gameWidth - 2 * (padding + gutter)) / 2
       const panels = [...grid.querySelectorAll<HTMLElement>('.leaderboard-panel')].map(panel => {
         // Measure at the original font size so repeated resizes cannot accumulate rounding errors.
         panel.style.setProperty('--leaderboard-row-scale', '1')
         const globalRows = [...panel.querySelectorAll<HTMLElement>('.board-row')]
         const personalRows = [...panel.querySelectorAll<HTMLElement>('.personal-rankings li')]
         const lines = panel.querySelectorAll<HTMLElement>('.leaderboard-player, .board-value, .board-row time, .personal-rankings strong, .personal-rankings time')
-        const lineWidth = Math.max(0, ...[...lines].map(line => line.getBoundingClientRect().width))
-        const rankWidth = Math.max(0, ...[...panel.querySelectorAll<HTMLElement>('.board-position')].map(rank => rank.getBoundingClientRect().width))
+        const lineWidth = Math.max(0, ...[...lines].map(line => line.getBoundingClientRect().width / viewScale))
+        const rankWidth = Math.max(0, ...[...panel.querySelectorAll<HTMLElement>('.board-position')].map(rank => rank.getBoundingClientRect().width / viewScale))
         const panelStyle = getComputedStyle(panel)
         const panelInsets = parseFloat(panelStyle.paddingLeft) + parseFloat(panelStyle.paddingRight)
           + parseFloat(panelStyle.borderLeftWidth) + parseFloat(panelStyle.borderRightWidth)
@@ -32,7 +35,7 @@ export function useGameLeaderboardLayout() {
         if (globalRows[0]) {
           const style = getComputedStyle(globalRows[0])
           fixedWidth = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + 2 * parseFloat(style.columnGap)
-            + globalRows[0].querySelector<HTMLElement>('.board-avatar')!.getBoundingClientRect().width
+            + globalRows[0].querySelector<HTMLElement>('.board-avatar')!.getBoundingClientRect().width / viewScale
         }
         const personalIndent = personalRows[0] ? parseFloat(getComputedStyle(panel.querySelector('.personal-rankings')!).paddingLeft) : 0
         const fit = (width: number) => leaderboardScale(width, lineWidth, rankWidth, fixedWidth, globalRows.length ? 36 : 0)
@@ -43,7 +46,7 @@ export function useGameLeaderboardLayout() {
       const side = sideWidth >= 238 && panels.every(panel => panel.fitsBesideGame)
       grid.dataset.sideRecords = String(side)
       for (const { panel, row, rankWidth, fit } of panels) {
-        const scale = row ? fit(row.getBoundingClientRect().width) : 1
+        const scale = row ? fit(row.getBoundingClientRect().width / viewScale) : 1
         panel.style.setProperty('--leaderboard-row-scale', String(scale))
         panel.style.setProperty('--leaderboard-rank-width', `${Math.max(36, rankWidth * scale)}px`)
       }

@@ -6,7 +6,7 @@ import { AimSurface } from '../shared/AimSurface'
 import { useAimClock } from '../shared/useAimClock'
 import { useRecordRun } from '../shared/useRecordRun'
 import { metadata } from './metadata.ts'
-import { config, descriptions, initialState, DURATION, score, transition, visibleTarget } from './logic.ts'
+import { config, currentScore, descriptions, initialState, DURATION, score, transition, visibleTarget } from './logic.ts'
 import { recordRules, result } from './records.ts'
 
 export default function Game() {
@@ -29,7 +29,7 @@ export default function Game() {
         }} onResize={resize}>
           {state.targets.map((target, index) => { const circle = visibleTarget(target, state.elapsedMs, state.difficulty); return <circle className="aim-target" data-target={index} key={index} cx={circle.x} cy={circle.y} r={circle.radius} /> })}
         </AimField>
-        <AimHud difficulty={state.difficulty} points={points} duration={DURATION} elapsedMs={state.elapsedMs} counter={`Hits: ${state.hitCount}`} />
+        <AimHud difficulty={state.difficulty} points={currentScore(state.hitCount, state.misses, state.difficulty)} duration={DURATION} elapsedMs={state.elapsedMs} counter={`Hits: ${state.hitCount}`} />
       </>}
       {state.phase === 'invalid' && <AimInvalid reason={state.reason} onReturn={() => dispatch({ type: 'menu' })} onPlay={play} />}
       {state.phase === 'final' && <AimResults precision={metadata.scorePrecision} score={points} saveOutcome={saveOutcome} onReturn={() => dispatch({ type: 'menu' })} onPlay={play}>

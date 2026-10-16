@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { createWorker } from '../worker/index.ts'
@@ -28,7 +29,7 @@ async function fixture() {
       return { subject: 'synthetic', displayName: 'Updated', username: 'synthetic_name', avatarUrl: null }
     },
   } })
-  const headers = { Origin: env.PUBLIC_ORIGIN, Cookie: `po_local_session=${token}`, 'Content-Type': 'application/json', 'X-CSRF-Token': csrf }
+  const headers = { Origin: env.PUBLIC_ORIGIN, Cookie: `po_local_session=${token}`, 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, 'X-Reauthentication-Token': await tabAuthenticationProof(tokenHash, now) }
   const request = (path: string, method = 'POST', body: unknown = {}) => app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method, headers, body: JSON.stringify(body) }), env)
   async function begin() {
     const start = await request('/auth/discord/start', 'POST', { purpose: 'reauth' })
@@ -153,7 +154,7 @@ test('suspended accounts can reauthenticate and delete their account with the ro
   assert.equal(response.status, 303)
   const row = await f.db.prepare('SELECT csrf_token FROM sessions').first<{ csrf_token: string }>()
   const deleted = await createWorker().fetch(new Request(`${f.env.PUBLIC_ORIGIN}/api/v1/me`, {
-    method: 'DELETE', headers: { Origin: f.env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', 'X-CSRF-Token': row!.csrf_token,
+    method: 'DELETE', headers: { Origin: f.env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', 'X-CSRF-Token': row!.csrf_token, 'X-Reauthentication-Token': new URLSearchParams(new URL(response.headers.get('Location')!).hash.split('?')[1]).get('reauth')!,
       Cookie: response.headers.getSetCookie().find(cookie => cookie.startsWith('po_local_session='))!.split(';')[0] },
     body: JSON.stringify({ confirm: 'delete-account' }),
   }), f.env)

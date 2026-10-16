@@ -9,6 +9,8 @@ import { metadata } from './metadata.ts'
 import { DURATION, descriptions, initialState, maxPoints, score, transition, SCORING_VERSION } from './logic.ts'
 import { recordRules, result } from './records.ts'
 import { appendedCharacter } from './input.ts'
+import { useGameplayFocus } from '../../../components/useGameplayFocus.ts'
+import { usePressReleases } from '../shared/usePressReleases.ts'
 import './game.css'
 
 export default function Game() {
@@ -22,6 +24,9 @@ export default function Game() {
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useSpeedTimer(state.phase === 'active' ? state.startedAt + DURATION : null, tick)
   const playing = state.phase === 'ready' || state.phase === 'active'
+  useGameplayFocus(keyboard, playing && state.difficulty !== 'hard')
+  useGameplayFocus(field, playing && state.difficulty === 'hard')
+  usePressReleases(playing, dispatch)
   const mobile = () => window.matchMedia('(pointer: coarse)').matches
   useEffect(() => {
     if (!playing) return
@@ -33,7 +38,8 @@ export default function Game() {
       if (current.current.difficulty === 'hard' && mobile()) return
       // The native text input's input event handles soft keyboards with no useful keydown.
       event.preventDefault()
-      dispatch({ type: 'input', now: performance.now(), token: `key:${event.code || event.key.toUpperCase()}`, key: event.key, zone: cursor.current, mobileKeyboard: mobile() })
+      const token = `key:${event.code || event.key.toUpperCase()}`
+      dispatch({ type: 'input', now: performance.now(), token, pressToken: token, key: event.key, zone: cursor.current, mobileKeyboard: mobile() })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -76,7 +82,7 @@ export default function Game() {
             field.current?.focus({ preventScroll: true })
             const zone = locate(event.clientX, event.clientY)
             if (event.pointerType === 'mouse') cursor.current = zone
-            dispatch({ type: 'input', token: `pointer:${event.pointerType}`, zone, now: performance.now() })
+            dispatch({ type: 'input', token: `pointer:${event.pointerType}`, pressToken: `pointer:${event.pointerId}`, zone, now: performance.now() })
           }}>
           {state.difficulty === 'hard' && <div className="speed-quadrants">{[0, 1, 2, 3].map((zone) => <div className="speed-zone" data-red={zone === state.red} key={zone} />)}</div>}
         </div>

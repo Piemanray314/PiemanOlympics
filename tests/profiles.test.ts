@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { readFileSync } from 'node:fs'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
@@ -28,13 +29,13 @@ async function fixture() {
     await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : `private-${id}`, now).run()
     await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
-    return { id, token, csrf }
+    return { id, token, csrf, authenticatedAt: now, reauth: await tabAuthenticationProof(await hash(token), now) }
   }
   type User = Awaited<ReturnType<typeof player>>
   async function request(path: string, method = 'GET', value?: unknown, user?: User, extra?: Record<string,string>) {
     if (path === '/api/v1/runs') value = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...value as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
-      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}), ...extra },
       ...(value === undefined ? {} : { body: JSON.stringify(value) }),
     }), env)
     return { status: response.status, data: await response.json() as Record<string, unknown> }

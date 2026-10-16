@@ -26,7 +26,7 @@ export function TileGrid({ columns, rows = columns, tiles, onInput, label, class
   columns: number
   rows?: number
   tiles: readonly GridTile[]
-  onInput: (id: number) => void
+  onInput: (id: number, point?: readonly [number, number]) => void
   label?: string
   className?: string
 }) {
@@ -42,7 +42,9 @@ export function TileGrid({ columns, rows = columns, tiles, onInput, label, class
           onPointerDown={event => {
             if (tile.disabled || !event.isPrimary || event.button !== 0) return
             event.preventDefault()
-            onInput(tile.id)
+            const bounds = event.currentTarget.getBoundingClientRect()
+            onInput(tile.id, bounds.width > 0 && bounds.height > 0
+              ? [(event.clientX - bounds.left) / bounds.width, (event.clientY - bounds.top) / bounds.height] : undefined)
           }}
           onKeyDown={event => {
             if (event.key !== ' ' && event.key !== 'Enter') return

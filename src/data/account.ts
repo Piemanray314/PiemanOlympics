@@ -1,4 +1,5 @@
 import type { AccountState } from '../types/online.ts'
+import { tabAuthentication } from './tabAuthentication.ts'
 
 export class ApiError extends Error {
   status: number
@@ -15,7 +16,10 @@ export async function api<T>(path: string, options: RequestInit = {}, timeoutMs 
   signal.addEventListener('abort', clearTimer, { once: true })
   try {
     signal.throwIfAborted()
-    const response = await fetch(path, { credentials: 'same-origin', ...options, signal })
+    const headers = new Headers(options.headers)
+    const proof = tabAuthentication.read()
+    if (proof && path.startsWith('/') && !path.startsWith('//')) headers.set('X-Reauthentication-Token', proof)
+    const response = await fetch(path, { credentials: 'same-origin', ...options, headers, signal })
     signal.throwIfAborted()
     let data: unknown
     try { data = await response.json() } catch {
@@ -56,7 +60,10 @@ export class AccountStore {
     const requestSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal
     try {
       const value = await api<Omit<AccountState, 'status'>>('/api/v1/me', { signal: requestSignal })
-      if (!requestSignal.aborted && operation === this.operation) this.publish({ ...value, status: 'ready' })
+      if (!requestSignal.aborted && operation === this.operation) {
+        if (!value.player) tabAuthentication.clear()
+        this.publish({ ...value, status: 'ready' })
+      }
     } catch {
       if (!requestSignal.aborted && operation === this.operation) this.publish({ ...empty(), status: 'unavailable' })
     } finally { if (this.refreshController === controller) this.refreshController = null }
@@ -74,6 +81,7 @@ export class AccountStore {
     this.refreshController?.abort()
   }
   async logout(signal?: AbortSignal) {
+    tabAuthentication.clear()
     // Immediately clear local online eligibility and abort queued submissions.
     const promise = this.write('/api/v1/logout', 'POST', {}, signal)
     this.cancelRefresh()

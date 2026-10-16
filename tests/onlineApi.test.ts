@@ -7,6 +7,7 @@ import { initialState as advancedInitial, transition as advancedTransition } fro
 import { result as advancedResult } from '../src/games/physics/shot-advanced/records.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { createWorker } from '../worker/index.ts'
@@ -41,12 +42,12 @@ async function fixture() {
     await db.prepare('INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES (?, ?, ?, ?, ?)').bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : id, now).run()
     await db.prepare('INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
-    return { id, token, csrf }
+    return { id, token, csrf, authenticatedAt: now, reauth: await tabAuthenticationProof(await hash(token), now) }
   }
   async function request(path: string, method = 'GET', input?: unknown, user?: Awaited<ReturnType<typeof player>>, extra?: Record<string, string>) {
     if (path === '/api/v1/runs') input = { authorizationVersion: AUTHORIZATION_VERSION, antiCheatVersion: 1, ...input as object }
     const response = await app.fetch(new Request(`${env.PUBLIC_ORIGIN}${path}`, { method,
-      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}), ...extra },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     }), env)
     const data = response.headers.get('Content-Type')?.includes('json') ? await response.json() as Record<string, unknown> : null
@@ -503,7 +504,7 @@ test('production bootstrap serves guests without Discord secrets and blocks subm
   const app = createWorker()
   const request = (path: string, method = 'GET', input?: unknown, signedIn = false) => app.fetch(new Request(`${origin}${path}`, {
     method,
-    headers: { Origin: origin, 'Content-Type': 'application/json', ...(signedIn ? { Cookie: `__Host-po_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}) },
+    headers: { Origin: origin, 'Content-Type': 'application/json', ...(signedIn ? { Cookie: `__Host-po_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}) },
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
   }), env)
   assert.equal(await (await request('/')).text(), 'site assets')
@@ -658,7 +659,7 @@ test('provider linking keeps the internal player ID, refuses takeover and cannot
   const user = await f.player()
   const other = await f.player()
   async function link(providerKey: string, subject: string) {
-    const headers = { Origin: f.env.PUBLIC_ORIGIN, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'Content-Type': 'application/json' }
+    const headers = { Origin: f.env.PUBLIC_ORIGIN, Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth, 'Content-Type': 'application/json' }
     const start = await app.fetch(new Request(`${f.env.PUBLIC_ORIGIN}/auth/${providerKey}/start`, { method: 'POST', headers, body: JSON.stringify({ purpose: 'link' }) }), f.env)
     assert.equal(start.status, 200)
     const callback = new URL((await start.json() as { url: string }).url)
@@ -737,7 +738,7 @@ test('deletion cascades all live personal data and retains only bounded opaque r
   await f.request('/api/v1/admin/submissions', 'POST', { id: submitted.data!.submissionId, action: 'reject', reason: 'Reviewed' }, moderator)
   await f.db.prepare('UPDATE sessions SET authenticated_at = 0 WHERE player_id = ?').bind(user.id).run()
   assert.equal((await f.request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)).response.status, 403)
-  await f.db.prepare('UPDATE sessions SET authenticated_at = ? WHERE player_id = ?').bind(Date.now(), user.id).run()
+  await f.db.prepare('UPDATE sessions SET authenticated_at = ? WHERE player_id = ?').bind(user.authenticatedAt, user.id).run()
   assert.equal((await f.request('/api/v1/me', 'DELETE', { confirm: 'delete-account' }, user)).response.status, 200)
   for (const table of ['player_identities', 'sessions', 'run_tickets', 'submissions']) {
     assert.equal((await f.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE player_id = ?`).bind(user.id).first<{ n: number }>())!.n, 0)

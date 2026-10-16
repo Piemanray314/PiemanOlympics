@@ -15,4 +15,5 @@ export interface GameMetadata {
   readonly scorePrecision?: 0 | 1 | 2
   readonly scoreHighlight?: readonly [number, number, number]
   readonly localOnly?: boolean
+  readonly replaySubmission?: boolean
 }

@@ -36,6 +36,7 @@ export interface AccountState {
   identities: { provider: string }[]
   submissionsEnabled: boolean
   discordConfigured: boolean
+  moderationDefaultReason?: string | null
 }
 export interface SubmissionReceipt {
   submissionId: string

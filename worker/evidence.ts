@@ -1,8 +1,9 @@
 import type { RunRecord } from '../src/types/records.ts'
 import { validEvidence } from '../src/data/runEvidence.ts'
+import { EARLY_HIT_MS } from '../src/games/aim/range/logic.ts'
 import { assert } from './security.ts'
 
-export function validateRunEvidence(r: RunRecord) {
+export function validateRunEvidence(r: RunRecord, currentInputs = false) {
   assert(r.antiCheatVersion === 1, 400, 'Refresh the site to submit runs with current anti-cheat evidence')
   const e = r.telemetry
   const d = r.details as Record<string, unknown>
@@ -18,6 +19,12 @@ export function validateRunEvidence(r: RunRecord) {
     assert(clicks && e.incorrect !== undefined && integer(e.incorrect) && clicks.length === Number(d.inputs) + e.incorrect, 400, 'Spam input evidence is inconsistent')
     if (r.difficultyId === 'normal') assert(e.incorrect === 0, 400, 'Normal Spam has no incorrect input count')
   }
+  if (['speed-spam', 'speed-alternate'].includes(id) && (currentInputs || e.presses !== undefined)) {
+    assert(e.presses && clicks, 400, 'Refresh the site to collect press-release evidence')
+    assert(e.presses.length <= clicks.length && new Set(e.presses.map(row => row[0])).size === e.presses.length
+      && e.presses.every(([index, duration]) => integer(index) && index < clicks.length && duration <= 10000
+        && clicks[index] + duration < clicks[0] + 10000), 400, 'Invalid press-release evidence')
+  }
   if (['speed-alternate', 'speed-compare'].includes(id)) {
     equalClicks(Number(d.correct) + Number(d.wrong))
     assert(e.positions && e.positions.length <= clicks!.length && new Set(e.positions.map(p => JSON.stringify(p))).size === e.positions.length, 400, 'Invalid click positions')
@@ -32,7 +39,7 @@ export function validateRunEvidence(r: RunRecord) {
     if (id === 'aim-range') {
       assert(e.earlyHits !== undefined && integer(e.earlyHits) && e.earlyHits <= hits, 400, 'Invalid spawn-to-hit evidence')
       const duration = Number(d.durationMs)
-      const spawnFloor = Math.max(0, hits - 1) * 500 + (hits > 0 && e.earlyHits === 0 ? 500 : 0)
+      const spawnFloor = Math.max(0, hits - 1) * 500 + (hits > 0 && e.earlyHits === 0 ? EARLY_HIT_MS : 0)
       assert(duration + 1e-7 >= spawnFloor && (clicks!.at(-1) ?? 0) <= duration + 1e-7, 400, 'Range duration is inconsistent with target spawns')
     }
   }
@@ -50,7 +57,12 @@ export function validateRunEvidence(r: RunRecord) {
   }
   if (id === 'focus-cups') assert(e.answers && e.answers.length === Number(d.wins) + (r.scoringVersion >= 4 && d.wins === (r.difficultyId === 'normal' ? 75 : 70) ? 0 : 1)
     && e.answers.every((row, i) => row[0] === i + 1 && row[1] <= Number(d.elapsedMs)), 400, 'Incomplete Cups answer evidence')
-  if (id === 'color-imposter') assert(clicks && e.boards && e.boards.length === d.cleared && e.boards.every(row => row[0] <= 30000 && Number.isInteger(row[1]) && row[1] >= 1 && row[1] <= 60), 400, 'Incomplete Imposter evidence')
+  if (id === 'color-imposter') {
+    assert(clicks && e.boards && e.boards.length === d.cleared && e.boards.every(row => row[0] <= 30000 && Number.isInteger(row[1]) && row[1] >= 1 && row[1] <= 60), 400, 'Incomplete Imposter evidence')
+    const identified = Number(d.identified ?? d.cleared)
+    assert(clicks.length === identified + Number(d.wrong) && clicks.every(at => at <= 30000), 400, 'Inconsistent Imposter click evidence')
+    if (currentInputs || e.center !== undefined) assert(e.center && e.center[1] === clicks.length && integer(e.center[0]) && e.center[0] <= e.center[1], 400, 'Incomplete Imposter click geometry evidence; refresh the site')
+  }
   if (id === 'timing-stopwatch') {
     const attempts = d.attempts as { stoppedMs: number; speed: number }[]
     equalClicks(5)

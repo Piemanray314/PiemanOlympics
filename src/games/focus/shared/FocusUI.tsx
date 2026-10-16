@@ -3,6 +3,7 @@ import { TileGrid } from '../../shared/TileGrid'
 import type { GridTile } from '../../shared/TileGrid'
 import type { ReactNode } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { useQuickRetryStart } from '../../../components/quickRetryContext.ts'
 import { GameHud } from '../../../components/GameHud'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { saveMessages } from '../../../components/gameMessages'
@@ -33,6 +34,7 @@ export function FocusSurface({ phase, children }: { phase: string; children: Rea
 export function FocusMenu({ title, difficulty, descriptions, maxPoints, instructions, onDifficulty, onPlay }: {
   title: string; difficulty: Difficulty; descriptions: Record<Difficulty, string>; maxPoints: number | null; instructions: ReactNode; onDifficulty: (difficulty: Difficulty) => void; onPlay: () => void
 }) {
+  useQuickRetryStart(onPlay)
   return <div className="focus-menu"><h2>{title}</h2>
     <div className="focus-difficulties" aria-label="Difficulty">{difficulties.map(mode => <button type="button" className="game-button" key={mode} aria-pressed={difficulty === mode} onClick={() => onDifficulty(mode)}>{difficultyNames[mode]}</button>)}</div>
     <div className="focus-description">{Object.values(descriptions).map(text => <p key={text} aria-hidden="true" className="focus-description-reserve">{text}</p>)}<p>{descriptions[difficulty]}</p></div>

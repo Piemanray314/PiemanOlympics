@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { gameFieldSizeChanged } from '../../../components/gamePresentation.ts'
+import type { GameFieldSize } from '../../../components/gamePresentation.ts'
 import type { ReactNode } from 'react'
 import { fitArea } from './geometry.ts'
 import type { Area, Point } from './geometry.ts'
@@ -12,17 +14,24 @@ export function ShotField({ area, children, enabled, onCharge, onShoot, onCancel
   const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const element = region.current!
-    let previous: { width: number; height: number } | null = null
+    let previous: GameFieldSize | null = null
     const measure = () => {
-      const next = { width: element.clientWidth, height: element.clientHeight }
-      if (previous && (next.width !== previous.width || next.height !== previous.height)) onResize()
+      const bounds = element.getBoundingClientRect()
+      const next = { width: element.clientWidth, height: element.clientHeight, displayWidth: bounds.width, displayHeight: bounds.height }
+      if (previous && gameFieldSizeChanged(previous, next)) onResize()
       previous = next
       setSize(fitArea(next.width, next.height, area))
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    return () => observer.disconnect()
+    window.addEventListener('resize', measure)
+    window.visualViewport?.addEventListener('resize', measure)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', measure)
+      window.visualViewport?.removeEventListener('resize', measure)
+    }
   }, [area, onResize])
   useEffect(() => {
     const element = field.current!

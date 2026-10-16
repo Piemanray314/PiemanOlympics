@@ -1,5 +1,6 @@
 import type { Env } from './platform.ts'
 import { moderatorForAccount } from './moderators.ts'
+import { tabAuthenticationProof, verifyTabAuthentication } from './tabAuthentication.ts'
 import { assert, cookie, cookieName, hash, HttpError, json, randomToken, setCookie } from './security.ts'
 
 export interface Identity { subject: string; displayName: string; avatarUrl: string | null; username?: string }
@@ -45,6 +46,7 @@ export interface Session {
   player_id: string
   csrf_token: string
   authenticated_at: number
+  reauthenticated: boolean
   display_name: string
   avatar_url: string | null
   status: string
@@ -61,20 +63,21 @@ export async function session(request: Request, env: Env, now: number) {
     LEFT JOIN player_identities i ON i.player_id = p.id AND i.provider_key = 'discord'
     WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_active_at > ?`).bind(tokenHash, now, now - 86400000).first<Session & { discord_subject: string | null }>()
   if (row) row.moderator = moderatorForAccount(row.player_id, row.discord_subject, env) ? 1 : 0
+  if (row) row.reauthenticated = await verifyTabAuthentication(request.headers.get('X-Reauthentication-Token') ?? '', tokenHash, row.authenticated_at)
   if (row) await env.DB.prepare('UPDATE sessions SET last_active_at = ? WHERE token_hash = ? AND last_active_at < ?').bind(now, tokenHash, now - 300000).run()
   return row
 }
 export function requireSession(value: Session | null): asserts value is Session {
   assert(value, 401, 'Sign in to continue')
 }
-export function recent(value: Session, now: number) {
-  assert(now - value.authenticated_at < 600000, 403, 'Reauthenticate before continuing')
+export function requireReauthentication(value: Session) {
+  assert(value.reauthenticated, 403, 'Reauthenticate with Discord in this tab before continuing')
 }
 export async function startOAuth(env: Env, providerKey: string, provider: Provider, current: Session | null, purpose: unknown, now: number) {
   assert(['login', 'link', 'reauth'].includes(String(purpose)), 400, 'Invalid authorization purpose')
   if (purpose !== 'login') {
     requireSession(current)
-    if (purpose === 'link') recent(current, now)
+    if (purpose === 'link') requireReauthentication(current)
   }
   const state = randomToken()
   const browser = randomToken()
@@ -160,6 +163,7 @@ export async function completeOAuth(request: Request, env: Env, providerKey: str
     ]) as { meta: { changes: number } }[]
     assert(created.meta.changes === 1, 403, 'Authorization session changed or expired')
     response.headers.append('Set-Cookie', setCookie(env, 'session', token, 604800))
+    response.headers.set('Location', `${env.PUBLIC_ORIGIN}/#profile?reauth=${await tabAuthenticationProof(tokenHash, completedAt)}`)
     return response
   }
   await env.DB.batch([
@@ -170,5 +174,6 @@ export async function completeOAuth(request: Request, env: Env, providerKey: str
     env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(current?.token_hash ?? ''),
   ])
   response.headers.append('Set-Cookie', setCookie(env, 'session', token, 604800))
+  response.headers.set('Location', `${env.PUBLIC_ORIGIN}/#profile?reauth=${await tabAuthenticationProof(await hash(token), now)}`)
   return response
 }

@@ -1,4 +1,5 @@
 import { behavioralFlags } from '../src/data/antiCheatFlags.ts'
+import { physicsReplayGames } from './physicsReplayGames.ts'
 import { metadata as flexibility } from '../src/games/focus/flexibility/metadata.ts'
 import { validateRecord as flexibilityValidate } from '../src/games/focus/flexibility/records.ts'
 import { metadata as shot } from '../src/games/physics/shot-basic/metadata.ts'
@@ -71,6 +72,7 @@ import { metadata as metronome } from '../src/games/timing/metronome/metadata.ts
 import { validateRecord as metronomeValidate } from '../src/games/timing/metronome/records.ts'
 
 export const onlineGames = [
+  ...physicsReplayGames.map(game => ({ metadata: game.metadata, validate: game.validateRecord, maxPoints: game.maxPoints })),
   { metadata: flexibility, validate: flexibilityValidate, maxPoints: [50, 75, 120] },
   { metadata: shot, validate: shotValidate, maxPoints: [80, 96, 120] },
   { metadata: shotAdvanced, validate: shotAdvancedValidate, maxPoints: [60, 100, 125] },
@@ -108,6 +110,7 @@ export const onlineGames = [
 
 export function gameConfig(id: unknown, difficulty: unknown, version: unknown, currentOnly = false) {
   const config = onlineGames.find(game => game.metadata.id === id)
+  assert(!currentOnly || !config || !('replaySubmission' in config.metadata), 400, 'Physics clears use replay submissions')
   assert(config && ['normal', 'hard', 'pieman'].includes(String(difficulty)) && typeof version === 'number' && Number.isInteger(version)
     && version >= 1 && version <= config.metadata.scoringVersion && (!currentOnly || version === config.metadata.scoringVersion), 400, 'Unsupported game, difficulty or scoring version')
   return config
@@ -117,6 +120,7 @@ export function validateSubmission(value: unknown): RunRecord {
   assert(value && typeof value === 'object', 400, 'Missing run result')
   const r = value as RunRecord
   const config = gameConfig(r.gameId, r.difficultyId, r.scoringVersion)
+  assert(!('replaySubmission' in config.metadata), 400, 'Physics clears use replay submissions')
   assert(!Object.hasOwn(r, 'tags'), 400, 'Public tags are not client supplied')
   assert(typeof r.runId === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(r.runId), 400, 'Invalid run ID')
   assert(typeof r.completedAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(r.completedAt), 400, 'Expected UTC completion timestamp')

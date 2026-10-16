@@ -58,7 +58,7 @@ export function initialState(difficulty: Difficulty = 'normal'): State {
   return { phase: 'title', difficulty, startedAt: 0, elapsedMs: 0, cleared: 0, identified: 0, wrong: 0, board: null, selected: [], wrongCell: null, frozenUntil: null }
 }
 export type Action = { type: 'menu' } | { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'tick'; now: number }
-  | { type: 'input'; cell: number; board: number; now: number }
+  | { type: 'input'; cell: number; point?: readonly [number, number]; board: number; now: number }
 export function transition(state: State, action: Action, random = Math.random): State {
   if (action.type === 'menu') return initialState(state.difficulty)
   if (action.type === 'difficulty') return state.phase === 'title' ? { ...state, difficulty: action.difficulty } : state

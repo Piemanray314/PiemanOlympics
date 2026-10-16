@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
+import { useGameplayFocus } from '../../../components/useGameplayFocus.ts'
 import { FocusShell, FocusSurface, FocusMenu, FocusResults, FocusHud, FocusBoard } from '../shared/FocusUI'
 import { useRecordRun } from '../../../components/useGameRecordRun'
 import { useClock } from '../shared/useClock'
@@ -10,6 +11,7 @@ import { recordRules, result } from './records.ts'
 export default function Game() {
   const { state, current, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result)
   const keyboard = useRef<HTMLInputElement>(null)
+  useGameplayFocus(keyboard, state.phase === 'active' && state.stage === 'answer')
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useClock(state.phase === 'active', tick)
   useEffect(() => { if (state.phase !== 'active') keyboard.current?.blur() }, [state.phase])

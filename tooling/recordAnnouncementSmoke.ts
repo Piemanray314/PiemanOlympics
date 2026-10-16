@@ -57,7 +57,7 @@ try {
   const first = await request('/api/v1/submissions', await prepare(record))
   assert.equal(first.status, 201, JSON.stringify(first.data))
   assert.equal(events().length, 0, 'An empty leaderboard does not announce its first score')
-  const improved: RunRecord = { ...record, runId: crypto.randomUUID(), score: 3, details: { inputs: 12, durationMs: 10000 }, telemetry: { clicks: Array.from({ length: 12 }, (_, i) => i * 800), incorrect: 0 } }
+  const improved: RunRecord = { ...record, runId: crypto.randomUUID(), score: 3, details: { inputs: 12, durationMs: 10000 }, telemetry: { clicks: Array.from({ length: 12 }, (_, i) => i * 800), incorrect: 0, presses: [] } }
   const input = await prepare(improved)
   const responses = await Promise.all(Array.from({ length: 6 }, () => request('/api/v1/submissions', input)))
   assert(responses.every(response => [200, 201].includes(response.status)), JSON.stringify(responses))
@@ -74,7 +74,7 @@ try {
   }
   const tie = await request('/api/v1/submissions', await prepare({ ...improved, runId: crypto.randomUUID() }))
   assert.equal(tie.status, 201, JSON.stringify(tie.data))
-  const flagged = await request('/api/v1/submissions', await prepare({ ...improved, runId: crypto.randomUUID(), impure: true, score: 4, details: { inputs: 16, durationMs: 10000 }, telemetry: { clicks: Array.from({ length: 16 }, (_, i) => i * 600), incorrect: 0 } }))
+  const flagged = await request('/api/v1/submissions', await prepare({ ...improved, runId: crypto.randomUUID(), impure: true, score: 4, details: { inputs: 16, durationMs: 10000 }, telemetry: { clicks: Array.from({ length: 16 }, (_, i) => i * 600), incorrect: 0, presses: [] } }))
   assert.equal(flagged.status, 201, JSON.stringify(flagged.data))
   assert.equal(events().length, 1)
   const bad = await request('/api/v1/submissions', await prepare({ ...improved, runId: crypto.randomUUID(), telemetry: {} }))

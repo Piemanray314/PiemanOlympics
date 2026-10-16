@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { useQuickRetryStart } from '../../../components/quickRetryContext.ts'
 import { GameHud } from '../../../components/GameHud'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { saveMessages } from '../../../components/gameMessages'
@@ -14,10 +15,12 @@ export function TimingShell<R extends RunRecord>({ title, difficulty, rules, sto
   return <GameLayout title={title} onMenu={onMenu} personalRecords={<PersonalLeaderboard records={personalTopTen(stored.records, difficulty, version, rules)} precision={1} mode={difficultyNames[difficulty]} unavailable={!stored.available} />}
     onlineLeaderboard={<OnlineLeaderboard />}>{children}</GameLayout>
 }
-export function TimingMenu({ title, difficulty, descriptions, instructions, maxPoints, onDifficulty, onPlay }: {
+export function TimingMenu({ title, difficulty, descriptions, instructions, maxPoints, onDifficulty, onPlay, prepareRetry }: {
   title: string; difficulty: Difficulty; descriptions: Record<Difficulty, string>; instructions: ReactNode; maxPoints: number
   onDifficulty: (difficulty: Difficulty) => void; onPlay: () => void
+  prepareRetry?: () => void | Promise<unknown>
 }) {
+  useQuickRetryStart(onPlay, prepareRetry)
   return <div className="timing-menu"><h2>{title}</h2>
     <div className="timing-difficulties" aria-label="Difficulty">{(Object.keys(difficultyNames) as Difficulty[]).map(mode =>
       <button type="button" className="game-button" key={mode} aria-pressed={mode === difficulty} onClick={() => onDifficulty(mode)}>{difficultyNames[mode]}</button>)}</div>

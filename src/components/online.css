@@ -85,6 +85,7 @@
 .moderation-panel input, .moderation-panel select { width: 100%; min-width: 0; }
 .moderation-record { overflow-wrap: anywhere; }
 .moderation-tags { font-size: .85rem; color: var(--color-muted); }
+.moderation-success { font-size: .85rem; color: #21713a; }
 .board-submission-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .leaderboard-copy-control { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; min-width: 0; font-size: .75rem; overflow-wrap: anywhere; }
 .leaderboard-copy { padding: 3px 7px; font-size: .75rem; }

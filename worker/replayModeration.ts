@@ -4,6 +4,7 @@ import type { ModerationReplay } from '../src/types/physicsReplay.ts'
 import { assert } from './security.ts'
 import { moderatorWriteGuard } from './moderators.ts'
 import { physicsReplaysEnabled, physicsVersionKey, replayDeletedSql } from './physicsReplays.ts'
+import { physicsReceiptReview } from './physicsScores.ts'
 
 export async function findModerationReplay(env: Env, id: string, now: number): Promise<ModerationReplay | null> {
   if (!physicsReplaysEnabled(env)) return null
@@ -39,6 +40,10 @@ export async function moderateReplay(env: Env, current: Session, input: Record<s
       SELECT 'physics-replay:' || r.id, NULL, r.player_id, NULL, ?, 'Replay visibility state', ? FROM physics_replays r WHERE ${eligible}
       ON CONFLICT(id) DO UPDATE SET action = excluded.action, created_at = excluded.created_at`)
       .bind(remove ? 'delete-replay-state' : 'restore-replay-state', now, ...bindings, remove ? 0 : 1),
+    physicsReceiptReview(env, row.player_id, row.client_run_id, row.payload_hash, remove ? 'hidden' : row.validation === 'invalidated' ? 'rejected' : 'accepted', {
+      sql: `EXISTS(SELECT 1 FROM physics_replays r WHERE ${matches} AND ${replayDeletedSql()} = ?)`,
+      bindings: [...bindings, remove ? 1 : 0],
+    }),
   ]) as { meta: { changes: number } }[]
   assert(audit.meta.changes === 1 && state.meta.changes === 1, 409, 'Replay or moderator authorization changed. Refresh and review it again.')
   return { deleted: remove }

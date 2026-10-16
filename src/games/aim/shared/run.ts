@@ -6,6 +6,9 @@ export const emptyRun: RunState = { difficulty: 'normal', phase: 'title', starte
 export function roundScore(raw: number, cap: number, penalties = 0) {
   return Math.floor(Math.max(0, Math.min(cap, raw) - penalties) * 10 + 0.5) / 10
 }
+export function runningScore(raw: number, cap: number, penalties = 0) {
+  return Math.floor((Math.min(cap, raw) - penalties) * 10 + 0.5) / 10
+}
 export function elapsed(state: RunState, now: number, duration: number) {
   return Math.min(duration, Math.max(state.elapsedMs, now - state.startedAt))
 }

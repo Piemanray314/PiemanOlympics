@@ -8,9 +8,13 @@ import { validateRecord as basic } from '../src/games/physics/eliminate-basic/re
 import { validateRecord as tower } from '../src/games/physics/eliminate-tower/records.ts'
 import { validateRecord as stars } from '../src/games/physics/eliminate-stars/records.ts'
 import { validateRecord as arch } from '../src/games/physics/eliminate-arch/records.ts'
+import { validateRecord as level0 } from '../src/games/physics/eliminate-pillars/records.ts'
+import { validateRecord as level1 } from '../src/games/physics/eliminate-chungus/records.ts'
+import { validateRecord as level2 } from '../src/games/physics/eliminate-control/records.ts'
+import { validateRecord as level3 } from '../src/games/physics/eliminate-office-building/records.ts'
 import type { GameRecord } from '../src/games/physics/shared/eliminateRecords.ts'
 
-const validateRecord = (value: unknown): value is GameRecord => [basic, tower, stars, arch].some(validate => validate(value))
+const validateRecord = (value: unknown): value is GameRecord => [basic, tower, stars, arch, level0, level1, level2, level3].some(validate => validate(value))
 
 const [file, ...args] = process.argv.slice(2)
 if (!file) throw Error('Usage: node tooling/eliminateReplay.ts archive.json [--offset 0] [--limit 25]')

@@ -8,6 +8,7 @@ import { physicsReplayFixture } from './physicsReplayFixture.ts'
 import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
 import { physicsVersionKey } from '../worker/physicsReplays.ts'
 import { hash, randomToken } from '../worker/security.ts'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { validateRecord } from '../src/games/physics/eliminate-basic/records.ts'
 import { Playback } from '../src/games/physics/eliminate-basic/playback.ts'
 import { replayMatches } from '../src/games/physics/eliminate-basic/verification.ts'
@@ -27,9 +28,9 @@ function sql(query: string): { results: Record<string, unknown>[] }[] {
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_LOG_PATH: resolve(directory, 'native.log'), XDG_CONFIG_HOME: resolve(directory, 'config') },
   }))
 }
-const users = await Promise.all([false, true].map(async moderator => ({ id: crypto.randomUUID(), token: randomToken(), csrf: randomToken(), moderator })))
+const users = await Promise.all([false, true, ...physicsReplayGames.slice(1).map(() => false)].map(async moderator => ({ id: crypto.randomUUID(), token: randomToken(), csrf: randomToken(), moderator, authenticatedAt: Date.now() })))
 for (const user of users) {
-  const now = Date.now()
+  const now = user.authenticatedAt
   sql(`INSERT INTO players(id, display_name, created_at, updated_at) VALUES ('${user.id}', 'Synthetic replay smoke', ${now}, ${now});
     INSERT INTO player_identities(id, player_id, provider_key, provider_subject, linked_at) VALUES ('${crypto.randomUUID()}', '${user.id}', 'discord', '${user.moderator ? 'local-moderator-fixture' : user.id}', ${now});
     INSERT INTO sessions(token_hash, player_id, csrf_token, created_at, last_active_at, expires_at, authenticated_at)
@@ -38,7 +39,7 @@ for (const user of users) {
 const base = 'http://localhost:8793'
 async function request(path: string, input?: unknown, user?: typeof users[number]) {
   return fetch(base + path, { method: input === undefined ? 'GET' : 'POST', headers: { Origin: 'http://localhost:5173', 'Content-Type': 'application/json',
-    ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}) }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) })
+    ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': await tabAuthenticationProof(await hash(user.token), user.authenticatedAt) } : {}) }, ...(input === undefined ? {} : { body: JSON.stringify(input) }) })
 }
 try {
   const record = await physicsReplayFixture(), versionKey = await physicsVersionKey()
@@ -71,12 +72,13 @@ try {
   assert(scheduled.ok)
   assert.equal(sql('SELECT COUNT(*) n FROM physics_replays;')[0].results[0].n, 0)
   assert.deepEqual(sql('PRAGMA foreign_key_check;')[0].results, [])
-  for (const game of physicsReplayGames.slice(1)) for (const mode of ['normal', 'hard', 'pieman'] as const) {
+  for (const [index, game] of physicsReplayGames.entries()) for (const mode of ['normal', 'hard', 'pieman'] as const) {
+    const owner = users[index === 0 ? 0 : index + 1]
     const record = await physicsReplayFixture(game.metadata.id, mode)
     const versionKey = await physicsVersionKey(game.metadata.id)
     assert(game.validateRecord(record))
     const payload = { record, versionKey }
-    for (let retry = 0; retry < 2; retry++) assert.equal((await request('/api/v1/physics-replays', payload, users[0])).status, 200)
+    for (let retry = 0; retry < 2; retry++) assert.equal((await request('/api/v1/physics-replays', payload, owner)).status, 200)
     const board = await (await request('/api/v1/physics-replays?' + new URLSearchParams({ gameId: game.metadata.id, difficulty: mode }))).json() as PhysicsReplayBoard
     assert.equal(board.gameId, game.metadata.id)
     assert.equal(board.entries.length, 1)
@@ -86,10 +88,10 @@ try {
     try { while (!player.finished) player.step(); assert.equal(player.simulation.totalCost, record.details.cost); assert.equal(player.simulation.remaining, 0) }
     finally { player.free() }
     const report = { payloadHash: detail.payloadHash, versionKey, validation: 'validated' }
-    assert.equal((await request('/api/v1/physics-replays/' + detail.entry.id + '/validation', report, users[0])).status, 403)
+    assert.equal((await request('/api/v1/physics-replays/' + detail.entry.id + '/validation', report, owner)).status, 403)
     assert.equal((await request('/api/v1/physics-replays/' + detail.entry.id + '/validation', report, users[1])).status, 200)
   }
   console.log('Native workerd/D1 all Eliminate games: actual clear replays, upload/retry, points, moderator-only attestation, version expiry and scheduled pruning passed. No remote data or Discord calls.')
 } finally {
-  sql(`DELETE FROM players WHERE id IN ('${users[0].id}', '${users[1].id}');`)
+  sql(`DELETE FROM players WHERE id IN (${users.map(user => "'" + user.id + "'").join(', ')});`)
 }

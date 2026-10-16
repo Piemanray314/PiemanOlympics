@@ -10,5 +10,6 @@ export const metadata = {
   status: 'available',
   scoringVersion: 6,
   scorePrecision: 0,
-  localOnly: true,
+  scoreHighlight: [75, 105, 135],
+  replaySubmission: true,
 } as const satisfies GameMetadata

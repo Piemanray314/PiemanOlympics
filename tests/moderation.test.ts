@@ -1,34 +1,37 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { tabAuthenticationProof } from '../worker/tabAuthentication.ts'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { createWorker } from '../worker/index.ts'
-import { moderatorForAccount } from '../worker/moderators.ts'
-import { hash, randomToken } from '../worker/security.ts'
+import { defaultModerationReason, moderatorForAccount } from '../worker/moderators.ts'
+import { cookieName, hash, randomToken } from '../worker/security.ts'
+import type { Session } from '../worker/auth.ts'
 import type { Env } from '../worker/platform.ts'
 
-async function fixture() {
+async function fixture(remoteOwner = false) {
   const db = new LocalDatabase()
   applyMigrations(db.database)
   const env: Env = { APP_ENV: 'local', DB: db, PUBLIC_ORIGIN: 'http://localhost:8787', LOCAL_DEVELOPMENT: 'true', SUBMISSIONS_ENABLED: 'true' }
+  if (remoteOwner) Object.assign(env, { APP_ENV: 'staging', PUBLIC_ORIGIN: 'https://piemanolympics-staging.piemanray.workers.dev', LOCAL_DEVELOPMENT: 'false' })
   const app = createWorker()
   const player = async (moderator = false) => {
-    const id = crypto.randomUUID()
+    const id = moderator && remoteOwner ? 'a0505c88-09d5-4636-bf11-c107fd960ec8' : crypto.randomUUID()
     const token = randomToken()
     const csrf = randomToken()
     const now = Date.now()
     await db.prepare('INSERT INTO players(id,display_name,created_at,updated_at) VALUES (?,?,?,?)').bind(id, 'Synthetic player', now, now).run()
     await db.prepare('INSERT INTO player_identities(id,player_id,provider_key,provider_subject,linked_at) VALUES (?,?,?,?,?)')
-      .bind(crypto.randomUUID(), id, 'discord', moderator ? 'local-moderator-fixture' : id, now).run()
+      .bind(crypto.randomUUID(), id, 'discord', moderator ? remoteOwner ? '459751049499115530' : 'local-moderator-fixture' : id, now).run()
     await db.prepare('INSERT INTO sessions(token_hash,player_id,csrf_token,created_at,last_active_at,expires_at,authenticated_at) VALUES (?,?,?,?,?,?,?)')
       .bind(await hash(token), id, csrf, now, now, now + 604800000, now).run()
-    return { id, token, csrf }
+    return { id, token, csrf, authenticatedAt: now, reauth: await tabAuthenticationProof(await hash(token), now) }
   }
   type User = Awaited<ReturnType<typeof player>>
   const request = async (path: string, user?: User, input?: unknown, extra?: Record<string, string>) => {
     const response = await app.fetch(new Request(env.PUBLIC_ORIGIN + path, {
       method: input === undefined ? 'GET' : 'POST',
-      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `po_local_session=${user.token}`, 'X-CSRF-Token': user.csrf } : {}), ...extra },
+      headers: { Origin: env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', ...(user ? { Cookie: `${cookieName(env)}=${user.token}`, 'X-CSRF-Token': user.csrf, 'X-Reauthentication-Token': user.reauth } : {}), ...extra },
       ...(input === undefined ? {} : { body: JSON.stringify(input) }),
     }), env)
     return { status: response.status, data: await response.json() as Record<string, unknown> }
@@ -86,6 +89,50 @@ test('database grants, copied names and client roles never authorize admin reads
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions').first<{ n: number }>())!.n, 0)
 })
 
+test('only the pinned owner account receives the default moderation reason in its own environment', () => {
+  for (const [environment, id] of [['production', 'c58e61f9-370b-4c28-87c6-4919688dd0ad'], ['staging', 'a0505c88-09d5-4636-bf11-c107fd960ec8']] as const) {
+    const env = { APP_ENV: environment } as Env
+    const current = { player_id: id, status: 'active', moderator: 1 } as Session
+    assert.equal(defaultModerationReason(current, env), 'Decided by Piemanray314')
+    assert.equal(defaultModerationReason({ ...current, moderator: 0 }, env), null)
+    assert.equal(defaultModerationReason({ ...current, status: 'suspended' }, env), null)
+    assert.equal(defaultModerationReason({ ...current, player_id: crypto.randomUUID() }, env), null)
+    assert.equal(defaultModerationReason(current, { APP_ENV: 'local', LOCAL_DEVELOPMENT: 'true', PUBLIC_ORIGIN: 'http://localhost:8787' } as Env), null)
+    assert.equal(defaultModerationReason(null, env), null)
+  }
+})
+
+test('owner can clean and hold own scores with blank reasons; audits retain the default or custom reason', async t => {
+  const f = await fixture(true)
+  t.after(() => f.db.close())
+  const id = await f.seed(f.moderator, 140, '["impure"]', 1)
+  assert.equal((await f.request('/api/v1/me', f.moderator)).data.moderationDefaultReason, 'Decided by Piemanray314')
+  assert.equal((await f.request('/api/v1/me', f.owner)).data.moderationDefaultReason, null)
+  assert.equal((await f.act(id, 'mark-clean', { reason: '' })).status, 200)
+  assert.equal((await f.act(id, 'hold-details', { reason: undefined })).status, 200)
+  assert.equal((await f.act(id, 'release-details', { reason: '  Reviewed and released  ' })).status, 200)
+  const audit = (await f.db.prepare('SELECT action,reason FROM moderation_actions WHERE submission_id = ? AND actor_id IS NOT NULL ORDER BY rowid').bind(id).all()).results
+  assert.deepEqual(audit.map(({ action, reason }) => ({ action, reason })), [
+    { action: 'mark-clean', reason: 'Decided by Piemanray314' },
+    { action: 'hold-details', reason: 'Decided by Piemanray314' },
+    { action: 'release-details', reason: 'Reviewed and released' },
+  ])
+  assert.equal((await f.act(id, 'restore-flags', { reason: null })).status, 400)
+  assert.equal((await f.act(id, 'restore-flags', { reason: 'x'.repeat(301) })).status, 400)
+  assert.equal((await f.request('/api/v1/admin/submissions', f.moderator, { id, action: 'restore-flags' }, { 'X-Reauthentication-Token': '' })).status, 403)
+  await f.db.prepare("UPDATE player_identities SET provider_subject = 'not-the-owner' WHERE player_id = ?").bind(f.moderator.id).run()
+  assert.equal((await f.act(id, 'restore-flags', { reason: '' })).status, 403)
+})
+
+test('other moderators still need a reason and cannot request the owner exception', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const id = await f.seed(f.owner, 140, '["suspicious"]')
+  assert.equal((await f.request('/api/v1/me', f.moderator)).data.moderationDefaultReason, null)
+  for (const reason of ['', ' ', undefined]) assert.equal((await f.act(id, 'mark-clean', { reason, moderationDefaultReason: 'Decided by Piemanray314' })).status, 400)
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions').first<{ n: number }>())!.n, 0)
+})
+
 test('flag filters include legacy Impure and all saved tags while clean review preserves original evidence and points', async t => {
   const f = await fixture()
   t.after(() => f.db.close())
@@ -109,6 +156,25 @@ test('flag filters include legacy Impure and all saved tags while clean review p
   assert.deepEqual(await f.db.prepare('SELECT * FROM submissions WHERE id = ?').bind(id).first(), before)
   for (const query of ['flag=bad', 'gameId=missing', 'status=missing', 'cursor=-1', 'cursor=0.5']) assert.equal((await f.request('/api/v1/admin/submissions?' + query, f.moderator)).status, 400)
   assert.equal(((await f.request('/api/v1/admin/submissions?flag=all&gameId=color-lightness', f.moderator)).data.submissions as unknown[]).length, 0)
+})
+
+test('tab authorization survives the old cutoff but missing, forged and other-session proofs cannot moderate', async t => {
+  const f = await fixture()
+  t.after(() => f.db.close())
+  const id = await f.seed(f.owner, 140, '["suspicious"]')
+  const input = { id, action: 'mark-clean', reason: 'Reviewed in this tab' }
+  for (const proof of ['', f.moderator.csrf, f.owner.reauth, 'x'.repeat(64)]) {
+    assert.equal((await f.request('/api/v1/admin/submissions', f.moderator, input, { 'X-Reauthentication-Token': proof })).status, 403)
+  }
+  assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions').first<{ n: number }>())!.n, 0)
+  const now = Date.now()
+  t.mock.method(Date, 'now', () => now + 2 * 60 * 60 * 1000)
+  assert.equal((await f.act(id, 'mark-clean')).status, 200)
+  assert.deepEqual(((await f.board()).data.entries as { tags: string[] }[])[0].tags, [])
+  const me = (await f.request('/api/v1/me', f.moderator)).data
+  assert(!JSON.stringify(me).includes(f.moderator.reauth))
+  assert.equal((await f.request('/api/v1/logout', f.moderator, {})).status, 200)
+  assert.equal((await f.act(id, 'restore-flags')).status, 401)
 })
 
 test('only active verified moderators receive the exact ranked submission ID on per-game boards', async t => {
@@ -252,7 +318,7 @@ test('deleting a moderator removes identifying audit entries while keeping the e
   const id = await f.seed(f.owner, 140, '["likely-cheated","suspicious"]')
   assert.equal((await f.act(id, 'mark-clean')).status, 200)
   const response = await createWorker().fetch(new Request(f.env.PUBLIC_ORIGIN + '/api/v1/me', { method: 'DELETE',
-    headers: { Origin: f.env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', Cookie: `po_local_session=${f.moderator.token}`, 'X-CSRF-Token': f.moderator.csrf }, body: JSON.stringify({ confirm: 'delete-account' }),
+    headers: { Origin: f.env.PUBLIC_ORIGIN, 'Content-Type': 'application/json', Cookie: `po_local_session=${f.moderator.token}`, 'X-CSRF-Token': f.moderator.csrf, 'X-Reauthentication-Token': f.moderator.reauth }, body: JSON.stringify({ confirm: 'delete-account' }),
   }), f.env)
   assert.equal(response.status, 200)
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM moderation_actions WHERE actor_id = ?').bind(f.moderator.id).first<{ n: number }>())!.n, 0)

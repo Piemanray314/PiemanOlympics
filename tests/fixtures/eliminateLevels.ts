@@ -7,7 +7,7 @@ import { Playback } from '../../src/games/physics/shared/eliminatePlayback.ts'
 import type { createEliminateRecords, GameRecord } from '../../src/games/physics/shared/eliminateRecords.ts'
 import type { GameMetadata } from '../../src/types/game.ts'
 
-export function testLevelPhysics(createSetup: (mode?: Difficulty) => Setup, points: (mode: Difficulty, cost: number) => number, targets: readonly number[]) {
+export function testLevelPhysics(createSetup: (mode?: Difficulty) => Setup, points: (mode: Difficulty, cost: number) => number, targets: readonly number[], completionShot: { explosive?: boolean } = {}) {
   test('approved cost targets, zero floor, materials and detached setup snapshots', () => {
     for (const [i, mode] of (['normal', 'hard', 'pieman'] as const).entries()) {
       assert.equal(points(mode, targets[i]), 60 + i * 20)
@@ -80,7 +80,7 @@ export function testLevelPhysics(createSetup: (mode?: Difficulty) => Setup, poin
           const dx = target.x - start.x
           const dy = target.y - start.y
           const length = Math.sqrt(dx * dx + dy * dy) || 1
-          const shot = { tick: simulation.tick, radius, massIndex: 6, start, release: precise({ x: start.x - dx / length * 50, y: start.y - dy / length * 50 }) }
+          const shot = { tick: simulation.tick, radius, massIndex: 6, ...completionShot, start, release: precise({ x: start.x - dx / length * 50, y: start.y - dy / length * 50 }) }
           if (simulation.launch(shot)) { shots.push(shot); break }
         }
         for (let tick = 0; tick < 180 && simulation.remaining; tick++) simulation.step()

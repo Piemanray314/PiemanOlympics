@@ -11,14 +11,30 @@ import { records as starsRecords } from '../src/games/physics/eliminate-stars/re
 import { metadata as arch } from '../src/games/physics/eliminate-arch/metadata.ts'
 import { createSetup as archSetup } from '../src/games/physics/eliminate-arch/logic.ts'
 import { records as archRecords } from '../src/games/physics/eliminate-arch/records.ts'
+import { metadata as pillars } from '../src/games/physics/eliminate-pillars/metadata.ts'
+import { createSetup as pillarsSetup } from '../src/games/physics/eliminate-pillars/logic.ts'
+import { records as pillarsRecords } from '../src/games/physics/eliminate-pillars/records.ts'
+import { metadata as chungus } from '../src/games/physics/eliminate-chungus/metadata.ts'
+import { createSetup as chungusSetup } from '../src/games/physics/eliminate-chungus/logic.ts'
+import { records as chungusRecords } from '../src/games/physics/eliminate-chungus/records.ts'
+import { metadata as control } from '../src/games/physics/eliminate-control/metadata.ts'
+import { createSetup as controlSetup } from '../src/games/physics/eliminate-control/logic.ts'
+import { records as controlRecords } from '../src/games/physics/eliminate-control/records.ts'
+import { metadata as officeBuilding } from '../src/games/physics/eliminate-office-building/metadata.ts'
+import { createSetup as officeBuildingSetup } from '../src/games/physics/eliminate-office-building/logic.ts'
+import { records as officeBuildingRecords } from '../src/games/physics/eliminate-office-building/records.ts'
 import { assert } from './security.ts'
 
 export const defaultPhysicsGameId = basic.id
 export const physicsReplayGames = [
-  { metadata: basic, createSetup: basicSetup, validateRecord: basicRecord, recordPoints: basicPoints, currentRecord: basicCurrent, currentVersion: basicVersion },
-  { metadata: tower, createSetup: towerSetup, ...towerRecords },
-  { metadata: stars, createSetup: starsSetup, ...starsRecords },
-  { metadata: arch, createSetup: archSetup, ...archRecords },
+  { metadata: basic, maxPoints: basic.scoreHighlight, createSetup: basicSetup, validateRecord: basicRecord, recordPoints: basicPoints, currentRecord: basicCurrent, currentVersion: basicVersion },
+  { metadata: tower, maxPoints: tower.scoreHighlight, createSetup: towerSetup, ...towerRecords },
+  { metadata: stars, maxPoints: stars.scoreHighlight, createSetup: starsSetup, ...starsRecords },
+  { metadata: arch, maxPoints: arch.scoreHighlight, createSetup: archSetup, ...archRecords },
+  { metadata: pillars, maxPoints: pillars.scoreHighlight, createSetup: pillarsSetup, ...pillarsRecords },
+  { metadata: chungus, maxPoints: chungus.scoreHighlight, createSetup: chungusSetup, ...chungusRecords },
+  { metadata: control, maxPoints: control.scoreHighlight, createSetup: controlSetup, ...controlRecords },
+  { metadata: officeBuilding, maxPoints: officeBuilding.scoreHighlight, createSetup: officeBuildingSetup, ...officeBuildingRecords },
 ]
 export function physicsReplayGame(id: unknown) {
   const game = physicsReplayGames.find(game => game.metadata.id === id)

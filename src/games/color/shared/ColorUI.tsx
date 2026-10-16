@@ -3,6 +3,7 @@ import { TileGrid } from '../../shared/TileGrid'
 import type { GridTile } from '../../shared/TileGrid'
 import type { ReactNode } from 'react'
 import { GameLayout } from '../../../components/GameLayout'
+import { useQuickRetryStart } from '../../../components/quickRetryContext.ts'
 import { GameHud } from '../../../components/GameHud'
 import { OnlineLeaderboard, PersonalLeaderboard } from '../../../components/Leaderboard'
 import { saveMessages } from '../../../components/gameMessages'
@@ -39,6 +40,7 @@ export function ColorSurface({ phase, children }: { phase: string; children: Rea
 export function ColorMenu({ title, difficulty, descriptions, maxPoints, instructions, onDifficulty, onPlay }: {
   title: string; difficulty: Difficulty; descriptions: Record<Difficulty, string>; maxPoints: number | null; instructions: ReactNode; onDifficulty: (difficulty: Difficulty) => void; onPlay: () => void
 }) {
+  useQuickRetryStart(onPlay)
   return <div className="color-menu"><h2>{title}</h2>
     <div className="color-difficulties" aria-label="Difficulty">{difficulties.map(mode => <button type="button" className="game-button" key={mode} aria-pressed={difficulty === mode} onClick={() => onDifficulty(mode)}>{difficultyNames[mode]}</button>)}</div>
     <div className="color-description">{Object.values(descriptions).map(text => <p key={text} aria-hidden="true" className="color-description-reserve">{text}</p>)}<p>{descriptions[difficulty]}</p></div>
@@ -57,6 +59,6 @@ export function ColorResults({ score, precision, saveOutcome, children, onReturn
     <div className="color-result-buttons"><button type="button" className="game-button" onClick={onReturn}>Return</button><button type="button" className="game-button" onClick={onPlay}>Play Again</button></div>
   </div>
 }
-export function ColorBoard({ columns, rows = columns, tiles, onInput }: { columns: number; rows?: number; tiles: GridTile[]; onInput: (id: number) => void }) {
+export function ColorBoard({ columns, rows = columns, tiles, onInput }: { columns: number; rows?: number; tiles: GridTile[]; onInput: (id: number, point?: readonly [number, number]) => void }) {
   return <div className="color-board-region"><TileGrid columns={columns} rows={rows} tiles={tiles} onInput={onInput} /></div>
 }
