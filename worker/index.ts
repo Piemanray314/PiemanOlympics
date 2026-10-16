@@ -303,7 +303,8 @@ export function createWorker(providers?: Record<string, Provider>) {
             assert(ticket.claimed_at !== null, 409, 'Ranked authorization was not claimed')
             assert(acceptedAt - ticket.issued_at >= minimumMs, 400, 'Run submitted before its minimum possible duration. This attempt was rejected.')
           }
-          if (ticket?.anti_cheat_version === 1) validateRunEvidence(record)
+          // Existing receipts above remain retryable with their original evidence shape.
+          if (ticket?.anti_cheat_version === 1) validateRunEvidence(record, true)
           const status = reviewStatus(record)
           try {
             const insert = env.DB.prepare(`INSERT INTO submissions(id, ticket_id, player_id, client_run_id, game_id, difficulty_id, scoring_version, points, accepted_at,

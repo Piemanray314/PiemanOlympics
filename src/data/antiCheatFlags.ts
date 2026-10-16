@@ -25,6 +25,18 @@ export function behavioralFlags(r: RunRecord): RunFlag[] {
   const clicks = e.clicks ?? []
   const dt = clicks.slice(1).map((v, i) => v - clicks[i])
   const count = (limit: number, inclusive = false) => dt.filter(v => inclusive ? v <= limit : v < limit).length
+  if (['speed-spam', 'speed-alternate'].includes(r.gameId) && r.score >= 20 && (e.presses?.length ?? 0) >= 2) {
+    const bins = new Map<number, number>()
+    for (const [, duration] of e.presses!) {
+      const bin = Math.floor(duration / 10)
+      bins.set(bin, (bins.get(bin) ?? 0) + 1)
+    }
+    const counts = [...bins.values()].sort((a, b) => b - a)
+    const first = counts[0]
+    const second = counts[1] ?? 0
+    flag(first * 10 >= second * 17, 'suspicious')
+    flag(first >= second * 2, 'likely-cheated')
+  }
   if (r.gameId.startsWith('reaction-')) {
     const rounds = d.rounds as { reactionMs: number; penaltyPoints: number }[]
     const times = rounds.map(v => v.reactionMs)
@@ -151,7 +163,10 @@ export function behavioralFlags(r: RunRecord): RunFlag[] {
     }
   }
   if (r.gameId === 'color-imposter') {
-    flag(mode === 'pieman' && r.score >= 40 && range(dt) < 200, 'likely-cheated')
+    if (r.score > 30) {
+      flag(range(dt) < 250, 'suspicious')
+      flag(range(dt) < 100 || !!e.center && e.center[1] > 0 && e.center[0] / e.center[1] > 0.75, 'likely-cheated')
+    }
     const boards = e.boards ?? []
     flag(boards.some((row, i) => i >= 2 && boards.slice(i - 2, i + 1).every(b => b[1] <= 10) && row[0] - (boards[i - 3]?.[0] ?? 0) <= 500), 'likely-cheated')
   }

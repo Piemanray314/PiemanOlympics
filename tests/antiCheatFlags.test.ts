@@ -109,3 +109,40 @@ test('Color impurity thresholds and Timing RAW timestamp variance are inclusive/
   const attempts = Array.from({ length: 5 }, () => ({ errorMs: -2.9 }))
   assert(has(record('timing-stopwatch', 'pieman', 0, { attempts }, { clicks: times(5, 5000) }), 'likely-cheated'))
 })
+
+test('Imposter uses the range of consecutive intervals in every mode, strictly above 30 points', () => {
+  for (const mode of ['normal', 'hard', 'pieman']) {
+    const make = (spread: number, score = 30.1, center: [number, number] = [0, 4]) => record('color-imposter', mode, score, {}, { clicks: [100, 1100, 2100 + spread], center })
+    assert.deepEqual(behavioralFlags(make(0, 30)), [])
+    assert(has(make(99.999), 'likely-cheated'))
+    assert(!has(make(100), 'likely-cheated'))
+    assert(has(make(100), 'suspicious'))
+    assert(has(make(249.999), 'suspicious'))
+    assert(!has(make(250), 'suspicious'))
+    assert(!has(make(150, 40), 'likely-cheated'), 'The former Pieman 200ms rule is replaced')
+    assert(!has(make(300, 31, [3, 4]), 'likely-cheated'), 'Exactly 75% is allowed')
+    assert(has(make(300, 31, [76, 100]), 'likely-cheated'))
+    assert(!has(make(300, 30, [4, 4]), 'likely-cheated'))
+  }
+  assert.deepEqual(behavioralFlags(record('color-imposter', 'normal', 31, {}, { clicks: [100, 1100] })), [], 'One interval has no range')
+})
+
+test('Spam and Alternate hold histograms use 10ms bins, a 20-point gate and exact mode/runner-up ratios', () => {
+  const presses = (counts: number[]): [number, number][] => counts.flatMap((count, bin) => Array.from({ length: count }, () => bin * 10 + 9.999)).map((duration, index) => [index, duration])
+  for (const game of ['speed-spam', 'speed-alternate']) for (const mode of ['normal', 'hard', 'pieman']) {
+    const make = (counts: number[], score = 20) => record(game, mode, score, {}, { presses: presses(counts) })
+    assert.deepEqual(behavioralFlags(make([20, 10], 19.9)), [])
+    assert(has(make([20, 10]), 'likely-cheated'))
+    assert(!has(make([19, 10]), 'likely-cheated'))
+    assert(has(make([17, 10, 8]), 'suspicious'))
+    assert(!has(make([17, 10, 8]), 'likely-cheated'))
+    assert.deepEqual(behavioralFlags(make([16, 10, 8])), [])
+    assert.deepEqual(behavioralFlags(make([10, 10])), [], 'Tied modes have a ratio of one')
+    assert(has(make([30]), 'likely-cheated'), 'A single occupied bin has zero in the runner-up bin')
+    assert.deepEqual(behavioralFlags(make([1])), [], 'One completed press cannot establish a distribution')
+    assert.deepEqual(behavioralFlags(make([])), [])
+  }
+  const boundary = record('speed-spam', 'normal', 20, {}, { presses: [...Array.from({ length: 17 }, (_, i): [number, number] => [i, 9.999]), ...Array.from({ length: 10 }, (_, i): [number, number] => [i + 17, 10])] })
+  assert(has(boundary, 'suspicious'))
+  assert(!has(boundary, 'likely-cheated'), '10ms belongs to the next bin without rounding raw durations')
+})

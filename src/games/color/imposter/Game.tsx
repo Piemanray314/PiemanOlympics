@@ -18,7 +18,7 @@ export default function Game() {
       {state.phase === 'title' && <ColorMenu title={metadata.name} difficulty={state.difficulty} descriptions={descriptions} maxPoints={null} onDifficulty={difficulty => dispatch({ type: 'difficulty', difficulty })} onPlay={play}
         instructions={<><p>Find {state.difficulty === 'pieman' ? 'all different squares' : 'the different square'}. Wrong guesses reveal the answer for one second.</p>{state.difficulty === 'pieman' && <p>One point per correct difference and three per completed board.</p>}<p>30 seconds. Softcap: {softcaps[state.difficulty]} points; further points are earned 10× slower.</p></>} />}
       {state.phase === 'active' && state.board && <>
-        <ColorBoard columns={sizes[state.difficulty]} onInput={cell => dispatch({ type: 'input', cell, board: state.board!.number, now: performance.now() })}
+        <ColorBoard columns={sizes[state.difficulty]} onInput={(cell, point) => dispatch({ type: 'input', cell, point, board: state.board!.number, now: performance.now() })}
           tiles={Array.from({ length: sizes[state.difficulty] ** 2 }, (_, cell) => {
             const target = state.board!.targets.find(t => t.cell === cell)
             const rgb = target?.rgb ?? state.board!.base

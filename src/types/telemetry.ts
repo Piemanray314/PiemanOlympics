@@ -13,5 +13,7 @@ export interface RunEvidence {
   recallMs?: number
   answers?: [number, number][]
   boards?: [number, number][]
+  // Completed press: index in clicks, then raw down-to-up duration in milliseconds.
+  presses?: [number, number][]
   overflow?: boolean
 }

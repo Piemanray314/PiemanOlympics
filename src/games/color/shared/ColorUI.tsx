@@ -57,6 +57,6 @@ export function ColorResults({ score, precision, saveOutcome, children, onReturn
     <div className="color-result-buttons"><button type="button" className="game-button" onClick={onReturn}>Return</button><button type="button" className="game-button" onClick={onPlay}>Play Again</button></div>
   </div>
 }
-export function ColorBoard({ columns, rows = columns, tiles, onInput }: { columns: number; rows?: number; tiles: GridTile[]; onInput: (id: number) => void }) {
+export function ColorBoard({ columns, rows = columns, tiles, onInput }: { columns: number; rows?: number; tiles: GridTile[]; onInput: (id: number, point?: readonly [number, number]) => void }) {
   return <div className="color-board-region"><TileGrid columns={columns} rows={rows} tiles={tiles} onInput={onInput} /></div>
 }

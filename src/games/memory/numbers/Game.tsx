@@ -1,6 +1,7 @@
 import { observe } from './telemetry.ts'
 import { useCallback, useEffect, useRef } from 'react'
 import { flushSync } from 'react-dom'
+import { useGameplayFocus } from '../../../components/useGameplayFocus.ts'
 import { MemoryShell, MemorySurface, MemoryMenu, MemoryResults, MemoryHud } from '../shared/MemoryUI'
 import { useRecordRun } from '../shared/useRecordRun'
 import { useClock } from '../shared/useClock'
@@ -11,6 +12,7 @@ import { recordRules, result } from './records.ts'
 export default function Game() {
   const { state, current, dispatch, stored, saveOutcome } = useRecordRun(initialState, transition, recordRules, result, observe)
   const keyboard = useRef<HTMLInputElement>(null)
+  useGameplayFocus(keyboard, state.phase === 'active' && state.stage === 'recall')
   const tick = useCallback((now: number) => dispatch({ type: 'tick', now }), [dispatch])
   useClock(state.phase === 'active', tick)
   useEffect(() => { if (state.phase !== 'active') keyboard.current?.blur() }, [state.phase])

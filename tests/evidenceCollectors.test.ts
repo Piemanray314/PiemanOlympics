@@ -10,15 +10,109 @@ import { result, validateRecord } from '../src/games/memory/numbers/records.ts'
 import { initialState as cupsInitial, transition as cupsTransition, maximumWins, maxPoints as cupsCaps, score as cupsScore } from '../src/games/focus/cups/logic.ts'
 import { result as cupsResult, validateRecord as cupsValid } from '../src/games/focus/cups/records.ts'
 import { observe as cupsObserve } from '../src/games/focus/cups/telemetry.ts'
+import { initialState as spamInitial, transition as spamTransition } from '../src/games/speed/spam/logic.ts'
+import { observe as spamObserve } from '../src/games/speed/spam/telemetry.ts'
+import { initialState as alternateInitial, transition as alternateTransition } from '../src/games/speed/alternate/logic.ts'
+import { observe as alternateObserve } from '../src/games/speed/alternate/telemetry.ts'
+import { initialState as imposterInitial, transition as imposterTransition } from '../src/games/color/imposter/logic.ts'
+import { observe as imposterObserve } from '../src/games/color/imposter/telemetry.ts'
 
 test('all game-specific collectors produce complete server-valid evidence in every difficulty', async () => {
   for (const game of ['speed/match-remove', 'speed/spam', 'speed/rotation', 'speed/alternate', 'speed/compare', 'aim/speed-aim', 'aim/precision', 'aim/range', 'aim/tracking', 'memory/numbers', 'memory/position', 'memory/grid', 'memory/absolution', 'focus/cups', 'color/imposter', 'timing/basic', 'timing/stopwatch', 'timing/metronome']) {
     for (const mode of ['normal', 'hard', 'pieman']) {
       const { record } = await evidenceFixture(game, mode)
       assert(validEvidence(record.telemetry), `${game}/${mode}`)
-      assert.doesNotThrow(() => validateRunEvidence(record), `${game}/${mode}`)
+      assert.doesNotThrow(() => validateRunEvidence(record, true), `${game}/${mode}`)
     }
   }
+})
+
+test('Spam pairs only observed presses, ignores repeats/cancellation/blur and excludes releases at the deadline', () => {
+  let state = spamTransition(spamInitial, { type: 'start' })
+  const c = createEvidence(1000)
+  const step = (action: Parameters<typeof spamTransition>[1]) => {
+    const next = spamTransition(state, action)
+    spamObserve(state, next, action, c)
+    state = next
+  }
+  step({ type: 'input', now: 5000, token: 'key:KeyA', pressToken: 'key:KeyA' })
+  step({ type: 'input', now: 5001, token: 'key:KeyA', pressToken: 'key:KeyA', repeat: true })
+  const beforeRelease = state
+  step({ type: 'press-end', token: 'key:KeyA', now: 5039.999 })
+  assert.equal(state, beforeRelease, 'Release measurements do not alter gameplay or scoring')
+  assert(Math.abs(c.evidence.presses![0][1] - 39.999) < 1e-9)
+  step({ type: 'press-end', token: 'key:KeyA', now: 5040 })
+  step({ type: 'input', now: 5100, token: 'key:KeyB', pressToken: 'key:KeyB' })
+  step({ type: 'press-end', token: 'key:KeyB', now: 5120 })
+  assert.equal(c.evidence.clicks!.length, 1, 'A different locked input is ignored')
+  step({ type: 'input', now: 5200, token: 'key:KeyA', pressToken: 'key:KeyA' })
+  step({ type: 'press-end', token: 'key:KeyA', now: 5220, cancelled: true })
+  step({ type: 'input', now: 5300, token: 'key:KeyA', pressToken: 'key:KeyA' })
+  step({ type: 'press-reset' })
+  step({ type: 'press-end', token: 'key:KeyA', now: 5320 })
+  step({ type: 'input', now: 5400, token: 'key:KeyA', pressToken: 'key:KeyA' })
+  step({ type: 'press-end', token: 'key:KeyA', now: 15000 })
+  step({ type: 'tick', now: 15000 })
+  step({ type: 'press-end', token: 'key:KeyA', now: 15001 })
+  assert.equal(c.evidence.presses!.length, 1)
+})
+
+test('Alternate pointer releases can complete in a different order and preserve click-index identity', () => {
+  let state = alternateTransition(alternateInitial, { type: 'start', now: 1000 })
+  const c = createEvidence(1000)
+  const step = (action: Parameters<typeof alternateTransition>[1]) => {
+    const next = alternateTransition(state, action)
+    alternateObserve(state, next, action, c)
+    state = next
+  }
+  step({ type: 'input', now: 3000, zone: state.red, point: [1, 1], pressToken: 'pointer:1' })
+  step({ type: 'input', now: 3010, zone: state.red, point: [2, 2], pressToken: 'pointer:2' })
+  step({ type: 'press-end', token: 'pointer:2', now: 3020 })
+  step({ type: 'press-end', token: 'pointer:1', now: 3040 })
+  assert.deepEqual(c.evidence.presses, [[1, 10], [0, 40]])
+  assert(validEvidence(c.evidence))
+  assert.equal(state.correct, 2)
+  const fresh = createEvidence(5000)
+  alternateObserve(state, state, { type: 'press-end', token: 'pointer:1', now: 5001 }, fresh)
+  assert.deepEqual(fresh.evidence.presses, [], 'A new run cannot pair a stale release')
+})
+
+test('Imposter center evidence uses a circular 10%-of-full-width radius and ignores stale/frozen/deadline inputs', () => {
+  let state = imposterTransition(imposterInitial(), { type: 'start', now: 0 }, () => 0.5)
+  const c = createEvidence(0)
+  const step = (action: Parameters<typeof imposterTransition>[1]) => {
+    const next = imposterTransition(state, action, () => 0.5)
+    imposterObserve(state, next, action, c)
+    state = next
+  }
+  for (const [i, point] of ([[0.5, 0.5], [0.6, 0.5], [0.59, 0.59]] as const).entries()) {
+    step({ type: 'input', now: (i + 1) * 1000, cell: state.board!.targets[0].cell, board: state.board!.number, point })
+  }
+  assert.deepEqual(c.evidence.center, [2, 3], 'A point inside the center square but outside its circle is excluded')
+  step({ type: 'input', now: 3100, cell: state.board!.targets[0].cell, board: state.board!.number - 1, point: [0.5, 0.5] })
+  const wrong = Array.from({ length: 16 }, (_, i) => i).find(cell => cell !== state.board!.targets[0].cell)!
+  step({ type: 'input', now: 3200, cell: wrong, board: state.board!.number, point: [0.5, 0.5] })
+  step({ type: 'input', now: 3300, cell: wrong, board: state.board!.number, point: [0.5, 0.5] })
+  step({ type: 'input', now: 30000, cell: wrong, board: state.board!.number, point: [0.5, 0.5] })
+  assert.deepEqual(c.evidence.center, [3, 4])
+  assert.equal(c.evidence.clicks!.length, 4)
+})
+
+test('server evidence validates release indexes, raw durations, geometry totals and the current-client requirement', async () => {
+  const { record } = await evidenceFixture('speed/spam')
+  for (const presses of [[[0, -1]], [[0, NaN]], [[0.5, 20]], [[1000, 20]], [[0, 20], [0, 30]], [[0, 10000]]] as [number, number][][]) {
+    assert.throws(() => validateRunEvidence({ ...record, telemetry: { ...record.telemetry, presses } }, true))
+  }
+  const legacy = { ...record, telemetry: { ...record.telemetry } }
+  delete legacy.telemetry.presses
+  assert.doesNotThrow(() => validateRunEvidence(legacy))
+  assert.throws(() => validateRunEvidence(legacy, true), /Refresh/)
+  const imposter = (await evidenceFixture('color/imposter')).record
+  assert.throws(() => validateRunEvidence({ ...imposter, telemetry: { ...imposter.telemetry, center: [2, 1] } }, true))
+  const oldImposter = { ...imposter, telemetry: { ...imposter.telemetry } }
+  delete oldImposter.telemetry.center
+  assert.doesNotThrow(() => validateRunEvidence(oldImposter))
+  assert.throws(() => validateRunEvidence(oldImposter, true), /refresh/)
 })
 test('Numbers caps end on a winning answer, keep first-to-last edit durations, and preserve old formulas', () => {
   for (const difficulty of ['normal', 'hard', 'pieman'] as const) {

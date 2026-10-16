@@ -15,7 +15,7 @@ test('game palette has ten normalized colors and ten distinct darker counterpart
   assert.ok(colors.every((color) => colorHex(color) !== stimulusRed))
   const lightness = (hex: string) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16)).reduce((sum, value) => sum + value, 0)
   for (const value of Object.values(gameColors)) assert.ok(lightness(value.secondary) < lightness(value.primary))
-  assert.deepEqual(distractorColors, standardColors)
+  assert.deepEqual(distractorColors, standardColors.filter(color => color !== 'light-red'))
   for (const color of colors) assert.match(colorInk(color), /^#[a-f0-9]{6}$/)
   for (const color of standardColors) assert.equal(reactionColorHex(color), colorHex(color))
   assert.equal(reactionColorHex('red'), stimulusRed)

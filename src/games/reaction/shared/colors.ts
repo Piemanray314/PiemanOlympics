@@ -1,6 +1,6 @@
 import { colorHex, colorInk, standardColors, type PrimaryColor } from '../../shared/colors.ts'
 
-export const distractorColors = standardColors
+export const distractorColors = standardColors.filter(color => color !== 'light-red')
 export type ReactionColor = 'blue' | 'red' | PrimaryColor
 export const stimulusRed = '#e63242'
 
