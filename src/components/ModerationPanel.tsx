@@ -25,6 +25,7 @@ export function ModerationPanel() {
   const [confirm, setConfirm] = useState<string | null>(null)
   const [result, setResult] = useState<{ key: string; submissions: Review[]; replays: ModerationReplay[]; nextCursor: string | null; failed?: boolean } | null>(null)
   const [message, setMessage] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const actionController = useRef<AbortController | null>(null)
   const acting = useRef(false)
@@ -53,6 +54,7 @@ export function ModerationPanel() {
     actionController.current = controller
     setBusy(true)
     setMessage('')
+    setSuccessMessage('')
     try { await store.login('reauth', controller.signal) }
     catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Reauthentication failed.') }
     finally { acting.current = false; if (!controller.signal.aborted) setBusy(false) }
@@ -64,18 +66,19 @@ export function ModerationPanel() {
     actionController.current = controller
     setBusy(true)
     setMessage('')
+    setSuccessMessage('')
     try {
       await store.write(path, 'POST', { id, action, reason, ...extra, ...(['delete-score', 'delete-replay'].includes(action) ? { confirm: action } : {}) }, controller.signal)
       if (controller.signal.aborted) return
       setConfirm(null)
       setVersion(value => value + 1)
-      setMessage(action === 'delete-replay' ? 'Replay deleted from the global board. It can be restored while the original replay is retained.' : action === 'delete-score' ? 'Score deleted from online rankings and totals. The original record is retained for review.' : action === 'mark-clean' ? 'Marked clean. Tags removed; the original evidence is retained.' : 'Moderation updated.')
+      setSuccessMessage(action === 'delete-replay' ? 'Replay deleted from the global board. It can be restored while the original replay is retained.' : action === 'delete-score' ? 'Score deleted from online rankings and totals. The original record is retained for review.' : action === 'mark-clean' ? 'Marked clean. Tags removed; the original evidence is retained.' : 'Moderation updated.')
       await store.refresh(controller.signal)
     }
     catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : 'Moderation failed.') }
     finally { acting.current = false; if (!controller.signal.aborted) setBusy(false) }
   }
-  function filter(change: () => void) { change(); setCursor('0'); setConfirm(null); setMessage('') }
+  function filter(change: () => void) { change(); setCursor('0'); setConfirm(null); setMessage(''); setSuccessMessage('') }
   const validReason = reason.trim().length > 0
   return <div className="moderation-panel">
     <p>Review flagged runs, remove scores from online rankings, or mark their tags clean. Browser records are independent. Every change requires a reason and is audited.</p>
@@ -97,9 +100,10 @@ export function ModerationPanel() {
       </select></label>
     </div>
     <label>Reason for change<input value={reason} maxLength={300} disabled={busy} onChange={event => setReason(event.target.value)} placeholder="Why is this action appropriate?" /></label>
-    <div className="online-actions"><button type="button" className="game-button" disabled={busy} onClick={() => { setConfirm(null); setVersion(value => value + 1); setMessage('') }}>Refresh</button>
+    <div className="online-actions"><button type="button" className="game-button" disabled={busy} onClick={() => { setConfirm(null); setVersion(value => value + 1); setMessage(''); setSuccessMessage('') }}>Refresh</button>
       <button type="button" className="game-button" disabled={busy || !account.discordConfigured} onClick={() => void reauthenticate()}>Reauthenticate with Discord</button></div>
     {message && <p role="status">{message}</p>}
+    {successMessage && <p className="moderation-success" role="status">{successMessage}</p>}
     {result?.key !== key && <p role="status">Loading runs…</p>}
     {result?.key === key && result.submissions.map(row => {
       const game = gameRegistry.find(game => game.id === row.game_id)
