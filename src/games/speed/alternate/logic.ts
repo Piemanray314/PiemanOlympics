@@ -1,5 +1,5 @@
 import type { Difficulty } from '../shared/grid.ts'
-import { cappedScore, emptyRun, finishTimed, type RunState } from '../shared/run.ts'
+import { runningScore, emptyRun, finishTimed, type RunState } from '../shared/run.ts'
 import { metadata } from './metadata.ts'
 import type { PressAction } from '../shared/usePressReleases.ts'
 
@@ -11,9 +11,10 @@ export const DURATION = 10_000
 export interface State extends RunState { red: number; progress: number; correct: number; wrong: number }
 export const initialState: State = { ...emptyRun, red: 0, progress: 0, correct: 0, wrong: 0 }
 export type Action = PressAction | { type: 'difficulty'; difficulty: Difficulty } | { type: 'start'; now: number } | { type: 'input'; point?: [number, number]; pressToken?: string; zone: number; now: number } | { type: 'tick'; now: number } | { type: 'menu' }
-export function score(correct: number, wrong: number, difficulty: Difficulty) {
-  return cappedScore(correct / ({ normal: 2, hard: 1.7, pieman: 1.4 }[difficulty]), maxPoints[difficulty], wrong * 0.5)
+export function currentScore(correct: number, wrong: number, difficulty: Difficulty) {
+  return runningScore(correct / ({ normal: 2, hard: 1.7, pieman: 1.4 }[difficulty]), maxPoints[difficulty], wrong * 0.5)
 }
+export function score(correct: number, wrong: number, difficulty: Difficulty) { return Math.max(0, currentScore(correct, wrong, difficulty)) }
 export function transition(state: State, action: Action): State {
   if (action.type === 'press-end' || action.type === 'press-reset') return state
   if (action.type === 'menu') return { ...initialState, difficulty: state.difficulty }
