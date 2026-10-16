@@ -15,7 +15,7 @@ export class QuickRetry {
 
   constructor(
     commit: (change: () => void) => void = change => change(),
-    schedule = (callback: () => void) => setTimeout(callback, 1000),
+    schedule = (callback: () => void) => setTimeout(callback, 500),
     clear = (timer: Timer) => clearTimeout(timer),
   ) {
     this.commit = commit

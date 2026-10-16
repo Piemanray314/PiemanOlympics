@@ -56,7 +56,7 @@ export function GameLayout({ title, children, personalRecords, onlineLeaderboard
             <button type="button" className="game-button game-menu-back" aria-label="Return to difficulty select" title="Cancel this run and return to difficulty select" onClick={onMenu}>←</button>
             <button type="button" className="game-button game-menu-back game-quick-retry" aria-label="Retry this game" title="Restart this game on the same difficulty" onClick={() => retry.request(() => flushSync(onMenu))}>↻</button>
           </>}
-          {retrying && <div className="game-retrying" role="status"><small>retrying...</small></div>}
+          {retrying && <div className="game-retrying" role="status"><small>retrying</small></div>}
           {titleScreen && run && <div className="game-fullscreen-control">
             <button type="button" className="game-button" aria-pressed={fullscreen.active} onClick={() => screen.toggle(run.gameId)}>Fullscreen: {fullscreen.active ? 'On' : 'Off'}</button>
             {error && <p role="status">{error}</p>}

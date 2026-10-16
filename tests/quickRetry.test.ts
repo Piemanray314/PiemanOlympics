@@ -4,7 +4,7 @@ import { QuickRetry } from '../src/data/quickRetry.ts'
 import { initialState, transition } from '../src/games/speed/unity/logic.ts'
 import { RunIntegrity } from '../src/data/runIntegrity.ts'
 
-test('retry cancels immediately, blocks repeat requests, and starts once after exactly one second', t => {
+test('retry cancels immediately, blocks repeat requests, and starts once after exactly half a second', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const retry = new QuickRetry()
   const events: string[] = []
@@ -13,7 +13,7 @@ test('retry cancels immediately, blocks repeat requests, and starts once after e
   assert.equal(retry.request(() => events.push('stop')), true)
   assert.equal(retry.request(() => events.push('second stop')), false)
   assert.deepEqual(events, ['blank', 'stop'])
-  t.mock.timers.tick(999)
+  t.mock.timers.tick(499)
   assert.equal(retry.getSnapshot(), true)
   t.mock.timers.tick(1)
   assert.deepEqual(events, ['blank', 'stop', 'visible', 'start'])
@@ -39,8 +39,8 @@ test('restart preserves difficulty, resets progress/integrity, and excludes the 
     integrity.advance(state.phase, 'title')
     state = transition(state, { type: 'menu' })
   })
-  now += 1000
-  t.mock.timers.tick(1000)
+  now += 500
+  t.mock.timers.tick(500)
   assert.equal(state.phase, 'active')
   assert.equal(state.difficulty, 'pieman')
   assert.equal(state.completedBoards, 0)
@@ -55,7 +55,7 @@ test('retry uses the latest Play action registered by the reset menu', t => {
   let starts = ''
   retry.register(() => { starts += 'old' })
   retry.request(() => retry.register(() => { starts += 'new' }))
-  t.mock.timers.tick(1000)
+  t.mock.timers.tick(500)
   assert.equal(starts, 'new')
 })
 
@@ -67,12 +67,12 @@ test('navigation, blur and hidden-tab cancellation prevent delayed restarts and 
   for (const notify of [true, false]) {
     retry.request(() => {})
     retry.cancel(notify)
-    t.mock.timers.tick(1000)
+    t.mock.timers.tick(500)
     assert.equal(retry.getSnapshot(), false)
     assert.equal(starts, 0)
   }
   retry.request(() => {})
-  t.mock.timers.tick(1000)
+  t.mock.timers.tick(500)
   assert.equal(starts, 1)
 })
 
@@ -105,7 +105,7 @@ test('audio preparation happens in the button gesture and does not block the coo
   retry.request(() => events.push('stop'))
   assert.deepEqual(events, ['stop', 'prepare'])
   await Promise.resolve()
-  t.mock.timers.tick(1000)
+  t.mock.timers.tick(500)
   assert.deepEqual(events, ['stop', 'prepare', 'play'])
 })
 
@@ -117,6 +117,6 @@ test('no registered game action or failed cancellation cannot accidentally start
   retry.register(() => { starts++ })
   assert.throws(() => retry.request(() => { throw new Error('Cancellation failed') }))
   assert.equal(retry.getSnapshot(), false)
-  t.mock.timers.tick(1000)
+  t.mock.timers.tick(500)
   assert.equal(starts, 0)
 })
