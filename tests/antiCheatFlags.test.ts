@@ -44,14 +44,59 @@ test('matching uses physical elapsed excluding virtual penalties and first-four 
 test('Spam evaluates each documented timing/error-count rule with correct score gates', () => {
   assert(has(record('speed-spam', 'normal', 45.1, {}, { clicks: times(195, 10) }), 'likely-cheated'))
   assert(has(record('speed-spam', 'normal', 45, {}, { clicks: times(195, 15) }), 'suspicious'))
-  assert(!has(record('speed-spam', 'normal', 45, {}, { clicks: times(20, 50) }), 'likely-cheated'))
+  assert(!has(record('speed-spam', 'normal', 45, {}, { clicks: times(100, 100) }), 'likely-cheated'))
   assert(has(record('speed-spam', 'normal', 50, {}, { clicks: times(200, 50) }), 'suspicious'))
   assert(!has(record('speed-spam', 'hard', 29.9, {}, { incorrect: 0 }), 'suspicious'))
   assert(has(record('speed-spam', 'hard', 30, {}, { incorrect: 5 }), 'suspicious'))
   assert(!has(record('speed-spam', 'hard', 30, {}, { incorrect: 2 }), 'likely-cheated'))
+  assert(has(record('speed-spam', 'hard', 30, {}, { incorrect: 1 }), 'likely-cheated'))
+  assert.deepEqual(behavioralFlags(record('speed-spam', 'hard', 30, {}, { incorrect: 6 })), [])
   assert(has(record('speed-spam', 'pieman', 40, {}, { incorrect: 2 }), 'likely-cheated'))
   assert(has(record('speed-spam', 'pieman', 30, {}, { incorrect: 51 }), 'suspicious'))
   assert(!has(record('speed-spam', 'pieman', 39.9, {}, { incorrect: 51 }), 'likely-cheated'))
+})
+
+test('Spam general interval rules apply to every difficulty with strict score and range boundaries', () => {
+  for (const mode of ['normal', 'hard', 'pieman']) {
+    const make = (width: number, score = 45.1) => record('speed-spam', mode, score, {}, {
+      clicks: times(100, 100).map((v, i) => v + (i % 2 ? width / 2 : 0)), incorrect: 10,
+    })
+    assert(has(make(5.999), 'likely-cheated'))
+    assert(!has(make(6), 'likely-cheated'))
+    assert(has(make(10.999), 'suspicious'))
+    assert.deepEqual(behavioralFlags(make(11)), [])
+    assert.deepEqual(behavioralFlags(make(0, 45)), [])
+  }
+})
+
+test('Spam inactivity includes exactly two seconds between attempts or at the end, with independent score gates', () => {
+  for (const mode of ['normal', 'hard', 'pieman']) {
+    const make = (clicks: number[], score: number) => record('speed-spam', mode, score, {}, { clicks, incorrect: 10 })
+    const trailing = times(81, 100)
+    const interior = times(80, 90).map((v, i) => v + (i >= 40 ? 1910 : 0))
+    for (const clicks of [trailing, interior]) {
+      assert.deepEqual(behavioralFlags(make(clicks, 29.9)), [])
+      assert.deepEqual(behavioralFlags(make(clicks, 30)), ['suspicious'])
+      assert.deepEqual(behavioralFlags(make(clicks, 39.9)), ['suspicious'])
+      assert.deepEqual(behavioralFlags(make(clicks, 40)), ['likely-cheated', 'suspicious'])
+    }
+    assert.deepEqual(behavioralFlags(make([...trailing.slice(0, -1), 8000.001], 40)), [])
+    assert.deepEqual(behavioralFlags(make(times(100, 100).map(v => v + 50000), 40)), [], 'Ready waiting is not part of the run')
+    assert.deepEqual(behavioralFlags(make([], 40)), [])
+  }
+})
+
+test('Spam Hard rapid-input thresholds require more than twenty strict intervals and do not leak to other modes', () => {
+  const make = (mode: string, interval: number, intervals = 21, score = 30) => record('speed-spam', mode, score, {}, {
+    clicks: [...times(intervals + 1, interval), ...times(10, 900).map(v => v + 1500)], incorrect: 10,
+  })
+  assert.deepEqual(behavioralFlags(make('hard', 49.999)), ['suspicious'])
+  assert.deepEqual(behavioralFlags(make('hard', 50)), [])
+  assert.deepEqual(behavioralFlags(make('hard', 29.999)), ['likely-cheated', 'suspicious'])
+  assert.deepEqual(behavioralFlags(make('hard', 30)), ['suspicious'])
+  assert.deepEqual(behavioralFlags(make('hard', 20, 20)), [])
+  assert.deepEqual(behavioralFlags(make('hard', 20, 21, 29.9)), [])
+  for (const mode of ['normal', 'pieman']) assert.deepEqual(behavioralFlags(make(mode, 20)), [])
 })
 test('Rotation and fixed-position gates exempt scores at or below 30', () => {
   for (const id of ['speed-alternate', 'speed-compare']) {

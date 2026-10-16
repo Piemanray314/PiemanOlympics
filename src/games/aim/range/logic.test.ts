@@ -71,3 +71,15 @@ test('misses consume attempts with no deduction; run ends on attempt twenty or o
   assert.equal(state.elapsedMs,DURATION)
   assert.equal(transition(state,{type:'menu'}).phase,'title')
 })
+
+test('early hits include exactly 200ms after a target spawns, without changing awards or spawn cadence', () => {
+  for (const difficulty of ['normal', 'hard', 'pieman'] as const) for (const age of [199.999, 200, 200.001, 499, 500]) {
+    const state = transition({ ...initialState, difficulty }, { type: 'start', now: 1000, area: landscape, random: () => 0.5 })
+    const target = state.targets[0]
+    const hit = transition(state, { type: 'input', now: 1000 + age, point: targetPosition(target, age, state.area), random: () => 0.5 })
+    assert.equal(hit.hitTargets.length, 1)
+    assert.equal(hit.earlyHits, Number(age <= 200), `${difficulty}/${age}`)
+    assert.equal(hit.nextSpawn, age < 500 ? 500 : 1000)
+    assert.equal(score(hit.hitTargets, difficulty), targetPoints(target, difficulty))
+  }
+})

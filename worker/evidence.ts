@@ -1,5 +1,6 @@
 import type { RunRecord } from '../src/types/records.ts'
 import { validEvidence } from '../src/data/runEvidence.ts'
+import { EARLY_HIT_MS } from '../src/games/aim/range/logic.ts'
 import { assert } from './security.ts'
 
 export function validateRunEvidence(r: RunRecord, currentInputs = false) {
@@ -38,7 +39,7 @@ export function validateRunEvidence(r: RunRecord, currentInputs = false) {
     if (id === 'aim-range') {
       assert(e.earlyHits !== undefined && integer(e.earlyHits) && e.earlyHits <= hits, 400, 'Invalid spawn-to-hit evidence')
       const duration = Number(d.durationMs)
-      const spawnFloor = Math.max(0, hits - 1) * 500 + (hits > 0 && e.earlyHits === 0 ? 500 : 0)
+      const spawnFloor = Math.max(0, hits - 1) * 500 + (hits > 0 && e.earlyHits === 0 ? EARLY_HIT_MS : 0)
       assert(duration + 1e-7 >= spawnFloor && (clicks!.at(-1) ?? 0) <= duration + 1e-7, 400, 'Range duration is inconsistent with target spawns')
     }
   }

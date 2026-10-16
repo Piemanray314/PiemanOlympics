@@ -1,4 +1,5 @@
 import type { RunRecord } from '../src/types/records.ts'
+import { EARLY_HIT_MS } from '../src/games/aim/range/logic.ts'
 import { minimumElapsedMs as numbersMinimum } from '../src/games/memory/numbers/logic.ts'
 import { minimumElapsedMs as cupsMinimum } from '../src/games/focus/cups/logic.ts'
 import { ALIGN_MS, hitWindow } from '../src/games/timing/basic/logic.ts'
@@ -57,7 +58,7 @@ export function minimumRunDuration(record: RunRecord): number {
   } else if (record.gameId === 'timing-metronome') {
     minimum = (d.clicks as number[]).at(-1)!
   }
-  if (record.gameId === 'aim-range' && record.antiCheatVersion === 1 && version >= 2) minimum = Math.max(minimum, Math.max(0, (d.hitTargets as unknown[]).length - 1) * 500 + ((d.hitTargets as unknown[]).length > 0 && record.telemetry?.earlyHits === 0 ? 500 : 0))
+  if (record.gameId === 'aim-range' && record.antiCheatVersion === 1 && version >= 2) minimum = Math.max(minimum, Math.max(0, (d.hitTargets as unknown[]).length - 1) * 500 + ((d.hitTargets as unknown[]).length > 0 && record.telemetry?.earlyHits === 0 ? EARLY_HIT_MS : 0))
   // These fields measure physical elapsed time, including review/memorization,
   // but exclude virtual penalties. Range can legitimately finish before 30s.
   minimum = Math.max(minimum, n('elapsedMs'), n('durationMs'), record.telemetry?.clicks?.at(-1) ?? 0)

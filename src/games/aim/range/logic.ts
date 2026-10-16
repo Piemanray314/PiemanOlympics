@@ -5,6 +5,7 @@ import { emptyRun, finishTimed, roundScore, type Difficulty, type RunState } fro
 export const SCORING_VERSION: number = metadata.scoringVersion
 export const DURATION = 30_000
 export const ATTEMPTS = 20
+export const EARLY_HIT_MS = 200
 export const maxPoints = { normal: 60, hard: 100, pieman: 120 } as const
 export const descriptions = { normal: 'Within 20 clicks, hit as many circles as possible! There is a time limit as well.', hard: 'These circles are too big.', pieman: 'That\'s a terrible viewing angle bro.' }
 export interface Target { id: number; born: number; travelMs: number; radius: number; fromLeft: boolean; startY: number; endY: number }
@@ -52,7 +53,7 @@ export function transition(state: State, action: Action): State {
   // Spawn order gives older overlapping targets precedence, even under cover.
   const target = next.targets.find(target => hits(action.point, targetPosition(target, next.elapsedMs, next.area)))
   const attempts = next.attempts + 1
-  return { ...next, attempts, centerHits: next.centerHits + Number(target !== undefined && Math.hypot(action.point.x - targetPosition(target, next.elapsedMs, next.area).x, action.point.y - targetPosition(target, next.elapsedMs, next.area).y) <= target.radius / 4), earlyHits: next.earlyHits + Number(target !== undefined && next.elapsedMs - target.born <= 500), phase: attempts >= ATTEMPTS ? 'final' : 'active', targets: target ? next.targets.filter(item => item.id !== target.id) : next.targets,
+  return { ...next, attempts, centerHits: next.centerHits + Number(target !== undefined && Math.hypot(action.point.x - targetPosition(target, next.elapsedMs, next.area).x, action.point.y - targetPosition(target, next.elapsedMs, next.area).y) <= target.radius / 4), earlyHits: next.earlyHits + Number(target !== undefined && next.elapsedMs - target.born <= EARLY_HIT_MS), phase: attempts >= ATTEMPTS ? 'final' : 'active', targets: target ? next.targets.filter(item => item.id !== target.id) : next.targets,
     hitTargets: target ? [...next.hitTargets, { travelMs: target.travelMs, radius: target.radius }] : next.hitTargets }
 }
 

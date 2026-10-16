@@ -16,6 +16,11 @@ import { initialState as alternateInitial, transition as alternateTransition } f
 import { observe as alternateObserve } from '../src/games/speed/alternate/telemetry.ts'
 import { initialState as imposterInitial, transition as imposterTransition } from '../src/games/color/imposter/logic.ts'
 import { observe as imposterObserve } from '../src/games/color/imposter/telemetry.ts'
+import { initialState as rangeInitial, transition as rangeTransition, targetPosition } from '../src/games/aim/range/logic.ts'
+import { observe as rangeObserve } from '../src/games/aim/range/telemetry.ts'
+import { result as rangeResult, validateRecord as rangeValid } from '../src/games/aim/range/records.ts'
+import { minimumRunDuration } from '../worker/runDuration.ts'
+import { behavioralFlags } from '../src/data/antiCheatFlags.ts'
 
 test('all game-specific collectors produce complete server-valid evidence in every difficulty', async () => {
   for (const game of ['speed/match-remove', 'speed/spam', 'speed/rotation', 'speed/alternate', 'speed/compare', 'aim/speed-aim', 'aim/precision', 'aim/range', 'aim/tracking', 'memory/numbers', 'memory/position', 'memory/grid', 'memory/absolution', 'focus/cups', 'color/imposter', 'timing/basic', 'timing/stopwatch', 'timing/metronome']) {
@@ -158,6 +163,27 @@ test('physical evidence cannot contradict target spawns, tracking geometry or to
   assert.throws(() => validateRunEvidence({ ...tracking, telemetry: { ...tracking.telemetry, tracking: [1e9, 15000] } }))
   const rotation = (await evidenceFixture('speed/rotation')).record
   assert.throws(() => validateRunEvidence({ ...rotation, telemetry: { ...rotation.telemetry, rotation: [[0, 0], [10000, 1e9]] } }))
+})
+
+test('Range collects the 200ms spawn window and accepts legitimate non-early hits before 500ms', () => {
+  for (const age of [200, 200.001, 300, 500]) {
+    let state = rangeTransition(rangeInitial, { type: 'start', now: 0, area: { width: 1.5, height: 1 }, random: () => 0.5 })
+    const c = createEvidence(0)
+    const step = (action: Parameters<typeof rangeTransition>[1]) => {
+      const next = rangeTransition(state, action)
+      rangeObserve(state, next, action, c)
+      state = next
+    }
+    step({ type: 'input', now: age, point: targetPosition(state.targets[0], age, state.area), random: () => 0.5 })
+    for (let i = 1; i < 20; i++) step({ type: 'input', now: age, point: { x: 0, y: 0 }, random: () => 0.5 })
+    const record = { ...rangeResult(state), antiCheatVersion: 1 as const, telemetry: c.evidence, runId: crypto.randomUUID(), completedAt: new Date().toISOString() }
+    assert(rangeValid(record))
+    assert.equal(c.evidence.earlyHits, Number(age <= 200))
+    assert.doesNotThrow(() => validateRunEvidence(record, true))
+    assert.equal(minimumRunDuration(record), Math.floor(age))
+    assert.deepEqual(behavioralFlags({ ...record, telemetry: { ...record.telemetry, clicks: [] } }), [], 'One early hit cannot meet the five/eight-hit thresholds')
+    if (age > 200) assert.throws(() => validateRunEvidence({ ...record, details: { ...record.details, durationMs: 199 }, telemetry: { ...c.evidence, clicks: Array(20).fill(199) } }), /spawns/)
+  }
 })
 
 test('Timing input after the final deadline is ignored by the evidence collector', async () => {
