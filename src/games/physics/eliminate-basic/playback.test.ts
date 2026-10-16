@@ -12,7 +12,7 @@ test('replays enter only from difficulty select, reject reentry/start, and retur
   assert.deepEqual(transition(watching, { type: 'difficulty', difficulty: 'normal' }), watching)
   assert.deepEqual(transition(watching, { type: 'menu' }), title)
   for (const phase of ['title', 'active', 'replay', 'final']) assert.equal(canViewReplay(phase), phase === 'title')
-  assert.equal(REPLAY_WARNING, 'Return to difficult select to view replay.')
+  assert.equal(REPLAY_WARNING, 'Replays can only be viewed on the difficulty select screen.')
   assert.equal(transition({ phase: 'active', difficulty: 'hard' }, { type: 'replay' }).phase, 'active')
 })
 

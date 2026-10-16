@@ -2,7 +2,7 @@ import type { RunRecord } from './records.ts'
 
 export interface PhysicsReplayEntry {
   id: string
-  player: { id: string; name: string; accountNumber: string }
+  player: { id: string; name: string; accountNumber: string; avatarUrl: string | null }
   points: number
   cost: number
   validation: 'unverified' | 'validated' | 'invalidated'
@@ -14,6 +14,7 @@ export interface PhysicsReplayDetail { entry: PhysicsReplayEntry; record: RunRec
 
 export interface ModerationReplay {
   id: string
+  client_run_id: string
   player_id: string
   account_number: string
   display_name: string

@@ -15,7 +15,8 @@ test('every registered game has an explicitly audited duration policy', () => {
     'timing-basic', 'timing-stopwatch', 'timing-metronome', 'memory-numbers', 'memory-position', 'memory-grid', 'memory-absolution',
     'focus-jumble', 'focus-cups', 'focus-counting', 'focus-flexibility', 'color-imposter', 'color-replicate', 'color-lightness', 'color-mixing',
   ]
-  assert.deepEqual(onlineGames.map(g => g.metadata.id).sort(), ids.sort())
+  // Replay games check tick/dt against captured elapsed time in their upload API.
+  assert.deepEqual(onlineGames.filter(g => !('replaySubmission' in g.metadata)).map(g => g.metadata.id).sort(), ids.sort())
 })
 test('fixed timers include time-wasting transitions but never add virtual penalties', () => {
   for (const [game, ms] of Object.entries({ unity: 40000, unique: 40000, spam: 10000, rotation: 10000, alternate: 10000, compare: 15000 })) {

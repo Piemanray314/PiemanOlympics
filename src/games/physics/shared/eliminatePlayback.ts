@@ -2,7 +2,7 @@ import { validSetup, validShot } from './eliminateLogic.ts'
 import type { Setup, Shot } from './eliminateLogic.ts'
 import { Simulation } from './eliminatePhysics.ts'
 
-export const REPLAY_WARNING = 'Return to difficult select to view replay.'
+export const REPLAY_WARNING = 'Replays can only be viewed on the difficulty select screen.'
 export const canViewReplay = (phase: string) => phase === 'title'
 export class ReplayInputError extends Error {}
 

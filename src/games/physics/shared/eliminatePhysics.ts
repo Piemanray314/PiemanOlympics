@@ -1,12 +1,13 @@
 import RAPIER from '@dimforge/rapier2d-compat'
 import type { Collider, RigidBody } from '@dimforge/rapier2d-compat'
-import { shotCost, shotDensity, validSetup, validShot, velocity } from './eliminateLogic.ts'
+import { explosionPower, shotCost, shotDensity, validSetup, validShot, velocity } from './eliminateLogic.ts'
 import type { Material, Point, Rectangle, Setup, Shot } from './eliminateLogic.ts'
 
 let initialization: Promise<void> | undefined
 export const initializePhysics = () => initialization ??= RAPIER.init()
 export interface ObjectView extends Point { id: number; kind: 'block' | 'ball' | 'platform'; angle: number; width: number; height: number; radius: number; material?: Material }
-interface Item { id: number; kind: ObjectView['kind']; body: RigidBody; collider: Collider; width: number; height: number; radius: number; material?: Material }
+interface Item { id: number; kind: ObjectView['kind']; body: RigidBody; collider: Collider; width: number; height: number; radius: number; material?: Material; explosiveCost?: number }
+export interface ExplosionView extends Point { tick: number; radius: number }
 export class Simulation {
   readonly world: RAPIER.World
   readonly objects = new Map<number, Item>()
@@ -16,6 +17,8 @@ export class Simulation {
   cleared = 0
   private nextId = 0
   private disposed = false
+  private events?: RAPIER.EventQueue
+  private blasts: ExplosionView[] = []
   constructor(definition: Setup) {
     this.definition = structuredClone(definition)
     const config = definition.settings
@@ -44,14 +47,46 @@ export class Simulation {
     const v = velocity(shot, this.definition.settings)
     const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(shot.start.x, shot.start.y).setLinvel(v.x, v.y).setCcdEnabled(true))
     const collider = this.world.createCollider(RAPIER.ColliderDesc.ball(shot.radius).setDensity(shotDensity(shot, this.definition.settings)).setFriction(this.definition.settings.friction).setRestitution(this.definition.settings.restitution), body)
-    this.objects.set(this.nextId, { id: this.nextId++, kind: 'ball', body, collider, width: 0, height: 0, radius: shot.radius })
+    if (shot.explosive) {
+      this.events ??= new RAPIER.EventQueue(true)
+      collider.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS)
+    }
+    this.objects.set(this.nextId, { id: this.nextId++, kind: 'ball', body, collider, width: 0, height: 0, radius: shot.radius,
+      explosiveCost: shot.explosive ? shotCost(shot, this.definition.settings) : undefined })
     this.totalCost += shotCost(shot, this.definition.settings)
     return true
   }
   step() {
     if (this.disposed) return
-    this.world.step()
+    this.world.step(this.events)
     this.tick++
+    const contacts = new Set<number>()
+    this.events?.drainCollisionEvents((a, b, started) => { if (started) { contacts.add(a); contacts.add(b) } })
+    // Map insertion order is the recorded creation order, independent of event order.
+    const exploding = [...this.objects.values()].filter(item => item.explosiveCost !== undefined && contacts.has(item.collider.handle))
+    for (const source of exploding) {
+      const origin = source.body.translation()
+      const power = explosionPower(source.explosiveCost!, this.definition.settings)
+      this.blasts.push({ ...origin, tick: this.tick, radius: power.radius })
+      for (const target of this.objects.values()) {
+        if (target.kind === 'platform' || target.id === source.id) continue
+        const closest = target.collider.projectPoint(origin, true)
+        if (!closest) continue
+        const distance = Math.sqrt((closest.point.x - origin.x) ** 2 + (closest.point.y - origin.y) ** 2)
+        if (distance >= power.radius) continue
+        const center = target.body.translation()
+        const dx = center.x - origin.x
+        const dy = center.y - origin.y
+        const length = Math.sqrt(dx * dx + dy * dy)
+        const impulse = power.impulse * (1 - distance / power.radius) ** 2
+        target.body.applyImpulseAtPoint({ x: length ? dx / length * impulse : 0, y: length ? dy / length * impulse : -impulse }, closest.point, true)
+      }
+    }
+    for (const source of exploding) {
+      this.world.removeRigidBody(source.body)
+      this.objects.delete(source.id)
+    }
+    this.blasts = this.blasts.filter(blast => this.tick - blast.tick < 24)
     for (const [id, item] of this.objects) {
       if (item.kind === 'platform') continue
       const p = item.body.translation()
@@ -68,6 +103,7 @@ export class Simulation {
   views(): ObjectView[] {
     return [...this.objects.values()].map(item => ({ id: item.id, kind: item.kind, ...item.body.translation(), angle: item.body.rotation(), width: item.width, height: item.height, radius: item.radius, material: item.material }))
   }
+  explosions(): readonly ExplosionView[] { return this.blasts }
   get remaining() { return this.definition.level.blocks.length - this.cleared }
   signature() {
     return { tick: this.tick, cost: this.totalCost, cleared: this.cleared, objects: this.views().map(o => ({ ...o })) }
@@ -76,7 +112,9 @@ export class Simulation {
     if (this.disposed) return
     this.disposed = true
     this.world.free()
+    this.events?.free()
     this.objects.clear()
+    this.blasts = []
   }
 }
 export async function replay(definition: Setup, shots: readonly Shot[], endTick: number) {

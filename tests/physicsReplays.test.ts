@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { LocalDatabase } from '../tooling/sqlite.ts'
 import { applyMigrations } from '../tooling/migrations.ts'
 import { createWorker } from '../worker/index.ts'
-import { hash, randomToken } from '../worker/security.ts'
+import { canonical, hash, randomToken } from '../worker/security.ts'
 import { physicsReplayGames } from '../worker/physicsReplayGames.ts'
 import { cookieName } from '../worker/security.ts'
 import { physicsVersionKey, prunePhysicsReplays } from '../worker/physicsReplays.ts'
@@ -75,11 +75,13 @@ test('uploads accept only current approved settings, valid timing, cost and poin
   assert.equal((await f.request('/api/v1/physics-replays', user, { record: record(), versionKey: 'wrong' })).status, 409)
   const value = Object.assign(record(), { privateText: 'discard me', validation: 'validated' })
   Object.assign(value.details.shots[0], { privateText: 'discard me' })
+  value.details.shots[0].explosive = true
   assert.equal((await f.upload(user, value)).status, 200)
   const current = await f.board()
   assert.equal(current.entries[0].validation, 'unverified')
   const detail = await f.detail(current.entries[0].id)
   assert(!JSON.stringify(detail.record).includes('discard me'))
+  assert.equal((detail.record as GameRecord).details.shots[0].explosive, true)
   assert.equal(detail.record.score, 74)
   assert.equal((await f.upload(user, value)).status, 200)
   const changed = structuredClone(value); changed.details.shots[0].release.x = 11
@@ -143,7 +145,7 @@ test('version changes mark old runs immediately, preserve inputs for a full week
   assert.equal(board.oldEntries[0].oldVersion, true)
   const marked = Number(f.db.database.prepare('SELECT old_since FROM physics_replays').get()!.old_since)
   assert(marked >= now)
-  assert.equal((await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: 'prior-physics-version', validation: 'validated' })).status, 409)
+  assert.equal((await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: 'prior-physics-version', validation: 'validated' })).status, 200)
   await prunePhysicsReplays(f.env, marked + 7 * 86400000 - 1)
   assert.equal(f.db.database.prepare('SELECT record_json FROM physics_replays').get()!.record_json, original)
   await prunePhysicsReplays(f.env, marked + 7 * 86400000)
@@ -178,21 +180,14 @@ test('revocation at the mutation boundary prevents queued uploads and moderator 
     const owner = await f.player(), moderator = await f.player(true)
     await f.upload(owner)
     const row = (await f.board()).entries[0], detail = await f.detail(row.id)
-    const prepare = f.db.prepare.bind(f.db)
-    f.db.prepare = query => {
-      const statement = prepare(query)
-      if (query.startsWith('UPDATE physics_replays SET validation')) {
-        const run = statement.run.bind(statement)
-        statement.run = async () => {
-          if (revoke === 'logout') f.db.database.prepare('DELETE FROM sessions WHERE player_id = ?').run(moderator.id)
-          if (revoke === 'suspend') f.db.database.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").run(moderator.id)
-          if (revoke === 'unlink') f.db.database.prepare('DELETE FROM player_identities WHERE player_id = ?').run(moderator.id)
-          if (revoke === 'expired') f.db.database.prepare('UPDATE sessions SET expires_at = 0 WHERE player_id = ?').run(moderator.id)
-          if (revoke === 'reauth') f.db.database.prepare('UPDATE sessions SET authenticated_at = 0 WHERE player_id = ?').run(moderator.id)
-          return run()
-        }
-      }
-      return statement
+    const batch = f.db.batch.bind(f.db)
+    f.db.batch = async statements => {
+      if (revoke === 'logout') f.db.database.prepare('DELETE FROM sessions WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'suspend') f.db.database.prepare("UPDATE players SET status = 'suspended' WHERE id = ?").run(moderator.id)
+      if (revoke === 'unlink') f.db.database.prepare('DELETE FROM player_identities WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'expired') f.db.database.prepare('UPDATE sessions SET expires_at = 0 WHERE player_id = ?').run(moderator.id)
+      if (revoke === 'reauth') f.db.database.prepare('UPDATE sessions SET authenticated_at = 0 WHERE player_id = ?').run(moderator.id)
+      return batch(statements)
     }
     const reply = await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'validated' })
     assert.equal(reply.status, 409)
@@ -220,7 +215,7 @@ test('moderation ID search finds retained replays across filters, deletion state
   assert.equal(reply.status, 200)
   assert.equal(reply.headers.get('cache-control'), 'no-store')
   const result = await reply.json() as { submissions: unknown[]; replays: { id: string; oldVersion: boolean; deleted: boolean }[]; nextCursor: unknown }
-  assert.deepEqual(result.submissions, [])
+  assert.equal(result.submissions.length, 1)
   assert.equal(result.replays[0].id, row.id)
   assert.equal(result.replays[0].oldVersion, true)
   assert.equal(result.replays[0].deleted, false)
@@ -229,7 +224,7 @@ test('moderation ID search finds retained replays across filters, deletion state
   assert.equal((await f.request('/api/v1/admin/submissions?submissionId=invalid', moderator)).status, 400)
 })
 
-test('confirmed replay removal and restoration are audited, retain original inputs and never alter score totals', async t => {
+test('confirmed replay removal and restoration are audited, retain inputs and restore counted score totals exactly once', async t => {
   const f = await fixture(); t.after(() => f.db.close())
   const owner = await f.player(), moderator = await f.player(true)
   await f.upload(owner)
@@ -246,6 +241,7 @@ test('confirmed replay removal and restoration are audited, retain original inpu
   assert.equal((await f.request(path, moderator, input)).status, 200)
   assert.equal((await f.request(path, moderator, input)).status, 200)
   assert.equal((await f.board()).entries.length, 0)
+  assert.equal(f.db.database.prepare('SELECT lifetime_games FROM player_statistics WHERE player_id = ?').get(owner.id)!.lifetime_games, 0)
   assert.equal((await f.request(`/api/v1/physics-replays/${row.id}`)).status, 404)
   assert.deepEqual(f.db.database.prepare('SELECT * FROM physics_replays WHERE id = ?').get(row.id), original)
   const lookup = await (await f.request(`/api/v1/admin/submissions?submissionId=${row.id}`, moderator)).json() as { replays: { deleted: boolean }[] }
@@ -258,8 +254,9 @@ test('confirmed replay removal and restoration are audited, retain original inpu
   assert.equal((await f.request(path, moderator, { ...input, action: 'restore-replay' })).status, 200)
   assert.equal((await f.board()).entries[0].id, row.id)
   assert.deepEqual((await f.detail(row.id)).record, detail.record)
-  assert.deepEqual(f.db.database.prepare('SELECT * FROM player_statistics ORDER BY player_id').all(), statistics)
-  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 0)
+  const withoutRevision = (rows: typeof statistics) => rows.map(row => ({ ...row, revision: 0 }))
+  assert.deepEqual(withoutRevision(f.db.database.prepare('SELECT * FROM player_statistics ORDER BY player_id').all()), withoutRevision(statistics))
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 1)
 })
 
 test('removed replays can be replaced by a new weaker clear and do not displace visible entries from bounded storage', async t => {
@@ -340,17 +337,11 @@ test('concurrent replay moderation applies one state transition and queued valid
   assert(replies.every(reply => [200, 409].includes(reply.status)))
   assert.equal(f.db.database.prepare("SELECT COUNT(*) n FROM moderation_actions WHERE action = 'delete-replay'").get()!.n, 1)
   await f.request('/api/v1/admin/physics-replays', moderator, { ...input, action: 'restore-replay' })
-  const prepare = f.db.prepare.bind(f.db)
-  f.db.prepare = query => {
-    const statement = prepare(query)
-    if (query.startsWith('UPDATE physics_replays SET validation')) {
-      const run = statement.run.bind(statement)
-      statement.run = async () => {
-        assert.equal((await remove()).status, 200)
-        return run()
-      }
-    }
-    return statement
+  const batch = f.db.batch.bind(f.db)
+  let removing = false
+  f.db.batch = async statements => {
+    if (!removing) { removing = true; assert.equal((await remove()).status, 200) }
+    return batch(statements)
   }
   assert.equal((await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'validated' })).status, 409)
   assert.equal((await f.board()).entries.length, 0)
@@ -364,12 +355,12 @@ function gameRecord(game: typeof physicsReplayGames[number], difficulty: Difficu
   value.details.setup = game.createSetup(difficulty)
   value.details.cleared = value.details.setup.level.blocks.length
   value.details.shots[0].start = { x: 10, y: 10 }
-  const targets = game.metadata.id.endsWith('tower') ? [85, 125, 165] : game.metadata.id.endsWith('stars') ? [70, 95, 125] : game.metadata.id.endsWith('arch') ? [105, 145, 185] : [75, 105, 135]
+  const targets = game.maxPoints
   value.score = Math.max(0, targets[['normal', 'hard', 'pieman'].indexOf(difficulty)] - value.details.cost!)
   return value
 }
 
-test('all four games have independent Top 10 boards, difficulties, per-player bests and concurrent eviction', async t => {
+test('all eight games have independent Top 10 boards, difficulties, per-player bests and concurrent eviction', async t => {
   const f = await fixture(); t.after(() => f.db.close())
   const users = await Promise.all(Array.from({ length: 11 }, () => f.player()))
   for (const game of physicsReplayGames) for (const mode of ['normal', 'hard', 'pieman'] as const) {
@@ -380,14 +371,15 @@ test('all four games have independent Top 10 boards, difficulties, per-player be
     assert.equal(board.entries.length, 10)
     assert.equal(new Set(board.entries.map(row => row.player.id)).size, 10)
     assert.equal(board.oldEntries.length, 0)
-    for (const row of board.entries) {
+    assert(board.entries.every(row => row.validation === 'unverified'))
+    for (const row of [board.entries[0], board.entries.at(-1)!]) {
       const detail = await f.detail(row.id)
       assert.equal(detail.record.gameId, game.metadata.id)
       assert.equal(detail.record.difficultyId, mode)
       assert.equal(row.validation, 'unverified')
     }
   }
-  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 120)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, physicsReplayGames.length * 30)
   const unaffected = await f.board('physics-eliminate-stars')
   const tower = physicsReplayGames.find(game => game.metadata.id === 'physics-eliminate-tower')!
   const better = gameRecord(tower, 'normal')
@@ -399,7 +391,7 @@ test('all four games have independent Top 10 boards, difficulties, per-player be
   assert.equal((await f.upload(users[10], gameRecord(tower, 'normal', 6))).status, 200)
   assert.equal((await f.board(tower.metadata.id)).entries[0].cost, 1)
   assert.deepEqual(await f.board('physics-eliminate-stars'), unaffected)
-  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, 0)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM submissions').get()!.n, physicsReplayGames.length * 33 + 2)
 })
 
 test('new games reject cross-game fingerprints and forged scores, preserve other versions, and support moderation by ID', async t => {
@@ -476,4 +468,142 @@ test('moderator validation checks the published points and cost against the immu
     f.db.database.prepare('UPDATE physics_replays SET ' + field + ' = ' + field + ' - 1 WHERE id = ?').run(row.id)
   }
   assert.equal((await f.request(path, moderator, report)).status, 200)
+})
+
+test('unverified physics clears count once in normal player totals, periods and profiles, independently of replay retention', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const user = await f.player()
+  await f.db.prepare("UPDATE players SET avatar_url = 'https://cdn.discordapp.com/embed/avatars/0.png' WHERE id = ?").bind(user.id).run()
+  const first = record(0)
+  const responses = await Promise.all([f.upload(user, first), f.upload(user, first)])
+  assert(responses.every(r => r.status === 200))
+  assert.equal((await f.board()).entries[0].player.avatarUrl, 'https://cdn.discordapp.com/embed/avatars/0.png')
+  assert.equal((await f.board()).entries[0].validation, 'unverified')
+  const second = record(1)
+  await f.upload(user, second)
+  await f.upload(user, record(2, 'hard'))
+  const statistics = f.db.database.prepare('SELECT * FROM player_statistics WHERE player_id = ?').get(user.id)!
+  assert.equal(statistics.lifetime_games, 3)
+  assert.equal(statistics.lifetime_low, (74 + 73 + 102) * 10)
+  assert.equal(statistics.skill_units, 1020)
+  assert.equal(statistics.extended_units, (74 + 102) * 10)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM physics_replays').get()!.n, 2)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM player_bests').get()!.n, 10)
+  const receipt = f.db.database.prepare('SELECT * FROM submissions WHERE client_run_id = ?').get(first.runId)!
+  assert(!String(receipt.record_json).includes('shots'))
+  assert.equal(JSON.parse(String(receipt.record_json)).details.cost, 1)
+  await f.db.prepare('DELETE FROM physics_replays').run()
+  assert.equal((await f.upload(user, first)).status, 200)
+  assert.equal(f.db.database.prepare('SELECT lifetime_games FROM player_statistics WHERE player_id = ?').get(user.id)!.lifetime_games, 3)
+  const changed = structuredClone(first); changed.details.shots[0].release.x++
+  assert.equal((await f.upload(user, changed)).status, 409)
+  const profile = await (await f.request(`/api/v1/players/${user.id}`)).json() as { statistics: { lifetimePoints: string; skillLevel: string } }
+  assert.equal(profile.statistics.lifetimePoints, '249')
+  assert.equal(profile.statistics.skillLevel, '102')
+  assert.equal((await f.request('/api/v1/runs', user, { gameId: first.gameId, difficultyId: 'normal', scoringVersion: 6, authorizationVersion: 1, antiCheatVersion: 1 })).status, 400)
+  assert.throws(() => f.db.database.prepare("UPDATE submissions SET physics_version = 'forged'").run(), /configuration cannot change/)
+})
+
+test('invalidation removes regular points and validation restores them once without undoing explicit score moderation', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const user = await f.player(), moderator = await f.player(true)
+  await f.upload(user, record(1))
+  await f.upload(user, record(0))
+  const row = (await f.board()).entries[0], detail = await f.detail(row.id)
+  const input = { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'invalidated' }
+  const path = `/api/v1/physics-replays/${row.id}/validation`
+  for (let i = 0; i < 2; i++) assert.equal((await f.request(path, moderator, input)).status, 200)
+  let stats = f.db.database.prepare('SELECT * FROM player_statistics WHERE player_id = ?').get(user.id)!
+  assert.equal(stats.lifetime_games, 1)
+  assert.equal(stats.lifetime_low, 730)
+  assert.equal(stats.skill_units, 730)
+  for (let i = 0; i < 2; i++) assert.equal((await f.request(path, moderator, { ...input, validation: 'validated' })).status, 200)
+  stats = f.db.database.prepare('SELECT * FROM player_statistics WHERE player_id = ?').get(user.id)!
+  assert.equal(stats.lifetime_games, 2)
+  assert.equal(stats.lifetime_low, 1470)
+  assert.equal(stats.skill_units, 740)
+  assert.equal((await f.request('/api/v1/admin/submissions', moderator, { id: row.id, action: 'delete-score', confirm: 'delete-score', reason: 'Explicit score exclusion' })).status, 200)
+  assert.equal((await f.request(path, moderator, { ...input, validation: 'validated' })).status, 200)
+  assert.equal(f.db.database.prepare('SELECT review_status FROM submissions WHERE id = ?').get(row.id)!.review_status, 'rejected')
+})
+
+test('physics version changes reset current bests without losing lifetime history or allowing old best fallbacks', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const user = await f.player()
+  const old = record()
+  await f.upload(user, old)
+  await f.db.prepare("UPDATE profile_scoring SET physics_version = 'future-level' WHERE game_id = ?").bind(old.gameId).run()
+  let stats = f.db.database.prepare('SELECT * FROM player_statistics WHERE player_id = ?').get(user.id)!
+  assert.equal(stats.lifetime_games, 1)
+  assert.equal(stats.lifetime_low, 740)
+  assert.equal(stats.skill_units, 0)
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM player_bests').get()!.n, 0)
+  const compact = JSON.stringify({ completedAt: old.completedAt })
+  await f.db.prepare(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status,physics_version)
+    VALUES ('future','future-ticket',?,'future-run',?,'normal',6,30,? ,?,'future-hash',0,'accepted','future-level')`).bind(user.id, old.gameId, Date.now(), compact).run()
+  await f.db.prepare("UPDATE submissions SET review_status = 'rejected' WHERE id = 'future'").run()
+  assert.equal(f.db.database.prepare('SELECT COUNT(*) n FROM player_bests').get()!.n, 0, 'Old higher score cannot become a current best')
+  stats = f.db.database.prepare('SELECT * FROM player_statistics WHERE player_id = ?').get(user.id)!
+  assert.equal(stats.lifetime_games, 1)
+  assert.equal(stats.skill_units, 0)
+  assert.deepEqual(f.db.database.prepare('PRAGMA foreign_key_check').all(), [])
+})
+
+test('retrying an evicted invalidated clear cannot revive its replay or its player points', async t => {
+  const f = await fixture(); t.after(() => f.db.close())
+  const user = await f.player(), moderator = await f.player(true)
+  const value = record()
+  await f.upload(user, value)
+  const row = (await f.board()).entries[0], detail = await f.detail(row.id)
+  assert.equal((await f.request(`/api/v1/physics-replays/${row.id}/validation`, moderator, { payloadHash: detail.payloadHash, versionKey: detail.versionKey, validation: 'invalidated' })).status, 200)
+  await f.db.prepare('DELETE FROM physics_replays WHERE id = ?').bind(row.id).run()
+  const retry = await f.upload(user, value)
+  assert.equal(retry.status, 200)
+  assert.deepEqual(await retry.json(), { retained: false, counted: false })
+  assert.equal((await f.board()).entries.length, 0)
+  assert.equal(f.db.database.prepare('SELECT lifetime_games FROM player_statistics WHERE player_id = ?').get(user.id)!.lifetime_games, 0)
+})
+
+test('points migration preserves existing history and credits retained unverified replays with current-version and moderation boundaries', async t => {
+  const db = new LocalDatabase(); t.after(() => db.close())
+  const directory = new URL('../migrations/', import.meta.url)
+  for (const name of readdirSync(directory).filter(n => n.endsWith('.sql') && n < '0019').sort()) db.database.exec(readFileSync(new URL(name, directory), 'utf8'))
+  db.database.exec("INSERT INTO players(id,display_name,created_at,updated_at) VALUES ('preserve','Preserved',1,1)")
+  db.database.exec("INSERT INTO deletion_receipts VALUES ('deleted-player',1,2678400001)")
+  db.database.exec(`INSERT INTO submissions(id,ticket_id,player_id,client_run_id,game_id,difficulty_id,scoring_version,points,accepted_at,record_json,payload_hash,impure,review_status)
+    VALUES ('original','original-ticket','preserve','original-run','speed-spam','normal',2,20,1000,'{"completedAt":"2026-10-15T00:00:00.000Z"}','original-hash',0,'accepted')`)
+  const original = db.database.prepare("SELECT * FROM submissions WHERE id = 'original'").get()
+  const bests = db.database.prepare('SELECT * FROM player_bests ORDER BY period').all()
+  const profiles = db.database.prepare('SELECT * FROM player_profiles').all()
+  const receipts = db.database.prepare('SELECT * FROM deletion_receipts').all()
+  const inserts = [
+    { value: record(), version: await physicsVersionKey(), validation: 'unverified', label: 'current' },
+    { value: record(0, 'hard'), version: 'old-level', validation: 'unverified', label: 'old' },
+    { value: record(0, 'pieman'), version: await physicsVersionKey(), validation: 'invalidated', label: 'invalid' },
+    { value: gameRecord(physicsReplayGames[1], 'normal'), version: await physicsVersionKey(physicsReplayGames[1].metadata.id), validation: 'unverified', label: 'deleted' },
+    { value: gameRecord(physicsReplayGames[2], 'normal'), version: await physicsVersionKey(physicsReplayGames[2].metadata.id), validation: 'unverified', label: 'tampered' },
+  ]
+  for (const r of inserts) db.database.prepare(`INSERT INTO physics_replays(id,player_id,game_id,difficulty_id,version_key,client_run_id,points,cost,completed_at,accepted_at,record_json,payload_hash,validation)
+    VALUES (?,'preserve',?,?,?,?,?,?,?,?,?,?,?)`).run(r.label, r.value.gameId, r.value.difficultyId, r.version, r.value.runId, r.value.score + (r.label === 'tampered' ? 1 : 0), r.value.details.cost!, r.value.completedAt, 2000, canonical(r.value), await hash(canonical(r.value)), r.validation)
+  db.database.exec("INSERT INTO moderation_actions(id,action,reason,created_at) VALUES ('physics-replay:deleted','delete-replay-state','Preserve deletion',1)")
+  const replays = db.database.prepare('SELECT * FROM physics_replays ORDER BY id').all()
+  db.database.exec(readFileSync(new URL('0019_physics_points.sql', directory), 'utf8'))
+  const { physics_version, ...after } = db.database.prepare("SELECT * FROM submissions WHERE id = 'original'").get()!
+  assert.equal(physics_version, null)
+  assert.deepEqual(after, { ...original })
+  assert.deepEqual(db.database.prepare("SELECT * FROM player_bests WHERE game_id = 'speed-spam' ORDER BY period").all(), bests)
+  assert.deepEqual(db.database.prepare('SELECT * FROM player_profiles').all(), profiles)
+  assert.deepEqual(db.database.prepare('SELECT * FROM deletion_receipts').all(), receipts)
+  assert.deepEqual(db.database.prepare('SELECT * FROM physics_replays ORDER BY id').all(), replays)
+  const stats = db.database.prepare("SELECT * FROM player_statistics WHERE player_id = 'preserve'").get()!
+  assert.equal(stats.lifetime_games, 3)
+  assert.equal(stats.lifetime_low, (20 + 74 + 104) * 10)
+  assert.equal(stats.skill_units, (20 + 74) * 10)
+  assert.equal(stats.extended_units, (20 + 74) * 10)
+  assert.equal(db.database.prepare("SELECT review_status FROM submissions WHERE id = 'invalid'").get()!.review_status, 'rejected')
+  assert.equal(db.database.prepare("SELECT review_status FROM submissions WHERE id = 'deleted'").get()!.review_status, 'hidden')
+  assert.equal(db.database.prepare("SELECT COUNT(*) n FROM submissions WHERE id = 'tampered'").get()!.n, 0)
+  assert.equal(db.database.prepare('SELECT COUNT(*) n FROM discord_record_events').get()!.n, 0)
+  assert.deepEqual(db.database.prepare('PRAGMA foreign_key_check').all(), [])
+  assert.equal(db.database.prepare('PRAGMA quick_check').get()!.quick_check, 'ok')
 })

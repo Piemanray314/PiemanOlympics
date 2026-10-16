@@ -36,7 +36,7 @@ export async function physicsReplayFixture(gameId: string = defaultPhysicsGameId
           const start = precise({ x: target.x + side * (target.width / 2 + radius + 2 + attempt), y: Math.max(radius, Math.min(100 - radius, target.y - attempt * 0.5)) })
           const dx = target.x - start.x, dy = target.y - start.y
           const length = Math.sqrt(dx * dx + dy * dy) || 1
-          const shot = { tick: simulation.tick, radius, massIndex: 6, start, release: precise({ x: start.x - dx / length * 50, y: start.y - dy / length * 50 }) }
+          const shot = { tick: simulation.tick, radius, massIndex: 6, ...(/^physics-eliminate-(pillars|chungus|control|office-building)$/.test(gameId) ? { explosive: true } : {}), start, release: precise({ x: start.x - dx / length * 50, y: start.y - dy / length * 50 }) }
           if (simulation.launch(shot)) { shots.push(shot); break }
         }
         for (let tick = 0; tick < 180 && simulation.remaining; tick++) simulation.step()

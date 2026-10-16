@@ -6,6 +6,10 @@ import { metadata as eliminateBasic } from './physics/eliminate-basic/metadata.t
 import { metadata as eliminateTower } from './physics/eliminate-tower/metadata.ts'
 import { metadata as eliminateStars } from './physics/eliminate-stars/metadata.ts'
 import { metadata as eliminateArch } from './physics/eliminate-arch/metadata.ts'
+import { metadata as pillars } from './physics/eliminate-pillars/metadata.ts'
+import { metadata as chungus } from './physics/eliminate-chungus/metadata.ts'
+import { metadata as control } from './physics/eliminate-control/metadata.ts'
+import { metadata as officeBuilding } from './physics/eliminate-office-building/metadata.ts'
 import { metadata as simple } from './reaction/simple/metadata.ts'
 import { metadata as quadrant } from './reaction/quadrant/metadata.ts'
 import { metadata as circles } from './reaction/circles/metadata.ts'
@@ -76,4 +80,8 @@ export const gameRegistry: readonly GameMetadata[] = [
   eliminateTower,
   eliminateStars,
   eliminateArch,
+  pillars,
+  chungus,
+  control,
+  officeBuilding,
 ]
