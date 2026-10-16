@@ -2,6 +2,8 @@ import type { Env, ExecutionContext, Statement } from './platform.ts'
 import { onlineGames } from './games.ts'
 import { skillRanks } from './profiles.ts'
 import { publicProfileHref } from '../src/types/profile.ts'
+import { physicsReplayGames } from './physicsReplayGames.ts'
+import { hash } from './security.ts'
 
 export function announcementsEnabled(env: Env) {
   return env.RECORD_ANNOUNCEMENTS_ENABLED === 'true' && ['local', 'staging', 'production'].includes(env.APP_ENV ?? '')
@@ -10,6 +12,8 @@ export function announcementsEnabled(env: Env) {
 // Append after the score and ALL evidence writes, in the same serialized D1 batch.
 // Query the compact ledger, including prior personal scores: best projections may
 // already have replaced the player's previous world record by this point.
+// Eliminate receipts qualify while Unverified; ordinary games require server
+// evidence verification. The period view keeps compatible physics versions current.
 export function announcementStatements(env: Env, submissionId: string, now: number, guard = { sql: '1', bindings: [] as (string | number)[] }): Statement[] {
   if (!announcementsEnabled(env)) return []
   return [env.DB.prepare(`INSERT OR IGNORE INTO discord_record_events
@@ -17,15 +21,18 @@ export function announcementStatements(env: Env, submissionId: string, now: numb
     SELECT ?, s.id, ?, ?, s.game_id, s.difficulty_id, s.scoring_version, s.points,
       (SELECT MAX(r.points) FROM submissions r JOIN players rp ON rp.id = r.player_id
         WHERE r.id != s.id AND r.game_id = s.game_id AND r.difficulty_id = s.difficulty_id AND r.scoring_version = s.scoring_version
-          AND r.review_status = 'accepted' AND rp.status = 'active'), ?
+          AND r.review_status = 'accepted' AND rp.status = 'active'
+          AND EXISTS(SELECT 1 FROM submission_period_keys k WHERE k.id = r.id AND k.period = 'all-time')), ?
     FROM submissions s JOIN players p ON p.id = s.player_id JOIN profile_scoring c ON c.game_id = s.game_id
-    WHERE s.id = ? AND ${guard.sql} AND s.announcement_checked = 0 AND s.announcement_verified = 1
+    WHERE s.id = ? AND ${guard.sql} AND s.announcement_checked = 0 AND (s.announcement_verified = 1 OR s.physics_version IS NOT NULL)
+      AND EXISTS(SELECT 1 FROM submission_period_keys k WHERE k.id = s.id AND k.period = 'all-time')
       AND s.review_status = 'accepted' AND p.status = 'active' AND c.scoring_version = s.scoring_version
       AND s.impure = 0 AND s.run_flags = '[]' AND s.behavior_flags = '[]' AND s.moderation_flag IS NULL AND s.investigation_hold = 0
       AND (${onlineGames.map(() => '(s.game_id = ? AND s.scoring_version = ?)').join(' OR ')})
       AND s.points > (SELECT MAX(r.points) FROM submissions r JOIN players rp ON rp.id = r.player_id
         WHERE r.id != s.id AND r.game_id = s.game_id AND r.difficulty_id = s.difficulty_id AND r.scoring_version = s.scoring_version
-          AND r.review_status = 'accepted' AND rp.status = 'active')`)
+          AND r.review_status = 'accepted' AND rp.status = 'active'
+          AND EXISTS(SELECT 1 FROM submission_period_keys k WHERE k.id = r.id AND k.period = 'all-time'))`)
     .bind(crypto.randomUUID(), env.APP_ENV, env.PUBLIC_ORIGIN, now, submissionId, ...guard.bindings, ...onlineGames.flatMap(game => [game.metadata.id, game.metadata.scoringVersion])),
   // Never turn an old first score, tie or flagged score into a later announcement.
   env.DB.prepare(`UPDATE submissions SET announcement_checked = 1 WHERE id = ? AND review_status = 'accepted' AND ${guard.sql}`).bind(submissionId, ...guard.bindings)]
@@ -52,7 +59,7 @@ interface Event {
   created_at: number
   attempts: number
 }
-interface PublicPlayer { player_id: string; account_number: string; username: string; avatar_url: string | null; profile_suppressed: number }
+interface PublicPlayer { player_id: string; account_number: string; username: string; avatar_url: string | null; profile_suppressed: number; physics_version: string | null; current_physics_version: string | null }
 
 export function announcementConfiguration(env: Env) {
   const status = { enabled: announcementsEnabled(env), webhookConfigured: !!env.DISCORD_RECORD_WEBHOOK_URL,
@@ -149,13 +156,17 @@ export async function deliverAnnouncements(env: Env, send: typeof fetch = fetch,
           ORDER BY sequence LIMIT 1) AND state = 'pending' RETURNING *`)
         .bind(token, clock() + 60000, clock(), env.APP_ENV, env.PUBLIC_ORIGIN).first<Event>()
       if (!event) break
-      const player = await env.DB.prepare(`SELECT s.player_id, CAST(n.account_number AS TEXT) account_number, n.username, p.avatar_url, p.profile_suppressed FROM submissions s
+      const player = await env.DB.prepare(`SELECT s.player_id, CAST(n.account_number AS TEXT) account_number, n.username, p.avatar_url, p.profile_suppressed,
+          s.physics_version, c.physics_version AS current_physics_version FROM submissions s
         JOIN players p ON p.id = s.player_id JOIN player_profiles n ON n.player_id = p.id JOIN profile_scoring c ON c.game_id = s.game_id
-        WHERE s.id = ? AND s.review_status = 'accepted' AND p.status = 'active' AND s.announcement_verified = 1
+        WHERE s.id = ? AND s.review_status = 'accepted' AND p.status = 'active' AND (s.announcement_verified = 1 OR s.physics_version IS NOT NULL)
+          AND EXISTS(SELECT 1 FROM submission_period_keys k WHERE k.id = s.id AND k.period = 'all-time')
           AND s.impure = 0 AND s.run_flags = '[]' AND s.behavior_flags = '[]' AND s.moderation_flag IS NULL AND s.investigation_hold = 0
           AND c.scoring_version = s.scoring_version`).bind(event.submission_id).first<PublicPlayer>()
       const currentVersion = onlineGames.find(game => game.metadata.id === event.game_id)?.metadata.scoringVersion
-      if (!player || currentVersion !== event.scoring_version) {
+      const physicsGame = physicsReplayGames.find(game => game.metadata.id === event.game_id)
+      const currentPhysics = !physicsGame || player?.current_physics_version === await hash(physicsGame.currentVersion())
+      if (!player || currentVersion !== event.scoring_version || !currentPhysics) {
         await env.DB.prepare("UPDATE discord_record_events SET state = 'cancelled', last_error = 'no-longer-eligible' WHERE id = ? AND claim_token = ?").bind(event.id, token).run()
         continue
       }

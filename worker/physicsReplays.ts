@@ -5,6 +5,7 @@ import { requireReauthentication } from './auth.ts'
 import { assert, canonical, hash, rateLimit } from './security.ts'
 import { moderatorWriteGuard } from './moderators.ts'
 import { physicsReceiptReview } from './physicsScores.ts'
+import { announcementStatements } from './recordAnnouncements.ts'
 import { physicsReplayGame, physicsReplayGames, defaultPhysicsGameId } from './physicsReplayGames.ts'
 import { recordCost } from '../src/games/physics/shared/eliminateRecords.ts'
 import type { Difficulty } from '../src/games/physics/shared/eliminateLogic.ts'
@@ -141,6 +142,9 @@ export async function submitPhysicsReplay(env: Env, current: Session, input: Rec
         FROM physics_replays r WHERE r.game_id = ? AND r.difficulty_id = ? AND r.version_key IN (${versionSlots})) r
         WHERE player_position = 1 ORDER BY ${replayDeletedSql()}, ${order} LIMIT 10) AND ${receiptGuard}`)
       .bind(metadata.id, record.difficultyId, ...versions, metadata.id, record.difficultyId, ...versions, ...receiptBindings),
+    // Structurally valid Eliminate clears are publicly eligible while Unverified.
+    // Only fresh receipts can create events; retrying old uploads never backfills.
+    ...(!receipt ? announcementStatements(env, id, now, { sql: receiptGuard, bindings: receiptBindings }) : []),
   ])
   const session = await env.DB.prepare(`SELECT 1 AS eligible WHERE ${eligible}`).bind(...bindings).first()
   assert(session, 403, 'Account settings changed. Replay was not uploaded.')
