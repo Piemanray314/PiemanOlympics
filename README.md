@@ -2,6 +2,8 @@
 
 A collection of fun, silly browser minigames for casual or competitive play, built with React, TypeScript, and Vite. Twenty-six minigames are playable, with personal records saved in your browser. The optional Cloudflare Worker/D1 backend supports Discord profiles and global leaderboards; guests can keep playing locally.
 
+AI-assissted implementation.
+
 ## Run locally
 
 Use Node.js 24 LTS and npm.
